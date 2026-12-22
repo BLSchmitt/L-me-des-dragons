@@ -1,0 +1,40 @@
+import { Hero, HeroId } from "../game/types";
+
+export const INITIAL_HEROES: Record<HeroId, Hero> = {
+  pierre: {
+    id: "pierre",
+    name: "Pierre",
+    title: "Le Charpentier",
+    basePower: 12,
+    level: 1,
+    xp: 0,
+    gold: 10,
+    inventory: ["marteau_fer"],
+    equipped: { weapon: "marteau_fer" },
+    currentMissionId: null,
+  },
+  chamane: {
+    id: "chamane",
+    name: "La Chamane",
+    title: "Totems et Tempête",
+    basePower: 10,
+    level: 1,
+    xp: 0,
+    gold: 8,
+    inventory: ["gant_cuivre"],
+    equipped: { trinket: "gant_cuivre" },
+    currentMissionId: null,
+  },
+  prince: {
+    id: "prince",
+    name: "Le Prince",
+    title: "L'Épée à Fioles",
+    basePower: 14,
+    level: 1,
+    xp: 0,
+    gold: 15,
+    inventory: ["epee_steampunk"],
+    equipped: { weapon: "epee_steampunk" },
+    currentMissionId: null,
+  },
+};
