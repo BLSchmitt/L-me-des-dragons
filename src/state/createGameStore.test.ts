@@ -302,12 +302,12 @@ describe("A1 — migration de l'ancienne sauvegarde lmd_save_v1 (contenu réel, 
     expect(saved(t).state).toEqual(newGame(realContent));
   });
 
-  it("la clé v2 a toujours priorité sur l'ancienne", async () => {
+  it("la clé v3 a toujours priorité sur les anciennes", async () => {
     const fresh = newGame(realContent);
-    const witness: GameState = { ...fresh, heroes: { ...fresh.heroes, pierre: { ...fresh.heroes.pierre, gold: 4242 } } };
-    const v2 = serializeSave(witness, T0);
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: V1, [SAVE_KEY]: v2 }, realContent);
-    expect(await t.store.load()).toMatchObject({ origin: "v2", repairs: [] });
+    const witness: GameState = { ...fresh, gold: 4242 };
+    const v3 = serializeSave(witness, T0);
+    const t = setup({ [LEGACY_SAVE_KEY_V1]: V1, [SAVE_KEY]: v3 }, realContent);
+    expect(await t.store.load()).toMatchObject({ origin: "v3", repairs: [] });
     expect(t.store.getState()).toEqual(witness); // la v1 (Pierre : 39 pièces) n'a pas été lue
     expect(t.log).toEqual([`get ${SAVE_KEY}`]);
   });
@@ -397,7 +397,7 @@ describe("A6 — les actions ne lèvent jamais", () => {
   });
 
   it("equip / unequip renvoient true si l'équipement a changé, même pendant une mission (A8)", async () => {
-    const t = setup({ [SAVE_KEY]: serializeSave({ ...newGame(FIXTURE), heroes: { ...newGame(FIXTURE).heroes, h_a: { level: 1, xp: 0, gold: 0, inventory: ["arme_a", "arme_z"], equipped: { weapon: "arme_a" } } } }, T0) });
+    const t = setup({ [SAVE_KEY]: serializeSave({ ...newGame(FIXTURE), inventory: { ...newGame(FIXTURE).inventory, arme_a: 1, arme_z: 1 }, heroes: { ...newGame(FIXTURE).heroes, h_a: { ...newGame(FIXTURE).heroes.h_a, equipped: { weapon: "arme_a" } } } }, T0) });
     await t.store.load();
     t.store.launchMission("c_simple", "h_a", null);
     expect(t.store.equip("h_a", "arme_z")).toBe(true);
@@ -484,7 +484,7 @@ describe("parcours et horloge", () => {
 
   it("équiper ou déséquiper juste après un recul d'horloge n'en efface pas la trace : le temps restant est conservé", async () => {
     for (const action of ["aucune", "equip", "unequip"] as const) {
-      const t = setup({ [SAVE_KEY]: serializeSave({ ...newGame(FIXTURE), heroes: { ...newGame(FIXTURE).heroes, h_b: { level: 1, xp: 0, gold: 0, inventory: ["bijou_b", "bijou_y"], equipped: { trinket: "bijou_b" } } } }, T0) });
+      const t = setup({ [SAVE_KEY]: serializeSave({ ...newGame(FIXTURE), inventory: { ...newGame(FIXTURE).inventory, bijou_b: 1, bijou_y: 1 }, heroes: { ...newGame(FIXTURE).heroes, h_b: { ...newGame(FIXTURE).heroes.h_b, equipped: { trinket: "bijou_b" } } } }, T0) });
       await t.store.load();
       t.store.launchMission("c_objet", "h_a", null); // 30 s
       t.clock.now += 25_000;

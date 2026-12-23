@@ -344,7 +344,7 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
     expect(result.unlocked).toEqual({ missionIds: [], chronicleIds: [] });
     expect(state.inventory).toEqual(before.inventory);
     expect(state.gold).toBe(before.gold);
-    expect(state.heroes[heroId].hp).toBe(content.heroes[heroId].maxHp - Math.round(content.heroes[heroId].maxHp * 0.4)); // un échec blesse
+    expect(state.heroes[heroId].hp).toBe(content.heroes[heroId].maxHp - Math.ceil(content.heroes[heroId].maxHp * 0.4)); // un échec blesse (arrondi au supérieur)
     expect(isChronicleRevealed(content, state, mission.locationId!)).toBe(false);
     expect(state.stats[missionId]).toEqual({ successes: 0, failures: 1, declines: 0 });
   });
@@ -413,7 +413,7 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
 // ---------------------------------------------------------------------------------------------------
 
 /** Champs que le joueur peut lire à l'écran. Les ids, les notes `origin` et les mots-clés techniques n'en sont pas. */
-const DISPLAYED_KEYS = ["name", "title", "description", "text", "hint", "prompt", "label", "intro", "successText", "failureText", "resultText"];
+const DISPLAYED_KEYS = ["name", "title", "description", "text", "hint", "prompt", "label", "intro", "successText", "failureText", "resultText", "unitName"];
 
 /** Tous les textes AFFICHÉS du contenu, avec leur chemin. */
 function displayedTexts(value: unknown, path = "", key = "", out: [string, string][] = []): [string, string][] {
@@ -458,10 +458,18 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
         "missions.ogres_points_eau.description",
         "missions.bandits_ravin.choice.prompt",
         "missions.bandits_ravin.choice.options[1].label",
+        // Lot « Équipes »
+        "traits.montagne.description",
+        "abilities.general.name",
+        "troopTypes.mages.name",
+        "troopTypes.mages.unitName",
+        "consumables.bandages.description",
+        "scenes.oasis.name",
       ]),
     );
     // 3 héros × 2 + 9 objets × 2 + 7 fiches × 2 + 6 indices + 6 contrats × 2 + 2 questions + 5 libellés d'options.
-    expect(texts).toHaveLength(6 + 18 + 14 + 6 + 12 + 2 + 5);
+    // Lot « Équipes » : 4 caractéristiques × 2 + 7 capacités × 2 + 3 bataillons × 2 (nom, nom d'une unité) + 3 consommables × 2 + 6 décors.
+    expect(texts).toHaveLength(6 + 18 + 14 + 6 + 12 + 2 + 5 + (8 + 14 + 6 + 6 + 6));
     expect(paths.some((path) => /\.(id|origin|kind|slot|category|locationId|itemReward|missionId|type)$/.test(path))).toBe(false);
   });
 
@@ -501,6 +509,9 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
     "Elle", "Faut", "Fidèle", "Fine", "Fiole", "Gant", "Il", "Ils", "Intervenir", "L", "La", "Le", "Les",
     "Mais", "Ne", "Observer", "On", "Poignard", "Pour", "Puis", "Quand", "Que", "Relie", "Relique", "Rituel", "Réussis",
     "S", "Sans", "Totem", "Totems", "Un", "Une", "Viennent", "À",
+    // Lot « Équipes » : caractéristiques, capacités, bataillons, consommables.
+    "Apprentis", "Archers", "Bandages", "Brise", "Chaque", "De", "Duelliste", "En", "Fantassins", "Foudre", "Furtifs", "Général", "Huile",
+    "Leurs", "Mur", "Parchemin", "Pisteurs", "Qui", "Ses", "Solides", "Éclats",
   ];
 
   /** Mots à majuscule d'un texte, avec leur place : en tête (de texte, de phrase, de paragraphe, de citation) ou non. */

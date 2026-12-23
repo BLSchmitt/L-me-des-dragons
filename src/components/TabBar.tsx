@@ -28,6 +28,7 @@ export interface TabBarProps {
 const TAB_LOOK: Record<Tab, { label: string; icon: IconName }> = {
   home: { label: "Accueil", icon: "home" },
   heroes: { label: "Héros", icon: "heroes" },
+  camp: { label: "Camp", icon: "camp" },
   missions: { label: "Missions", icon: "missions" },
   story: { label: "Histoire", icon: "story" },
 };

@@ -6,7 +6,7 @@ import type { Ref } from "react";
 import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
-import { AppHeader, AppText, Badge, Card, Chip, EmptyState, Icon, ScreenFrame, SectionHeader } from "../components";
+import { AppHeader, AppText, Badge, Card, Chip, EmptyState, Icon, SceneBanner, ScreenFrame, SectionHeader, isSceneName } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
 import {
@@ -18,12 +18,13 @@ import {
   formatCountdown,
   formatDuration,
   lookup,
+  partyOfInstance,
   statsOf,
 } from "../game/engine";
 import type { GameState, MissionDef, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
 import { useGame, useNow } from "../state/store";
-import { border, chanceBand as chanceBandLook, color, size, space, typography } from "../theme";
+import { border, chanceBand as chanceBandLook, color, radius, size, space, typography } from "../theme";
 import {
   bestChance,
   contractList,
@@ -34,6 +35,7 @@ import {
   lockedContractSpokenLabel,
   missionLocationName,
 } from "./shared";
+import { partyLabel, slotsLabel } from "./teamView";
 
 const NBSP = "\u00A0";
 
@@ -111,6 +113,9 @@ export function LocationLine({ name, tint = color.parch300, accessibilityLabel, 
   );
 }
 
+/** Hauteur du décor en tête de carte. */
+const SCENE_HEIGHT = 104;
+
 function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: GameState; onOpen: (missionId: string) => void }): React.JSX.Element {
   // Un héros blessé ne part pas tant qu'il n'a pas récupéré : la meilleure chance dépend de l'heure.
   const now = useNow();
@@ -120,15 +125,23 @@ function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: 
   const successes = statsOf(state, mission.id).successes;
   const best = bestChance(content, state, mission, now);
   const band = best !== null ? chanceBand(best) : null;
-  const heroName = (heroId: string): string => lookup(content.heroes, heroId)?.name ?? "Un héros";
+  const team = (instance: MissionInstance): string => partyLabel(content, partyOfInstance(instance));
+  const traits = mission.traits.flatMap((id) => lookup(content.traits, id) ?? []);
+  const spoken = [contractSpokenLabel(content, state, mission, now)];
+  if (traits.length > 0) spoken.push(`Adversaires${NBSP}: ${traits.map((trait) => trait.name).join(", ")}.`);
 
   return (
     <Card
       onPress={() => onOpen(mission.id)}
-      accessibilityLabel={contractSpokenLabel(content, state, mission, now)}
+      accessibilityLabel={spoken.join(" ")}
       accessibilityHint="Ouvre le détail du contrat"
       testID={`contract-${mission.id}`}
     >
+      <SceneBanner scene={isSceneName(mission.scene) ? mission.scene : "ravin"} height={SCENE_HEIGHT} style={styles.scene}>
+        <AppText variant="h3" numberOfLines={2}>
+          {mission.name}
+        </AppText>
+      </SceneBanner>
       {(location !== undefined || instances.length > 0) && (
         <View style={styles.overlineRow}>
           {location !== undefined ? <LocationLine name={location} style={styles.fill} /> : <View style={styles.fill} />}
@@ -137,12 +150,15 @@ function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: 
           )}
         </View>
       )}
-      <AppText variant="h3" numberOfLines={2}>
-        {mission.name}
-      </AppText>
       <AppText variant="caption" color={color.parch300} numberOfLines={2} style={styles.description}>
         {mission.description}
       </AppText>
+      <View style={styles.chips}>
+        {traits.map((trait) => (
+          <Chip key={trait.id} icon="alert" iconColor={color.rust300} color={color.parch100} label={trait.name} />
+        ))}
+        <Chip icon="heroes" label={slotsLabel(mission)} />
+      </View>
       <MissionChips mission={mission} showChoice />
       {best !== null && band !== null ? (
         <AppText variant="caption" color={color.parch300} style={styles.line}>
@@ -166,10 +182,10 @@ function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: 
           {instances.map((instance) =>
             instance.status === "ready" ? (
               <AppText key={instance.id} variant="caption" color={color.brass300} style={styles.strong}>
-                {`Résultat dispo${NBSP}: ${heroName(instance.heroId)}`}
+                {`Résultat dispo${NBSP}: ${team(instance)}`}
               </AppText>
             ) : (
-              <RunningLine key={instance.id} instance={instance} heroName={heroName(instance.heroId)} />
+              <RunningLine key={instance.id} instance={instance} heroName={team(instance)} />
             ),
           )}
         </View>
@@ -290,6 +306,8 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
 
 const styles = StyleSheet.create({
   list: { gap: space.s12 },
+  // Bord à bord : la carte a 16 dp de marge intérieure et coupe ce qui dépasse de son rayon.
+  scene: { marginTop: -space.s16, marginHorizontal: -space.s16, marginBottom: space.s12, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
   strong: { fontWeight: "700" },

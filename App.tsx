@@ -13,9 +13,11 @@ import { content } from "./src/data";
 import type { MissionInstance } from "./src/game/engine";
 import { NavProvider, routeKey, topRoute, useNav, useNavActions, useToast } from "./src/nav";
 import type { Route, Tab } from "./src/nav";
+import { CampScreen } from "./src/screens/CampScreen";
 import { HeroDetailScreen } from "./src/screens/HeroDetailScreen";
 import { HeroesScreen } from "./src/screens/HeroesScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
+import { LaunchFxHost } from "./src/screens/LaunchFxHost";
 import { LoadingScreen } from "./src/screens/LoadingScreen";
 import { MissionDetailScreen } from "./src/screens/MissionDetailScreen";
 import { MissionsScreen } from "./src/screens/MissionsScreen";
@@ -51,6 +53,8 @@ export default function App(): React.JSX.Element {
           <NavProvider>
             <Gate />
           </NavProvider>
+          {/* Au-dessus de tous les écrans : l'effet continue quand l'écran de mission se ferme. */}
+          <LaunchFxHost />
         </View>
       </View>
     </SafeAreaProvider>
@@ -119,11 +123,13 @@ function Shell(): React.JSX.Element {
   // Appui sur l'onglet déjà affiché : son défilement remonte en haut.
   const homeScroll = useRef<ScreenScrollRef>(null);
   const heroesScroll = useRef<ScreenScrollRef>(null);
+  const campScroll = useRef<ScreenScrollRef>(null);
   const missionsScroll = useRef<ScreenScrollRef>(null);
   const storyScroll = useRef<ScreenScrollRef>(null);
   const scrollOfTab: Record<Tab, RefObject<ScreenScrollRef | null>> = {
     home: homeScroll,
     heroes: heroesScroll,
+    camp: campScroll,
     missions: missionsScroll,
     story: storyScroll,
   };
@@ -138,6 +144,8 @@ function Shell(): React.JSX.Element {
         return <HomeScreen scrollRef={homeScroll} />;
       case "heroes":
         return <HeroesScreen scrollRef={heroesScroll} />;
+      case "camp":
+        return <CampScreen scrollRef={campScroll} />;
       case "missions":
         return <MissionsScreen scrollRef={missionsScroll} />;
       case "story":

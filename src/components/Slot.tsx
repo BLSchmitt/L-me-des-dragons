@@ -83,7 +83,7 @@ export function Slot({
           ) : state === "locked" ? (
             <Icon name="lock" size={sizes.icon} color={color.disabled} />
           ) : (
-            <Icon name={icon} size={sizes.icon} color={lit ? color.brass300 : color.ink600} />
+            <Icon name={icon} size={sizes.icon} color={lit ? color.brass300 : color.parch300} />
           )}
         </View>
       </View>
@@ -106,11 +106,12 @@ const styles = StyleSheet.create({
   root: { alignItems: "center" },
   halo: { position: "absolute", backgroundColor: color.brass500, opacity: 0.32 },
   ring: { position: "absolute", alignItems: "center", justifyContent: "center", borderWidth: border.thick },
-  empty: { borderStyle: "dashed", borderColor: color.ink600, backgroundColor: color.ink900 },
+  // Fond translucide : posé sur un décor, l'emplacement laisse deviner la scène.
+  empty: { borderStyle: "dashed", borderColor: color.parch300, backgroundColor: color.scrim },
   filled: { borderWidth: border.thin, borderColor: color.ink600, backgroundColor: color.ink900 },
   active: { borderStyle: "dashed", borderColor: color.brass500, backgroundColor: color.tintBrass },
   over: { borderStyle: "solid", borderColor: color.brass300, backgroundColor: color.tintBrass },
-  locked: { borderStyle: "dashed", borderColor: color.ink700, backgroundColor: color.ink900 },
+  locked: { borderStyle: "dashed", borderColor: color.disabled, backgroundColor: color.scrim },
   // Jeton déjà posé, pendant qu'un autre peut le remplacer : il s'efface un peu.
   underLit: { opacity: 0.55 },
   label: { includeFontPadding: false },
