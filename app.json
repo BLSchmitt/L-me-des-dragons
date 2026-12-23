@@ -8,11 +8,18 @@
     "splash": {
       "backgroundColor": "#1a1a2e"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "android": {
       "package": "com.blschmitt.lmedesdragons",
       "adaptiveIcon": {
         "backgroundColor": "#1a1a2e"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "677528fe-5b58-4099-9c0b-980115a5ddab"
       }
     },
     "plugins": [
@@ -22,7 +29,8 @@
           "icon": "./assets/icon.png",
           "color": "#e94560"
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }
