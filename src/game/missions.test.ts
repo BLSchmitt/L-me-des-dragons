@@ -1,0 +1,571 @@
+// Tests du moteur sur le CONTENU D'ESSAI (voir __fixtures__/content.ts) : aucune valeur du contenu réel.
+import { FIXTURE, cloneContent, withRules } from "./__fixtures__/content";
+import {
+  JOURNAL_MAX,
+  capJournal,
+  checkDecline,
+  checkStart,
+  collectMission,
+  declineMission,
+  eligibleHeroes,
+  estimateChance,
+  missionDifficulty,
+  missionDurationMs,
+  startMission,
+  tickMissions,
+} from "./missions";
+import { equipItem, heroPower } from "./progression";
+import { newGame } from "./save";
+import {
+  activeInstanceOfHero,
+  activeInstancesOfMission,
+  arcSteps,
+  chroniclesOfCategory,
+  declineOption,
+  heroStatus,
+  isArcComplete,
+  isChronicleRevealed,
+  isHeroBusy,
+  launchOptions,
+  missionLocation,
+  missionStatus,
+  resultText,
+  revealedChronicles,
+  statsOf,
+  storyLog,
+  unlockSnapshot,
+} from "./story";
+import { GameContent, GameState, JournalEntry, MissionInstance, MissionResult, StartError } from "./types";
+import { checkInvariants } from "./validate";
+
+const C = FIXTURE;
+const WIN = () => 0; // toujours sous la chance : réussite
+const LOSE = () => 0.999; // toujours au-dessus : échec
+
+function start(state: GameState, missionId: string, heroId: string, optionId: string | null, now = 0, rng = WIN, content: GameContent = C) {
+  const r = startMission(content, state, missionId, heroId, optionId, now, rng);
+  if (!r.ok) throw new Error(`lancement refusé : ${r.error}`);
+  return r;
+}
+
+/** Lance, attend la fin, collecte. */
+function play(
+  state: GameState,
+  missionId: string,
+  heroId: string,
+  optionId: string | null,
+  success = true,
+  now = 0,
+  content: GameContent = C
+): { state: GameState; result: MissionResult; at: number } {
+  const started = start(state, missionId, heroId, optionId, now, success ? WIN : LOSE, content);
+  const at = started.instance.endTime;
+  const collected = collectMission(content, tickMissions(started.state, at), started.instance.id, at);
+  if (!collected.result) throw new Error("collecte sans résultat");
+  expect(checkInvariants(content, collected.state)).toEqual([]);
+  return { state: collected.state, result: collected.result, at };
+}
+
+describe("lancer une mission", () => {
+  it("crée une instance en cours, tire l'issue au lancement, occupe le héros", () => {
+    const state = newGame(C);
+    const { state: next, instance } = start(state, "c_simple", "h_a", null, 1_000_000, () => 0.54);
+    expect(instance).toEqual<MissionInstance>({
+      id: "i1",
+      missionId: "c_simple",
+      heroId: "h_a",
+      optionId: null,
+      startTime: 1_000_000,
+      endTime: 1_010_000,
+      status: "in_progress",
+      willSucceed: true, // chance 12 / 22 ≈ 0,545
+    });
+    expect(next.nextInstanceSeq).toBe(2);
+    expect(isHeroBusy(next, "h_a")).toBe(true);
+    expect(activeInstanceOfHero(next, "h_a")).toEqual(instance);
+    expect(eligibleHeroes(C, next, "c_simple")).toEqual(["h_b", "h_c"]);
+    expect(state.missions).toEqual([]); // l'état d'origine n'est pas modifié
+    expect(checkInvariants(C, next)).toEqual([]);
+  });
+
+  it("l'issue dépend de la chance estimée : le hasard est comparé à estimateChance", () => {
+    const state = newGame(C);
+    const chance = estimateChance(C, state, "c_simple", "h_a", null);
+    expect(chance).toBeCloseTo(12 / 22);
+    expect(start(state, "c_simple", "h_a", null, 0, () => chance - 0.001).instance.willSucceed).toBe(true);
+    expect(start(state, "c_simple", "h_a", null, 0, () => chance).instance.willSucceed).toBe(false);
+  });
+
+  it("l'option choisie modifie la difficulté, donc la chance", () => {
+    const mission = C.missions.c_choix;
+    expect(missionDifficulty(mission, null)).toBe(12);
+    expect(missionDifficulty(mission, "dur")).toBe(20);
+    expect(missionDifficulty(mission, "doux")).toBe(6);
+    expect(missionDifficulty(mission, "inconnue")).toBe(12);
+    const state = newGame(C);
+    expect(estimateChance(C, state, "c_choix", "h_a", "dur")).toBeCloseTo(12 / 32);
+    expect(estimateChance(C, state, "c_choix", "h_a", "doux")).toBeCloseTo(12 / 18);
+    expect(estimateChance(C, state, "fantome", "h_a", null)).toBe(0);
+    const started = start(state, "c_choix", "h_a", "doux", 500);
+    expect(started.instance.optionId).toBe("doux");
+    expect(started.instance.endTime).toBe(500 + 20_000);
+  });
+
+  it("A10 — une difficulté tombée à zéro ou en dessous donne la chance maximale, jamais NaN", () => {
+    const content = cloneContent();
+    content.missions.c_choix.choice!.options[1].difficultyModifier = -12; // 12 − 12 = 0
+    expect(estimateChance(content, newGame(content), "c_choix", "h_a", "doux")).toBe(0.9);
+    content.missions.c_choix.choice!.options[1].difficultyModifier = -24; // P + D = 0
+    expect(estimateChance(content, newGame(content), "c_choix", "h_a", "doux")).toBe(0.9);
+    expect(start(newGame(content), "c_choix", "h_a", "doux", 0, () => 0.89, content).instance.willSucceed).toBe(true);
+  });
+
+  it("A10 — la durée est toujours un entier de secondes > 0, même si la donnée est fausse", () => {
+    expect(missionDurationMs(C.missions.c_simple)).toBe(10_000);
+    for (const bad of [0, -5, NaN, Infinity, 0.2]) {
+      const content = cloneContent();
+      content.missions.c_simple.durationSec = bad;
+      const { instance } = start(newGame(content), "c_simple", "h_a", null, 1000, WIN, content);
+      expect(instance.endTime).toBe(2000);
+    }
+    const content = cloneContent();
+    content.missions.c_simple.durationSec = 2.6;
+    expect(missionDurationMs(content.missions.c_simple)).toBe(3000);
+  });
+});
+
+describe("A6 — checkStart : la raison d'un lancement interdit, sans jamais lever", () => {
+  const fresh = newGame(C);
+  const h1InFlight = start(fresh, "h1", "h_a", null).state;
+  const h1Done = play(fresh, "h1", "h_a", null).state;
+  const cases: [string, GameState, string, string, string | null, StartError | null][] = [
+    ["permis (contrat sans choix)", fresh, "c_simple", "h_a", null, null],
+    ["permis (contrat avec option)", fresh, "c_choix", "h_b", "dur", null],
+    ["mission inconnue", fresh, "fantome", "h_a", null, "unknown_mission"],
+    ["héros inconnu", fresh, "c_simple", "personne", null, "unknown_hero"],
+    ["verrouillée (étape précédente non réussie)", fresh, "h2", "h_a", null, "locked"],
+    ["verrouillée (drapeau absent)", fresh, "c_drapeau", "h_b", null, "locked"],
+    ["histoire déjà réussie", h1Done, "h1", "h_a", null, "done"],
+    ["histoire déjà en vol", h1InFlight, "h1", "h_a", null, "already_active"],
+    ["héros non autorisé", fresh, "h1", "h_b", null, "wrong_hero"],
+    ["héros occupé", h1InFlight, "c_simple", "h_a", null, "hero_busy"],
+    ["choix obligatoire", fresh, "c_choix", "h_a", null, "choice_required"],
+    ["option inconnue", fresh, "c_choix", "h_a", "zzz", "unknown_option"],
+    ["option donnée à une mission sans choix", fresh, "c_simple", "h_a", "dur", "unknown_option"],
+    ["option de refus", fresh, "c_choix", "h_a", "refus", "option_declines"],
+  ];
+
+  it.each(cases)("%s", (_name, state, missionId, heroId, optionId, expected) => {
+    expect(checkStart(C, state, missionId, heroId, optionId)).toBe(expected);
+    const result = startMission(C, state, missionId, heroId, optionId, 0, WIN);
+    if (expected === null) {
+      expect(result.ok).toBe(true);
+    } else {
+      expect(result).toEqual({ ok: false, error: expected });
+    }
+  });
+
+  it("ne lève jamais, quelles que soient les valeurs reçues", () => {
+    const weird = [null, undefined, "", "__proto__", "constructor", "toString", 42, {}, []] as unknown as string[];
+    for (const a of weird) {
+      for (const b of weird) {
+        expect(() => startMission(C, fresh, a, b, a, 0, WIN)).not.toThrow();
+        expect(() => declineMission(C, fresh, a, b, 0)).not.toThrow();
+        expect(() => collectMission(C, fresh, a, 0)).not.toThrow();
+        expect(startMission(C, fresh, a, b, a, 0, WIN).ok).toBe(false);
+      }
+    }
+  });
+});
+
+describe("A7 — contrats en parallèle, histoire unique", () => {
+  it("plusieurs héros mènent le même contrat en même temps", () => {
+    let state = newGame(C);
+    state = start(state, "c_simple", "h_a", null, 0).state;
+    expect(missionStatus(C, state, "c_simple")).toBe("available");
+    state = start(state, "c_simple", "h_b", null, 100).state;
+    state = start(state, "c_simple", "h_c", null, 200).state;
+    expect(activeInstancesOfMission(state, "c_simple").map((m) => m.heroId)).toEqual(["h_a", "h_b", "h_c"]);
+    expect(state.missions.map((m) => m.id)).toEqual(["i1", "i2", "i3"]);
+    expect(eligibleHeroes(C, state, "c_simple")).toEqual([]);
+    expect(checkInvariants(C, state)).toEqual([]);
+    // chacun collecte son propre résultat
+    state = tickMissions(state, 10_200);
+    for (const id of ["i1", "i2", "i3"]) state = collectMission(C, state, id, 10_200).state;
+    expect(statsOf(state, "c_simple")).toEqual({ successes: 3, failures: 0, declines: 0 });
+    expect(state.missions).toEqual([]);
+  });
+
+  it("un héros ne mène qu'une mission à la fois", () => {
+    const state = start(newGame(C), "c_simple", "h_a", null).state;
+    expect(checkStart(C, state, "c_objet", "h_a", null)).toBe("hero_busy");
+    // « de retour » (résultat non récupéré) = toujours occupé
+    expect(checkStart(C, tickMissions(state, 10_000), "c_objet", "h_a", null)).toBe("hero_busy");
+  });
+
+  it("une mission d'histoire n'a qu'une instance à la fois : statut « active »", () => {
+    const state = start(newGame(C), "h1", "h_a", null).state;
+    expect(missionStatus(C, state, "h1")).toBe("active");
+    expect(checkStart(C, state, "h1", "h_a", null)).toBe("already_active");
+  });
+
+  it("un échec en histoire se retente tout de suite, sans coût ; la première réussite clôt la mission", () => {
+    let state = newGame(C);
+    const failed = play(state, "h1", "h_a", null, false);
+    state = failed.state;
+    expect(failed.result.success).toBe(false);
+    expect(failed.result.goldGained).toBe(0);
+    expect(state.heroes.h_a.gold).toBe(5); // aucun coût
+    expect(missionStatus(C, state, "h1")).toBe("available");
+    expect(missionStatus(C, state, "h2")).toBe("locked");
+    expect(checkStart(C, state, "h1", "h_a", null)).toBeNull();
+    state = play(state, "h1", "h_a", null, true, failed.at).state;
+    expect(missionStatus(C, state, "h1")).toBe("done");
+    expect(statsOf(state, "h1")).toEqual({ successes: 1, failures: 1, declines: 0 });
+    expect(checkStart(C, state, "h1", "h_a", null)).toBe("done");
+  });
+});
+
+describe("A2 — refuser n'est jamais définitif", () => {
+  it("refuser un contrat : compteur + 1, une ligne au journal, et rien d'autre", () => {
+    const state = newGame(C);
+    const before = unlockSnapshot(C, state);
+    const declined = declineMission(C, state, "c_choix", "refus", 777);
+    if (!declined.ok) throw new Error(declined.error);
+    const next = declined.state;
+    expect(statsOf(next, "c_choix")).toEqual({ successes: 0, failures: 0, declines: 1 });
+    expect(next.journal).toEqual<JournalEntry[]>([{ at: 777, missionId: "c_choix", heroId: null, optionId: "refus", outcome: "declined" }]);
+    expect(next.missions).toEqual([]); // aucun héros envoyé
+    expect(next.heroes).toBe(state.heroes); // ni XP, ni or, ni objet
+    expect(next.flags).toBe(state.flags); // aucun drapeau
+    expect(next.nextInstanceSeq).toBe(state.nextInstanceSeq);
+    expect(unlockSnapshot(C, next)).toEqual(before); // rien ne se débloque
+    expect(missionStatus(C, next, "c_choix")).toBe("available"); // la mission reste disponible
+    expect(checkStart(C, next, "c_choix", "h_a", "doux")).toBeNull();
+    expect(resultText(C.missions.c_choix, "refus", "declined")).toBe("Refusé.");
+    expect(checkInvariants(C, next)).toEqual([]);
+  });
+
+  it("on peut refuser autant de fois qu'on veut, puis faire la mission", () => {
+    let state = newGame(C);
+    for (let i = 0; i < 3; i++) {
+      const declined = declineMission(C, state, "c_choix", "refus", i);
+      if (!declined.ok) throw new Error(declined.error);
+      state = declined.state;
+    }
+    expect(statsOf(state, "c_choix").declines).toBe(3);
+    state = play(state, "c_choix", "h_a", "doux").state;
+    expect(statsOf(state, "c_choix")).toEqual({ successes: 1, failures: 0, declines: 3 });
+  });
+
+  it("refuser une mission d'histoire ne la clôt pas et ne débloque pas la suite", () => {
+    let state = newGame(C);
+    state = play(state, "h1", "h_a", null).state;
+    state = play(state, "h2", "h_a", null).state;
+    expect(missionStatus(C, state, "h3")).toBe("available");
+    const before = unlockSnapshot(C, state);
+    const declined = declineMission(C, state, "h3", "non", 5);
+    if (!declined.ok) throw new Error(declined.error);
+    state = declined.state;
+    expect(missionStatus(C, state, "h3")).toBe("available");
+    expect(missionStatus(C, state, "h4")).toBe("locked");
+    expect(state.flags).toEqual({});
+    expect(unlockSnapshot(C, state)).toEqual(before);
+    expect(arcSteps(C, state, "arc_a").map((s) => s.outcome)).toEqual(["succeeded", "succeeded", null, null]);
+    expect(storyLog(C, state).map((l) => l.mission.id)).toEqual(["h1", "h2"]); // le refus n'entre pas dans la chronologie
+    // la suite ne s'ouvre qu'à la RÉUSSITE de l'étape
+    state = play(state, "h3", "h_a", "voie_a").state;
+    expect(missionStatus(C, state, "h4")).toBe("available");
+  });
+
+  it("checkDecline : la raison d'un refus impossible, sans jamais lever", () => {
+    const state = newGame(C);
+    expect(checkDecline(C, state, "c_choix", "refus")).toBeNull();
+    expect(checkDecline(C, state, "fantome", "refus")).toBe("unknown_mission");
+    expect(checkDecline(C, state, "c_choix", "dur")).toBe("unknown_option"); // option qui lance la mission
+    expect(checkDecline(C, state, "c_choix", "zzz")).toBe("unknown_option");
+    expect(checkDecline(C, state, "c_simple", "refus")).toBe("unknown_option"); // mission sans choix
+    expect(checkDecline(C, state, "h3", "non")).toBe("locked");
+    expect(declineMission(C, state, "h3", "non", 0)).toEqual({ ok: false, error: "locked" });
+    const done = play(state, "h1", "h_a", null).state;
+    expect(checkDecline(C, done, "h1", "non")).toBe("done");
+  });
+
+  it("les options d'un choix se séparent en « lancent la mission » et « refus »", () => {
+    expect(launchOptions(C.missions.c_choix).map((o) => o.id)).toEqual(["dur", "doux"]);
+    expect(declineOption(C.missions.c_choix)?.id).toBe("refus");
+    expect(launchOptions(C.missions.c_simple)).toEqual([]);
+    expect(declineOption(C.missions.c_simple)).toBeUndefined();
+  });
+});
+
+describe("faire avancer le temps", () => {
+  it("une mission devient prête à son heure de fin, pas avant", () => {
+    const started = start(newGame(C), "c_simple", "h_a", null, 1000).state;
+    expect(tickMissions(started, 1000 + 9_999)).toBe(started); // même référence : rien à écrire
+    const done = tickMissions(started, 1000 + 10_000);
+    expect(done.missions[0].status).toBe("ready");
+    expect(tickMissions(done, 99_999_999)).toBe(done);
+  });
+
+  it("statut d'un héros : disponible -> en mission -> de retour -> disponible", () => {
+    let state = newGame(C);
+    expect(heroStatus(state, "h_a")).toBe("available");
+    const started = start(state, "c_simple", "h_a", null, 0);
+    state = started.state;
+    expect(heroStatus(state, "h_a")).toBe("in_mission");
+    state = tickMissions(state, 10_000);
+    expect(heroStatus(state, "h_a")).toBe("returned");
+    state = collectMission(C, state, started.instance.id, 10_000).state;
+    expect(heroStatus(state, "h_a")).toBe("available");
+    expect(heroStatus(state, "personne")).toBe("available");
+  });
+});
+
+describe("collecter", () => {
+  it("réussite : XP, or, compteur, journal, héros libéré, texte de réussite", () => {
+    const { state, result } = play(newGame(C), "c_simple", "h_a", null, true, 5000);
+    expect(result).toMatchObject({
+      missionId: "c_simple",
+      heroId: "h_a",
+      optionId: null,
+      success: true,
+      xpGained: 20,
+      goldGained: 3,
+      itemsGained: [],
+      duplicateItem: null,
+      leveledUp: false,
+      text: "Contrat réussi.",
+    });
+    expect(state.heroes.h_a).toMatchObject({ level: 1, xp: 20, gold: 8 });
+    expect(state.missions).toEqual([]);
+    expect(isHeroBusy(state, "h_a")).toBe(false);
+    expect(statsOf(state, "c_simple")).toEqual({ successes: 1, failures: 0, declines: 0 });
+    expect(state.journal).toEqual([{ at: 15_000, missionId: "c_simple", heroId: "h_a", optionId: null, outcome: "success" }]);
+  });
+
+  it("échec : XP divisée par la règle failureXpDivisor (arrondie en dessous), ni or ni objet", () => {
+    const { state, result } = play(newGame(C), "c_objet", "h_a", null, false);
+    expect(result).toMatchObject({ success: false, xpGained: 7, goldGained: 0, itemsGained: [], duplicateItem: null, text: null });
+    expect(state.heroes.h_a).toMatchObject({ xp: 7, gold: 5, inventory: ["arme_a"] });
+    expect(statsOf(state, "c_objet")).toEqual({ successes: 0, failures: 1, declines: 0 });
+    expect(isHeroBusy(state, "h_a")).toBe(false);
+    expect(play(newGame(C), "c_simple", "h_a", null, false).result.text).toBe("Contrat raté.");
+  });
+
+  it("A3 — le diviseur d'échec vient des règles", () => {
+    const thirds = withRules({ failureXpDivisor: 3 });
+    expect(play(newGame(thirds), "c_objet", "h_a", null, false, 0, thirds).result.xpGained).toBe(10);
+    const whole = withRules({ failureXpDivisor: 1 });
+    expect(play(newGame(whole), "c_objet", "h_a", null, false, 0, whole).result.xpGained).toBe(30);
+  });
+
+  it("A8 — l'objet de récompense n'est donné qu'une fois par héros", () => {
+    let state = newGame(C);
+    const first = play(state, "c_objet", "h_a", null);
+    state = first.state;
+    expect(first.result.itemsGained).toEqual(["bijou_y"]);
+    expect(first.result.duplicateItem).toBeNull();
+    const second = play(state, "c_objet", "h_a", null, true, first.at);
+    state = second.state;
+    expect(second.result.itemsGained).toEqual([]);
+    expect(second.result.duplicateItem).toBe("bijou_y");
+    expect(second.result.xpGained).toBe(30); // le reste de la récompense est bien donné
+    expect(second.result.goldGained).toBe(10);
+    expect(state.heroes.h_a.inventory).toEqual(["arme_a", "bijou_y"]);
+    // un autre héros gagne le sien
+    const other = play(state, "c_objet", "h_b", null, true, second.at);
+    expect(other.result.itemsGained).toEqual(["bijou_y"]);
+    expect(other.result.duplicateItem).toBeNull();
+    expect(other.state.heroes.h_b.inventory).toEqual(["bijou_b", "bijou_y"]);
+  });
+
+  it("A8 — l'équipement se modifie pendant une mission, sans changer l'issue déjà tirée", () => {
+    let state = newGame(C);
+    state = { ...state, heroes: { ...state.heroes, h_a: { ...state.heroes.h_a, inventory: ["arme_a", "arme_z"] } } };
+    const started = start(state, "c_simple", "h_a", null, 0, () => 0.54);
+    state = equipItem(C, started.state, "h_a", "arme_z");
+    expect(state.heroes.h_a.equipped.weapon).toBe("arme_z");
+    expect(heroPower(C, state, "h_a")).toBe(16);
+    expect(state.missions[0]).toEqual(started.instance); // issue, heures : inchangées
+    expect(checkInvariants(C, state)).toEqual([]);
+  });
+
+  it("A9 — niveau et XP avant / après, pour animer la barre", () => {
+    const first = play(newGame(C), "c_simple", "h_a", null);
+    expect(first.result).toMatchObject({ levelBefore: 1, xpBefore: 0, levelAfter: 1, xpAfter: 20, leveledUp: false });
+    const levelUp = play(first.state, "h1", "h_a", null, true, first.at);
+    expect(levelUp.result).toMatchObject({ levelBefore: 1, xpBefore: 20, levelAfter: 2, xpAfter: 30, leveledUp: true, xpGained: 60 });
+    const fail = play(levelUp.state, "c_simple", "h_a", null, false, levelUp.at);
+    expect(fail.result).toMatchObject({ levelBefore: 2, xpBefore: 30, levelAfter: 2, xpAfter: 35, leveledUp: false, xpGained: 5 });
+  });
+
+  it("A3 / A9 — au niveau maximum : la collecte marche, l'XP reste à 0", () => {
+    let state = newGame(C);
+    state = { ...state, heroes: { ...state.heroes, h_a: { ...state.heroes.h_a, level: 5, xp: 0 } } };
+    const { state: next, result } = play(state, "c_simple", "h_a", null);
+    expect(result).toMatchObject({ success: true, levelBefore: 5, xpBefore: 0, levelAfter: 5, xpAfter: 0, leveledUp: false, goldGained: 3 });
+    expect(next.heroes.h_a).toMatchObject({ level: 5, xp: 0, gold: 8 });
+  });
+
+  it("collecter une instance inconnue, pas prête ou déjà collectée ne fait rien (double appui sans danger)", () => {
+    const started = start(newGame(C), "c_simple", "h_a", null, 0);
+    expect(collectMission(C, started.state, "i99", 0)).toEqual({ state: started.state, result: null });
+    const early = collectMission(C, started.state, started.instance.id, 5000);
+    expect(early.result).toBeNull();
+    expect(early.state).toBe(started.state);
+    const ready = tickMissions(started.state, 10_000);
+    const once = collectMission(C, ready, started.instance.id, 10_000);
+    const twice = collectMission(C, once.state, started.instance.id, 10_000);
+    expect(once.result?.success).toBe(true);
+    expect(twice.result).toBeNull();
+    expect(twice.state).toBe(once.state);
+    expect(once.state.heroes.h_a.xp).toBe(20);
+  });
+
+  it("une instance orpheline (mission retirée du contenu) libère le héros au lieu de planter", () => {
+    const started = start(newGame(C), "c_simple", "h_a", null, 0);
+    const ready = tickMissions(started.state, 10_000);
+    const without = cloneContent();
+    delete without.missions.c_simple;
+    const { state, result } = collectMission(without, ready, started.instance.id, 10_000);
+    expect(result).toBeNull();
+    expect(state.missions).toEqual([]);
+    expect(isHeroBusy(state, "h_a")).toBe(false);
+    expect(state.heroes).toBe(ready.heroes);
+  });
+});
+
+describe("histoire : arc, drapeaux, déblocages", () => {
+  it("au départ : seule la première étape est ouverte, réservée à son héros", () => {
+    const state = newGame(C);
+    expect(arcSteps(C, state, "arc_a").map((s) => [s.mission.id, s.status, s.outcome])).toEqual([
+      ["h1", "available", null],
+      ["h2", "locked", null],
+      ["h3", "locked", null],
+      ["h4", "locked", null],
+    ]);
+    expect(eligibleHeroes(C, state, "h1")).toEqual(["h_a"]);
+    expect(isArcComplete(C, state, "arc_a")).toBe(false);
+    expect(arcSteps(C, state, "inconnu")).toEqual([]);
+    expect(isArcComplete(C, state, "inconnu")).toBe(false);
+    expect(missionStatus(C, state, "fantome")).toBe("locked");
+  });
+
+  it("la collecte annonce ce qu'elle débloque (mission suivante, chroniques)", () => {
+    const { state, result } = play(newGame(C), "h1", "h_a", null);
+    // 60 XP -> niveau 2 : l'étape 2 (niveau 2 requis) s'ouvre, le lieu caché et la chronique de niveau aussi
+    expect(result.unlocked).toEqual({ missionIds: ["h2"], chronicleIds: ["lieu_cache", "magie_x"] });
+    expect(result.text).toBe("Réussite 1.");
+    expect(isChronicleRevealed(C, state, "lieu_cache")).toBe(true);
+    expect(isChronicleRevealed(C, state, "culte_x")).toBe(false);
+    expect(isChronicleRevealed(C, state, "inconnue")).toBe(false);
+    expect(revealedChronicles(C, state).map((c) => c.id)).toEqual(["lieu_depart", "lieu_cache", "magie_x"]);
+  });
+
+  it("la condition d'accès d'une étape s'ajoute au chaînage (étape précédente réussie ET niveau requis)", () => {
+    // Avec des règles où 60 XP ne suffisent pas pour le niveau 2, l'étape 2 reste verrouillée.
+    const slow = withRules({ xpPerLevel: 100 });
+    const { state, result } = play(newGame(slow), "h1", "h_a", null, true, 0, slow);
+    expect(state.heroes.h_a).toMatchObject({ level: 1, xp: 60 });
+    expect(missionStatus(slow, state, "h2")).toBe("locked");
+    expect(result.unlocked).toEqual({ missionIds: [], chronicleIds: ["lieu_cache"] });
+    const later = play(state, "c_simple", "h_a", null, true, 100_000, slow);
+    const again = play(later.state, "c_simple", "h_a", null, true, 200_000, slow);
+    expect(again.state.heroes.h_a.level).toBe(2);
+    expect(again.result.unlocked).toEqual({ missionIds: ["h2"], chronicleIds: ["magie_x"] });
+  });
+
+  it("l'option choisie pose son drapeau au succès : contrat et chronique débloqués, texte de l'option", () => {
+    let state = newGame(C);
+    state = play(state, "h1", "h_a", null).state;
+    state = play(state, "h2", "h_a", null).state;
+    expect(state.heroes.h_a.inventory).toEqual(["arme_a", "armure_x"]);
+    const failed = play(state, "h3", "h_a", "voie_b", false);
+    expect(failed.state.flags).toEqual({}); // un échec ne pose aucun drapeau
+    expect(failed.result.text).toBe("Échec 3.");
+    const done = play(failed.state, "h3", "h_a", "voie_b", true, failed.at);
+    expect(done.state.flags).toEqual({ voie: "b" });
+    expect(done.result.text).toBe("Voie B.");
+    expect(done.result.unlocked).toEqual({ missionIds: ["c_drapeau", "h4"], chronicleIds: ["culte_x"] });
+    expect(missionStatus(C, done.state, "c_drapeau")).toBe("available");
+    // l'autre voie ne débloque pas le contrat
+    const other = play(state, "h3", "h_a", "voie_a");
+    expect(other.state.flags).toEqual({ voie: "a" });
+    expect(missionStatus(C, other.state, "c_drapeau")).toBe("locked");
+    expect(other.result.unlocked).toEqual({ missionIds: ["h4"], chronicleIds: [] });
+  });
+
+  it("les effets de réussite d'une mission donnent objet et or en plus de la récompense", () => {
+    let state = newGame(C);
+    for (const [id, option] of [["h1", null], ["h2", null], ["h3", "voie_a"]] as const) state = play(state, id, "h_a", option).state;
+    const end = play(state, "h4", "h_a", null);
+    expect(end.result.goldGained).toBe(30 + 5);
+    expect(end.result.itemsGained).toEqual(["arme_z"]);
+    expect(isArcComplete(C, end.state, "arc_a")).toBe(true);
+    expect(arcSteps(C, end.state, "arc_a").every((s) => s.status === "done" && s.outcome === "succeeded")).toBe(true);
+    expect(checkInvariants(C, end.state)).toEqual([]);
+  });
+
+  it("storyLog : la chronologie de l'histoire, avec le texte de l'issue choisie", () => {
+    let state = newGame(C);
+    state = play(state, "c_simple", "h_a", null).state; // un contrat n'entre pas dans la chronologie
+    state = play(state, "h1", "h_a", null, false).state; // un échec non plus
+    state = play(state, "h1", "h_a", null).state;
+    state = play(state, "h2", "h_a", null).state;
+    state = play(state, "h3", "h_a", "voie_b").state;
+    expect(storyLog(C, state).map((l) => [l.mission.id, l.entry.optionId, l.text])).toEqual([
+      ["h1", null, "Réussite 1."],
+      ["h2", null, "Réussite 2."],
+      ["h3", "voie_b", "Voie B."],
+    ]);
+  });
+
+  it("A5 — le lieu d'une mission est une chronique de catégorie « lieu »", () => {
+    expect(missionLocation(C, "c_simple")?.id).toBe("lieu_depart");
+    expect(missionLocation(C, "c_simple")?.category).toBe("lieu");
+    expect(missionLocation(C, "c_choix")).toBeUndefined(); // le lieu est facultatif
+    expect(missionLocation(C, "fantome")).toBeUndefined();
+    expect(chroniclesOfCategory(C, "lieu").map((c) => c.id)).toEqual(["lieu_depart", "lieu_cache"]);
+    expect(chroniclesOfCategory(C, "magie").map((c) => c.id)).toEqual(["magie_x"]);
+  });
+});
+
+describe("journal", () => {
+  const entry = (i: number, missionId: string, outcome: JournalEntry["outcome"]): JournalEntry => ({ at: i, missionId, heroId: "h_a", optionId: null, outcome });
+
+  it("garde pour toujours les réussites d'histoire et borne le reste aux plus récentes", () => {
+    const journal: JournalEntry[] = [entry(0, "h1", "success"), entry(1, "h1", "failure")];
+    for (let i = 2; i < 152; i++) journal.push(entry(i, "c_simple", i % 2 ? "success" : "failure"));
+    journal.push(entry(152, "h2", "success"));
+    const capped = capJournal(C, journal);
+    expect(capped).toHaveLength(JOURNAL_MAX + 2);
+    expect(capped[0]).toEqual(entry(0, "h1", "success")); // épinglée
+    expect(capped[capped.length - 1]).toEqual(entry(152, "h2", "success"));
+    expect(capped.some((e) => e.at === 1)).toBe(false); // l'échec d'histoire, ancien, est élagué
+    expect(capped.map((e) => e.at)).toEqual([...capped.map((e) => e.at)].sort((a, b) => a - b)); // ordre conservé
+    expect(capJournal(C, capped)).toBe(capped); // rien à retirer : même référence
+  });
+
+  it("une seule entrée épinglée par mission d'histoire : des réussites répétées (sauvegarde trafiquée) sont bornées comme le reste", () => {
+    const journal: JournalEntry[] = [];
+    for (let i = 0; i < 10_000; i++) journal.push(entry(i, "h1", "success"));
+    const capped = capJournal(C, journal);
+    expect(capped).toHaveLength(JOURNAL_MAX + 1);
+    expect(capped[0]).toEqual(entry(0, "h1", "success")); // la première réussite reste épinglée
+    expect(capped[1]).toEqual(entry(10_000 - JOURNAL_MAX, "h1", "success")); // puis les plus récentes
+    expect(capJournal(C, capped)).toBe(capped);
+  });
+
+  it("le journal d'une partie reste borné", () => {
+    let state = newGame(C);
+    let now = 0;
+    for (let i = 0; i < JOURNAL_MAX + 30; i++) {
+      const played = play(state, "c_simple", "h_b", null, i % 3 !== 0, now);
+      state = played.state;
+      now = played.at;
+    }
+    expect(state.journal).toHaveLength(JOURNAL_MAX);
+    expect(statsOf(state, "c_simple").successes + statsOf(state, "c_simple").failures).toBe(JOURNAL_MAX + 30);
+  });
+});

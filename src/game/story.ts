@@ -1,0 +1,209 @@
+// Histoire : TOUT l'état de déblocage est DÉRIVÉ ici à partir des faits sauvegardés
+// (compteurs, drapeaux, niveaux, instances actives). Rien n'est stocké.
+import { evalCondition } from "./conditions";
+import { lookup } from "./lookup";
+import {
+  ArcDef,
+  ChoiceOptionDef,
+  ChronicleCategory,
+  ChronicleDef,
+  ChronicleId,
+  Condition,
+  GameContent,
+  GameState,
+  HeroId,
+  HeroStatus,
+  JournalEntry,
+  MissionDef,
+  MissionId,
+  MissionInstance,
+  MissionStats,
+  MissionStatus,
+  OptionId,
+  Unlocks,
+} from "./types";
+
+const NO_STATS: MissionStats = { successes: 0, failures: 0, declines: 0 };
+
+/** Compteurs d'une mission (zéros si jamais tentée). */
+export function statsOf(state: GameState, missionId: MissionId): MissionStats {
+  return lookup(state.stats, missionId) ?? NO_STATS;
+}
+
+/** Option d'un choix par son id (undefined si pas de choix, id null ou inconnu). */
+export function findOption(mission: MissionDef, optionId: OptionId | null): ChoiceOptionDef | undefined {
+  if (optionId === null || !mission.choice) return undefined;
+  return mission.choice.options.find((o) => o.id === optionId);
+}
+
+/** Options qui LANCENT la mission (toutes sauf le refus), dans l'ordre des données. */
+export function launchOptions(mission: MissionDef): ChoiceOptionDef[] {
+  return (mission.choice?.options ?? []).filter((o) => !o.decline);
+}
+
+/** L'option « Ne pas faire cette mission » (à présenter à part), s'il y en a une. */
+export function declineOption(mission: MissionDef): ChoiceOptionDef | undefined {
+  return mission.choice?.options.find((o) => o.decline === true);
+}
+
+/** Texte à afficher pour une issue : texte de l'option s'il existe, sinon texte de la mission. */
+export function resultText(mission: MissionDef, optionId: OptionId | null, outcome: JournalEntry["outcome"]): string | null {
+  const option = findOption(mission, optionId);
+  if (outcome === "failure") return mission.failureText ?? null;
+  if (outcome === "declined") return option?.resultText ?? null;
+  return option?.resultText ?? mission.successText ?? null;
+}
+
+/** Un contrat se rejoue ; une mission d'histoire est unique. */
+export function isRepeatable(mission: MissionDef): boolean {
+  return mission.kind === "contrat";
+}
+
+/** Mission d'histoire « derrière nous » : réussie une fois. (Un refus ne clôt jamais rien.) */
+export function isResolved(state: GameState, mission: MissionDef): boolean {
+  if (isRepeatable(mission)) return false;
+  return statsOf(state, mission.id).successes > 0;
+}
+
+/** Toutes les instances actives d'une mission (plusieurs héros peuvent mener le même contrat). */
+export function activeInstancesOfMission(state: GameState, missionId: MissionId): MissionInstance[] {
+  return state.missions.filter((m) => m.missionId === missionId);
+}
+
+/** Première instance active d'une mission (l'unique pour une mission d'histoire). */
+export function activeInstanceOfMission(state: GameState, missionId: MissionId): MissionInstance | undefined {
+  return state.missions.find((m) => m.missionId === missionId);
+}
+
+export function activeInstanceOfHero(state: GameState, heroId: HeroId): MissionInstance | undefined {
+  return state.missions.find((m) => m.heroId === heroId);
+}
+
+/** Un héros est occupé tant qu'une instance (en cours OU prête à collecter) porte son id. */
+export function isHeroBusy(state: GameState, heroId: HeroId): boolean {
+  return activeInstanceOfHero(state, heroId) !== undefined;
+}
+
+/** « Disponible » (available) / « En mission » (in_mission) / « De retour » (returned, résultat à récupérer). */
+export function heroStatus(state: GameState, heroId: HeroId): HeroStatus {
+  const instance = activeInstanceOfHero(state, heroId);
+  if (!instance) return "available";
+  return instance.status === "ready" ? "returned" : "in_mission";
+}
+
+export function arcOf(content: GameContent, missionId: MissionId): ArcDef | undefined {
+  return content.arcs.find((arc) => arc.missionIds.includes(missionId));
+}
+
+/** Étape précédente dans l'arc (undefined pour la première étape ou hors arc). */
+export function previousStep(content: GameContent, missionId: MissionId): MissionId | undefined {
+  const arc = arcOf(content, missionId);
+  if (!arc) return undefined;
+  const index = arc.missionIds.indexOf(missionId);
+  return index > 0 ? arc.missionIds[index - 1] : undefined;
+}
+
+/** Condition d'accès complète = étape précédente de l'arc RÉUSSIE, et `requires` de la mission. */
+export function accessCondition(content: GameContent, mission: MissionDef): Condition | undefined {
+  const previous = previousStep(content, mission.id);
+  const chain: Condition | undefined = previous ? { type: "missionSucceeded", missionId: previous } : undefined;
+  if (chain && mission.requires) return { type: "all", of: [chain, mission.requires] };
+  return chain ?? mission.requires;
+}
+
+/**
+ * locked | available | active | done.
+ * Un contrat n'est jamais « active » ni « done » : il reste lançable par un autre héros et se rejoue.
+ * Une mission d'histoire est « active » tant qu'une instance est en vol, « done » dès sa première réussite.
+ */
+export function missionStatus(content: GameContent, state: GameState, missionId: MissionId): MissionStatus {
+  const mission = lookup(content.missions, missionId);
+  if (!mission) return "locked";
+  if (!isRepeatable(mission)) {
+    if (isResolved(state, mission)) return "done";
+    if (activeInstanceOfMission(state, missionId)) return "active";
+  }
+  return evalCondition(accessCondition(content, mission), state) ? "available" : "locked";
+}
+
+export function isChronicleRevealed(content: GameContent, state: GameState, chronicleId: ChronicleId): boolean {
+  const chronicle = lookup(content.chronicles, chronicleId);
+  return chronicle !== undefined && evalCondition(chronicle.revealedWhen, state);
+}
+
+export function revealedChronicles(content: GameContent, state: GameState): ChronicleDef[] {
+  return Object.values(content.chronicles).filter((c) => evalCondition(c.revealedWhen, state));
+}
+
+/** Chroniques d'une catégorie (révélées ou non), dans l'ordre des données. */
+export function chroniclesOfCategory(content: GameContent, category: ChronicleCategory): ChronicleDef[] {
+  return Object.values(content.chronicles).filter((c) => c.category === category);
+}
+
+/** Le lieu d'une mission : sa chronique de catégorie « lieu » (undefined si la mission n'en déclare pas). */
+export function missionLocation(content: GameContent, missionId: MissionId): ChronicleDef | undefined {
+  const locationId = lookup(content.missions, missionId)?.locationId;
+  return locationId === undefined ? undefined : lookup(content.chronicles, locationId);
+}
+
+/** Photographie de ce qui est débloqué (missions non verrouillées, chroniques révélées). */
+export function unlockSnapshot(content: GameContent, state: GameState): Unlocks {
+  return {
+    missionIds: Object.keys(content.missions).filter((id) => missionStatus(content, state, id) !== "locked"),
+    chronicleIds: revealedChronicles(content, state).map((c) => c.id),
+  };
+}
+
+/** Ce qui est dans `after` et pas dans `before` : les nouveautés à annoncer au joueur. */
+export function diffUnlocks(before: Unlocks, after: Unlocks): Unlocks {
+  return {
+    missionIds: after.missionIds.filter((id) => !before.missionIds.includes(id)),
+    chronicleIds: after.chronicleIds.filter((id) => !before.chronicleIds.includes(id)),
+  };
+}
+
+export interface ArcStepView {
+  mission: MissionDef;
+  status: MissionStatus;
+  /** « succeeded » une fois l'étape réussie, sinon null. */
+  outcome: "succeeded" | null;
+}
+
+/** Étapes d'un arc avec leur statut dérivé, dans l'ordre (pour l'écran Histoire). */
+export function arcSteps(content: GameContent, state: GameState, arcId: string): ArcStepView[] {
+  const arc = content.arcs.find((a) => a.id === arcId);
+  if (!arc) return [];
+  const steps: ArcStepView[] = [];
+  for (const missionId of arc.missionIds) {
+    const mission = lookup(content.missions, missionId);
+    if (!mission) continue;
+    steps.push({
+      mission,
+      status: missionStatus(content, state, missionId),
+      outcome: statsOf(state, missionId).successes > 0 ? "succeeded" : null,
+    });
+  }
+  return steps;
+}
+
+export function isArcComplete(content: GameContent, state: GameState, arcId: string): boolean {
+  const steps = arcSteps(content, state, arcId);
+  return steps.length > 0 && steps.every((s) => s.status === "done");
+}
+
+export interface StoryLogLine {
+  entry: JournalEntry;
+  mission: MissionDef;
+  text: string | null;
+}
+
+/** Chronologie de l'histoire : les entrées du journal qui CLÔTURENT une mission d'histoire (sa réussite), avec leur texte. */
+export function storyLog(content: GameContent, state: GameState): StoryLogLine[] {
+  const lines: StoryLogLine[] = [];
+  for (const entry of state.journal) {
+    const mission = lookup(content.missions, entry.missionId);
+    if (!mission || isRepeatable(mission) || entry.outcome !== "success") continue;
+    lines.push({ entry, mission, text: resultText(mission, entry.optionId, entry.outcome) });
+  }
+  return lines;
+}

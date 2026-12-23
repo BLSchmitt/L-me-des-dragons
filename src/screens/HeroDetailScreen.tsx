@@ -1,99 +1,315 @@
-import React from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { ITEMS } from "../data/items";
-import { effectivePower, xpForLevel } from "../game/engine";
-import { HeroId } from "../game/types";
-import { equip, unequip, useGameState } from "../state/store";
-import { Badge, Body, Button, Card, Screen, Subtitle, Title, colors } from "../components/ui";
+// Détail d'un héros : plaque, mission en cours ou résultat à récupérer, progression, équipement, inventaire.
+import React, { useEffect, useRef } from "react";
+import { StyleSheet, View } from "react-native";
 
-export function HeroDetailScreen({
-  heroId,
-  onBack,
-}: {
+import {
+  AppHeader,
+  AppText,
+  Button,
+  Card,
+  EmptyState,
+  HeroAvatar,
+  Icon,
+  ProgressBar,
+  ScreenFrame,
+  SectionHeader,
+  StatRow,
+  TextButton,
+} from "../components";
+import { content } from "../data";
+import {
+  EQUIPMENT_SLOTS,
+  activeInstanceOfHero,
+  formatCountdown,
+  heroPowerBreakdown,
+  isMaxLevel,
+  lookup,
+  spokenDuration,
+  xpForLevel,
+} from "../game/engine";
+import type { EquipmentSlot, HeroId, ItemDef, MissionInstance } from "../game/engine";
+import { useNavActions, useToast } from "../nav";
+import { collectMission, equip, unequip, useGame, useNow } from "../state/store";
+import { border, color, size, space } from "../theme";
+import { HeroStatusBadge } from "./HeroesScreen";
+import { SLOT_LABELS, instanceRemainingMs, piecesLabel, xpRatio } from "./shared";
+
+const MINUS = "\u2212";
+
+/** Écart de bonus entre un objet en réserve et l'objet équipé au même emplacement. */
+function comparison(item: ItemDef, equipped: ItemDef | undefined): { text: string; tone: string } {
+  if (equipped === undefined) {
+    return { text: `Emplacement vide\u00A0: +${item.powerBonus} de puissance`, tone: color.verd300 };
+  }
+  const delta = item.powerBonus - equipped.powerBonus;
+  if (delta > 0) return { text: `+${delta} par rapport à l'objet équipé`, tone: color.verd300 };
+  if (delta < 0) return { text: `${MINUS}${-delta} par rapport à l'objet équipé`, tone: color.rust300 };
+  return { text: "Même puissance", tone: color.parch300 };
+}
+
+/** Bandeau « {Mission} · retour dans m:ss » + barre : seul composant de l'écran à battre chaque seconde. */
+function RunningMission({ instance, heroName }: { instance: MissionInstance; heroName: string }): React.JSX.Element {
+  const now = useNow();
+  const remaining = instanceRemainingMs(instance, now);
+  const missionName = lookup(content.missions, instance.missionId)?.name ?? "Mission inconnue";
+  return (
+    <Card
+      accessibilityLabel={`${missionName}. ${heroName}, retour dans ${spokenDuration(Math.ceil(remaining / 1000))}.`}
+    >
+      <AppText variant="overline" color={color.brass300}>
+        En mission
+      </AppText>
+      <AppText variant="bodyStrong" style={styles.tabular}>
+        {`${missionName} · retour dans ${formatCountdown(remaining)}`}
+      </AppText>
+      <ProgressBar startAt={instance.startTime} endAt={instance.endTime} now={now} style={styles.missionBar} />
+    </Card>
+  );
+}
+
+function NotFound({ onBack }: { onBack: () => void }): React.JSX.Element {
+  return (
+    <ScreenFrame header={<AppHeader title="Héros" onBack={onBack} />}>
+      <EmptyState
+        icon="alert"
+        title="Contenu introuvable"
+        text="Cet élément n'existe plus."
+        actionLabel="Retour"
+        onAction={onBack}
+      />
+    </ScreenFrame>
+  );
+}
+
+export interface HeroDetailScreenProps {
   heroId: HeroId;
-  onBack: () => void;
-}) {
-  const state = useGameState();
-  const hero = state.heroes[heroId];
-  const busy = hero.currentMissionId !== null;
+}
+
+export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.Element {
+  const game = useGame();
+  const { pop, push } = useNavActions();
+  const toast = useToast();
+
+  const def = lookup(content.heroes, heroId);
+  const hero = lookup(game.heroes, heroId);
+  const power = heroPowerBreakdown(content, game, heroId);
+
+  // Toast après « Équiper » ou « Retirer » : affiché une fois l'état mis à jour, avec la nouvelle puissance.
+  const announceEquipment = useRef(false);
+  const equipped = hero?.equipped;
+  useEffect(() => {
+    if (!announceEquipment.current) return;
+    announceEquipment.current = false;
+    toast.show(`Équipement mis à jour · Puissance\u00A0${power.total}`);
+    // Dépendance voulue : l'équipement seul. La puissance lue est celle du rendu qui suit le changement.
+  }, [equipped]);
+
+  if (def === undefined || hero === undefined) return <NotFound onBack={pop} />;
+
+  const instance = activeInstanceOfHero(game, heroId);
+  const maxLevel = isMaxLevel(content, hero.level);
+
+  const breakdown: string[] = [`Base ${power.base}`];
+  if (power.level !== 0) breakdown.push(`Niveau +${power.level}`);
+  if (power.equipment !== 0) breakdown.push(`Équipement +${power.equipment}`);
+
+  const equippedIds = Object.values(hero.equipped);
+  const reserve = hero.inventory
+    .filter((itemId) => !equippedIds.includes(itemId))
+    .map((itemId) => lookup(content.items, itemId))
+    .filter((item): item is ItemDef => item !== undefined)
+    .sort(
+      (a, b) =>
+        EQUIPMENT_SLOTS.indexOf(a.slot) - EQUIPMENT_SLOTS.indexOf(b.slot) ||
+        b.powerBonus - a.powerBonus ||
+        a.name.localeCompare(b.name),
+    );
+
+  const collect = (instanceId: string): void => {
+    const result = collectMission(instanceId);
+    if (result !== null) push({ name: "result", result, fromRoute: { name: "heroDetail", heroId } });
+  };
+  const onEquip = (itemId: string): void => {
+    if (equip(heroId, itemId)) announceEquipment.current = true;
+  };
+  const onUnequip = (slot: EquipmentSlot): void => {
+    if (unequip(heroId, slot)) announceEquipment.current = true;
+  };
 
   return (
-    <Screen>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <Button label="← Retour" variant="ghost" onPress={onBack} />
-        <View style={{ height: 8 }} />
-        <Title>{hero.name}</Title>
-        <Subtitle>{hero.title}</Subtitle>
-        {busy && <Badge label="En mission — indisponible" color={colors.accent} />}
-
-        <Card>
-          <Body>Niveau {hero.level}</Body>
-          <Body dim>
-            XP {hero.xp} / {xpForLevel(hero.level)}
-          </Body>
-          <Body dim>Puissance effective : {effectivePower(hero)}</Body>
-          <Body dim>Or : {hero.gold} pièces</Body>
+    <ScreenFrame header={<AppHeader title="Héros" onBack={pop} />}>
+      <View style={styles.blocks}>
+        <Card variant="plate">
+          <View style={styles.plate}>
+            <HeroAvatar heroId={heroId} name={def.name} size={72} decorative />
+            <View style={styles.plateTexts}>
+              <HeroStatusBadge instance={instance} />
+              <AppText variant="h1" accessibilityRole="header">
+                {def.name}
+              </AppText>
+              <AppText variant="caption" color={color.parch300}>
+                {def.title}
+              </AppText>
+            </View>
+          </View>
         </Card>
 
-        <Text style={styles.section}>Équipement</Text>
-        {(["weapon", "armor", "trinket"] as const).map((slot) => {
-          const itemId = hero.equipped[slot];
-          const item = itemId ? ITEMS[itemId] : null;
-          return (
-            <Card key={slot}>
-              <View style={styles.row}>
-                <Body dim>{slot}</Body>
-                {item && <Badge label={`+${item.powerBonus}`} color={colors.gold} />}
-              </View>
-              <Body>{item ? item.name : "—"}</Body>
-              {item && (
-                <Button
-                  label="Déséquiper"
-                  variant="ghost"
-                  onPress={() => unequip(heroId, slot)}
-                />
-              )}
-            </Card>
-          );
-        })}
+        {instance !== undefined && instance.status === "in_progress" && (
+          <RunningMission instance={instance} heroName={def.name} />
+        )}
+        {instance !== undefined && instance.status === "ready" && (
+          <Card variant="highlight">
+            <AppText variant="body" color={color.parch100}>
+              {`${def.name} est de retour\u00A0: «\u00A0${lookup(content.missions, instance.missionId)?.name ?? "Mission inconnue"}\u00A0».`}
+            </AppText>
+            <Button label="Voir le résultat" onPress={() => collect(instance.id)} style={styles.collect} />
+          </Card>
+        )}
 
-        <Text style={styles.section}>Inventaire</Text>
-        {hero.inventory.length === 0 && <Body dim>Inventaire vide.</Body>}
-        {hero.inventory.map((itemId) => {
-          const item = ITEMS[itemId];
-          if (!item) return null;
-          const isEquipped = Object.values(hero.equipped).includes(itemId);
+        <Card>
+          <View style={styles.levelRow}>
+            <AppText variant="h3" style={styles.flex}>
+              {`Niveau ${hero.level}`}
+            </AppText>
+            <AppText variant="caption" color={color.parch300} style={styles.tabular}>
+              {maxLevel ? "Niveau maximum" : `${hero.xp} / ${xpForLevel(content, hero.level)}\u00A0XP`}
+            </AppText>
+          </View>
+          <ProgressBar
+            tone="xp"
+            value={xpRatio(content, hero.level, hero.xp)}
+            accessibilityLabel="Expérience"
+            style={styles.xpBar}
+          />
+          <StatRow
+            icon="power"
+            label="Puissance"
+            value={power.total}
+            sublabel={breakdown.length > 1 ? breakdown.join(" · ") : undefined}
+            divider
+          />
+          <StatRow
+            icon="coin"
+            iconColor={color.brass300}
+            label="Or"
+            value={hero.gold}
+            accessibilityLabel={`Or\u00A0: ${piecesLabel(hero.gold)}`}
+            divider
+          />
+        </Card>
+      </View>
+
+      <SectionHeader title="Équipement" />
+      {instance !== undefined && instance.status === "in_progress" && (
+        <AppText variant="caption" color={color.parch300} style={styles.legend}>
+          {"Sans effet sur la mission en cours\u00A0: sa chance a été fixée au départ."}
+        </AppText>
+      )}
+      <Card style={styles.slots}>
+        {EQUIPMENT_SLOTS.map((slot, index) => {
+          // Le pictogramme d'un emplacement porte le nom de l'emplacement (vérifié à la compilation).
+          const label = SLOT_LABELS[slot];
+          const item = lookup(content.items, hero.equipped[slot]);
           return (
-            <Card key={itemId}>
-              <View style={styles.row}>
-                <Body>{item.name}</Body>
-                <Badge label={`+${item.powerBonus} ${item.slot}`} color={colors.card} />
+            <View key={slot} style={[styles.slotRow, index > 0 && styles.divider]}>
+              <Icon name={slot} color={item !== undefined ? color.parch100 : color.parch500} />
+              <View
+                accessible
+                accessibilityLabel={
+                  item !== undefined
+                    ? `${label}\u00A0: ${item.name}, plus ${item.powerBonus} de puissance`
+                    : `${label}\u00A0: emplacement vide`
+                }
+                style={styles.slotTexts}
+              >
+                <AppText variant="overline" color={color.parch300}>
+                  {label}
+                </AppText>
+                {item !== undefined ? (
+                  <AppText variant="bodyStrong">{item.name}</AppText>
+                ) : (
+                  <AppText variant="body" color={color.parch500}>
+                    Emplacement vide
+                  </AppText>
+                )}
               </View>
-              <Body dim>{item.description}</Body>
-              {!isEquipped && (
-                <Button label="Équiper" onPress={() => equip(heroId, itemId)} />
+              {item !== undefined && (
+                <>
+                  <AppText variant="bodyStrong" color={color.brass300} style={styles.tabular}>
+                    {`+${item.powerBonus}`}
+                  </AppText>
+                  <TextButton
+                    label="Retirer"
+                    onPress={() => onUnequip(slot)}
+                    accessibilityLabel={`Retirer ${item.name}`}
+                  />
+                </>
               )}
-              {isEquipped && <Body dim>Équipé</Body>}
-            </Card>
+            </View>
           );
         })}
-        <View style={{ height: 24 }} />
-      </ScrollView>
-    </Screen>
+      </Card>
+
+      <SectionHeader title="Inventaire" count={reserve.length} />
+      {reserve.length === 0 ? (
+        <EmptyState
+          icon="trinket"
+          title="Aucun objet en réserve"
+          text="Réussis des missions pour trouver de l'équipement."
+        />
+      ) : (
+        <View style={styles.blocks}>
+          {reserve.map((item) => {
+            const compared = comparison(item, lookup(content.items, hero.equipped[item.slot]));
+            return (
+              <Card key={item.id}>
+                <View style={styles.itemHead}>
+                  <Icon name={item.slot} color={color.parch300} />
+                  <View style={styles.flex}>
+                    <AppText variant="h3">{item.name}</AppText>
+                    <AppText variant="caption" color={color.parch300}>
+                      {`${SLOT_LABELS[item.slot]} · +${item.powerBonus}\u00A0Puissance`}
+                    </AppText>
+                  </View>
+                </View>
+                <AppText variant="body" color={color.parch300} style={styles.itemText}>
+                  {item.description}
+                </AppText>
+                <AppText variant="caption" color={compared.tone} style={styles.itemText}>
+                  {compared.text}
+                </AppText>
+                <Button
+                  label="Équiper"
+                  variant="secondary"
+                  onPress={() => onEquip(item.id)}
+                  accessibilityLabel={`Équiper ${item.name}`}
+                  style={styles.equip}
+                />
+              </Card>
+            );
+          })}
+        </View>
+      )}
+    </ScreenFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: colors.text,
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  row: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
+  flex: { flex: 1 },
+  tabular: { fontVariant: ["tabular-nums"] },
+  blocks: { gap: space.s12 },
+  plate: { flexDirection: "row", alignItems: "center", gap: space.s16 },
+  plateTexts: { flex: 1, gap: space.s4 },
+  missionBar: { marginTop: space.s12 },
+  collect: { marginTop: space.s12 },
+  levelRow: { flexDirection: "row", alignItems: "baseline", gap: space.s8 },
+  xpBar: { marginTop: space.s8, marginBottom: space.s8 },
+  legend: { marginBottom: space.s12 },
+  slots: { paddingVertical: space.s4 },
+  slotRow: { minHeight: size.listRow, flexDirection: "row", alignItems: "center", gap: space.s12 },
+  slotTexts: { flex: 1, paddingVertical: space.s8 },
+  divider: { borderTopWidth: border.thin, borderTopColor: color.ink600 },
+  itemHead: { flexDirection: "row", alignItems: "center", gap: space.s12 },
+  itemText: { marginTop: space.s8 },
+  equip: { marginTop: space.s12 },
 });
