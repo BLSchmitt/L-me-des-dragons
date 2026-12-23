@@ -13,7 +13,7 @@ Expo SDK 58, React Native, TypeScript strict.
   indisponible jusqu'à ce que son résultat soit récupéré.
 - **6 contrats**, tous ouverts dès le départ et rejouables. Les durées sont des durées de test.
 
-  | Contrat | Lieu | Durée | Objet (une fois par héros) |
+  | Contrat | Lieu | Durée | Objet (une fois pour l'équipe) |
   |---|---|---|---|
   | Le camp des gnolls (choix d'approche) | La route des Messagers | 30 s | Armure de cuir |
   | Les golems de sable | Les plaines | 45 s | Dent de golem |
@@ -135,7 +135,7 @@ CI=1 npx expo export --platform android --output-dir /tmp/lmd-export-check
 CI=1 npx expo export --platform web
 ```
 
-Au 23/12/2026 : aucune erreur de type, 884 tests réussis (26 fichiers), expo-doctor 20/20,
+Au 24/12/2026, lot « Équipes » en cours : aucune erreur de type, 13 tests de `createGameStore.test.ts` restent à adapter à la sauvegarde v3 ; au lot précédent, expo-doctor 20/20,
 exports Android et web réussis, APK construit. L'export Android se met hors du dépôt ; `dist/`
 (export web) est ignoré par git.
 
