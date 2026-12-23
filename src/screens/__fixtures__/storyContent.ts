@@ -31,12 +31,29 @@ const RULES: GameRules = {
   failureXpDivisor: 2,
   minChance: 0.05,
   maxChance: 0.95,
+  startingGold: 12,
+  heroHpLossOnFailure: 0.4,
+  heroHpRegenPerMinute: 0.2,
+  heroMinHpToStart: 0.5,
+  troopPowerPerLevel: 1,
+  maxTroopsTotal: 10,
+  capUpgradeCost: 40,
+  troopXpShare: 0.5,
+  troopMaxLevel: 6,
+  troopLossOnSuccess: 0.1,
+  troopLossOnFailure: 0.4,
+  troopLossReductionPerLevel: 0.1,
+  troopLossMinFactor: 0.5,
+  minBoostedDurationSec: 5,
 };
 
+/** Mission pour un héros seul, sans bataillon ni consommable ni caractéristique. */
+const SOLO = { heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [], scene: "s_essai" };
+
 const HEROES: HeroDef[] = [
-  { id: "h_a", name: "Héros A", title: "Essai A", basePower: 10, startingGold: 5, startingItems: ["arme_a"], startingEquipment: { weapon: "arme_a" }, origin: ESSAI },
-  { id: "h_b", name: "La Héroïne B", title: "Essai B", basePower: 8, startingGold: 0, startingItems: [], startingEquipment: {}, origin: ESSAI },
-  { id: "h_c", name: "Le Héros C", title: "Essai C", basePower: 20, startingGold: 7, startingItems: [], startingEquipment: {}, origin: ESSAI },
+  { id: "h_a", name: "Héros A", title: "Essai A", basePower: 10, maxHp: 20, abilities: [], startingEquipment: { weapon: "arme_a" }, origin: ESSAI },
+  { id: "h_b", name: "La Héroïne B", title: "Essai B", basePower: 8, maxHp: 20, abilities: [], startingEquipment: {}, origin: ESSAI },
+  { id: "h_c", name: "Le Héros C", title: "Essai C", basePower: 20, maxHp: 20, abilities: [], startingEquipment: {}, origin: ESSAI },
 ];
 
 const ITEMS: ItemDef[] = [
@@ -102,6 +119,7 @@ const CONTRACTS: MissionDef[] = [
   {
     id: "c_premier",
     kind: "contrat",
+    ...SOLO,
     name: "Le premier contrat",
     description: "Un contrat avec un choix, au lieu de départ.",
     locationId: "lieu_depart",
@@ -122,6 +140,7 @@ const CONTRACTS: MissionDef[] = [
   {
     id: "c_plaine",
     kind: "contrat",
+    ...SOLO,
     name: "Le contrat des plaines",
     description: "Un contrat sans choix, qui donne un bijou une fois par héros.",
     locationId: "lieu_plaine",
@@ -137,6 +156,7 @@ const CONTRACTS: MissionDef[] = [
   {
     id: "c_verrou",
     kind: "contrat",
+    ...SOLO,
     name: "Le contrat verrouillé",
     description: "Déclaré au milieu de la liste, affiché en dernier tant qu'il est verrouillé.",
     locationId: "lieu_tour",
@@ -150,6 +170,7 @@ const CONTRACTS: MissionDef[] = [
   {
     id: "c_tour",
     kind: "contrat",
+    ...SOLO,
     name: "Le contrat de la tour",
     description: "Un contrat difficile, qui donne une arme et une seule pièce.",
     locationId: "lieu_tour",
@@ -163,6 +184,7 @@ const CONTRACTS: MissionDef[] = [
   {
     id: "c_gue",
     kind: "contrat",
+    ...SOLO,
     name: "Le contrat du gué",
     description: "Un contrat sans objet et sans or.",
     locationId: "lieu_gue",
@@ -175,6 +197,7 @@ const CONTRACTS: MissionDef[] = [
   {
     id: "c_sans_lieu",
     kind: "contrat",
+    ...SOLO,
     name: "Le contrat sans lieu",
     description: "Aucun lieu nommé : pas de ligne de lieu.",
     durationSec: 15,
@@ -193,4 +216,9 @@ export const STORY_FIXTURE: GameContent = {
   chronicles: byId(CHRONICLES),
   missions: byId(CONTRACTS),
   arcs: [],
+  traits: {},
+  abilities: {},
+  troopTypes: {},
+  consumables: {},
+  scenes: { s_essai: { id: "s_essai", name: "Décor d'essai", origin: ESSAI } },
 };

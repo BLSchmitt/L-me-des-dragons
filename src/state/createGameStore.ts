@@ -2,30 +2,42 @@
 // L'application n'a plus qu'à câbler AsyncStorage, Date.now, Math.random et useSyncExternalStore.
 // Aucune méthode ne lève d'exception : une action interdite renvoie un résultat d'échec.
 import { reconcileClock } from "../game/clock";
+import { buyConsumable } from "../game/consumables";
 import { collectMission, declineMission, startMission, tickMissions } from "../game/missions";
 import { equipItem, unequipSlot } from "../game/progression";
 import { LoadResult, SaveOrigin, loadSave, newGame, serializeSave } from "../game/save";
+import { mergeTroops, recruitTroop, upgradeTroopCap } from "../game/troops";
 import {
+  BuyError,
+  CapUpgradeError,
+  ConsumableId,
   EquipmentSlot,
   GameContent,
   GameState,
   HeroId,
   ItemId,
+  MergeError,
   MissionId,
   MissionInstance,
   MissionResult,
   OptionId,
+  PartyInput,
+  RecruitError,
   StartError,
+  TroopState,
+  TroopTypeId,
 } from "../game/types";
 import { createPersistQueue } from "./persistQueue";
 
-/** Sauvegarde au format v2. */
-export const SAVE_KEY = "lmd_save_v2";
+/** Sauvegarde au format v3 (lot « Équipes »). */
+export const SAVE_KEY = "lmd_save_v3";
+/** Sauvegarde v2 (Fondations, Jalon 1) : lue une seule fois pour migrer, JAMAIS supprimée ni réécrite. */
+export const LEGACY_SAVE_KEY_V2 = "lmd_save_v2";
 /** Ancienne sauvegarde (Jalon 0) : lue une seule fois pour migrer, JAMAIS supprimée ni réécrite. */
 export const LEGACY_SAVE_KEY_V1 = "lmd_save_v1";
 /**
  * Copie du texte lu, faite avant toute réécriture qui perdrait des données : sauvegarde illisible, ou
- * sauvegarde v2 lisible mais « réparée » (ce que la réparation retire reste ainsi récupérable).
+ * sauvegarde v3 lisible mais « réparée » (ce que la réparation retire reste ainsi récupérable).
  */
 export const CORRUPT_BACKUP_KEY = "lmd_save_corrupt";
 /** Préférences de l'application (non gérées par ce store ; la clé est déclarée ici pour être unique). */
@@ -51,6 +63,17 @@ export type LaunchResult =
   | { ok: true; instance: MissionInstance }
   /** `notHydrated` : la sauvegarde n'est pas encore chargée (l'erreur vaut alors « locked »). */
   | { ok: false; error: StartError; notHydrated?: true };
+
+/** Erreur des actions du camp quand la sauvegarde n'est pas encore chargée. */
+export type NotHydrated = "not_hydrated";
+
+export type RecruitOutcome = { ok: true; troop: TroopState } | { ok: false; error: RecruitError | NotHydrated };
+/** `troop` : le bataillon renforcé (il garde l'id du premier). */
+export type MergeOutcome = { ok: true; troop: TroopState } | { ok: false; error: MergeError | NotHydrated };
+/** `cap` : la nouvelle limite ; `price` : l'or dépensé. */
+export type CapUpgradeOutcome = { ok: true; cap: number; price: number } | { ok: false; error: CapUpgradeError | NotHydrated };
+/** `count` : le stock après l'achat. */
+export type BuyOutcome = { ok: true; count: number } | { ok: false; error: BuyError | NotHydrated };
 
 /** Ce qui vient de se passer, pour brancher les notifications (et les sons, les animations…). */
 export type GameEvent =
@@ -86,18 +109,30 @@ export interface GameStore {
   load(): Promise<LoadResult | null>;
   /** Recale l'horloge puis fait avancer les missions ; renvoie l'heure observée. Sans effet tant que la sauvegarde n'est pas chargée. */
   tick(): number;
-  /** Lance la mission. Ne lève jamais : `{ ok: false, error }` si le lancement est interdit. */
-  launchMission(missionId: MissionId, heroId: HeroId, optionId: OptionId | null): LaunchResult;
+  /**
+   * Lance la mission avec une équipe : un id de héros (seul), ou { heroIds, troopIds?, consumableIds? }.
+   * Ne lève jamais : `{ ok: false, error }` si le lancement est interdit.
+   */
+  launchMission(missionId: MissionId, party: PartyInput, optionId: OptionId | null): LaunchResult;
   /** « Ne pas faire cette mission ». true si le refus a été enregistré. */
   declineMission(missionId: MissionId, optionId: OptionId): boolean;
   /** Récupère le résultat d'une instance prête ; null si elle est inconnue, pas prête ou orpheline. */
   collectMission(instanceId: string): MissionResult | null;
-  /** true si l'équipement a changé. */
+  /** Équipe un exemplaire libre de l'inventaire commun. true si l'équipement a changé (raison d'un refus : `checkEquip`). */
   equip(heroId: HeroId, itemId: ItemId): boolean;
+  /** Rend l'objet de cet emplacement à l'inventaire commun. true si l'équipement a changé. */
   unequip(heroId: HeroId, slot: EquipmentSlot): boolean;
+  /** Recrute un bataillon complet contre de l'or. Ne lève jamais. */
+  recruitTroop(typeId: TroopTypeId): RecruitOutcome;
+  /** Fusion de renfort : `aId` reçoit les effectifs de `bId`, qui disparaît. Ne lève jamais. */
+  mergeTroops(aId: string, bId: string): MergeOutcome;
+  /** Agrandit de 1 la limite d'un type de bataillon, contre de l'or. Ne lève jamais. */
+  upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome;
+  /** Achète un exemplaire d'un consommable. Ne lève jamais. */
+  buyConsumable(consumableId: ConsumableId): BuyOutcome;
   /** Écrit l'heure courante et attend la fin des écritures (passage de l'application en arrière-plan). */
   flush(): Promise<void>;
-  /** Repart d'une partie neuve, écrite sous la clé v2. L'ancienne sauvegarde v1 n'est jamais touchée. */
+  /** Repart d'une partie neuve, écrite sous la clé v3. Les anciennes sauvegardes (v2, v1) ne sont jamais touchées. */
   reset(): Promise<void>;
 }
 
@@ -193,7 +228,9 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
     let raw: string | null;
     try {
       raw = await storage.getItem(SAVE_KEY);
-      // L'ancienne sauvegarde n'est lue que si la nouvelle n'existe pas encore (donc une seule fois).
+      // Une ancienne sauvegarde n'est lue que si la nouvelle n'existe pas encore (donc une seule fois) :
+      // la v2 d'abord, la v1 seulement s'il n'y a pas de v2.
+      if (raw === null) raw = await storage.getItem(LEGACY_SAVE_KEY_V2);
       if (raw === null) raw = await storage.getItem(LEGACY_SAVE_KEY_V1);
     } catch {
       return fail();
@@ -202,9 +239,9 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
 
     const t = now();
     const result = loadSave(content, raw, t);
-    // Sauvegarde illisible, ou v2 réparée : dans les deux cas la réécriture perdrait ce qui a été lu.
-    // (Une v1 n'a pas besoin de copie : sa clé n'est jamais réécrite.)
-    const lossy = result.origin === "corrupt" || (result.origin === "v2" && result.repairs.length > 0);
+    // Sauvegarde illisible, ou v3 réparée : dans les deux cas la réécriture perdrait ce qui a été lu.
+    // (Une v2 ou une v1 n'a pas besoin de copie : sa clé n'est jamais réécrite.)
+    const lossy = result.origin === "corrupt" || (result.origin === "v3" && result.repairs.length > 0);
     if (lossy && raw !== null) {
       // Copie de secours AVANT toute réécriture ; si elle échoue, on n'écrase rien.
       try {
@@ -218,7 +255,7 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
     lastSeenAt = t;
     lastLoad = result;
     hydration = "ready";
-    if (result.origin !== "v2" || result.repairs.length > 0) persist();
+    if (result.origin !== "v3" || result.repairs.length > 0) persist();
     emit();
     emitEvent({ type: "hydrated", origin: result.origin, repairs: result.repairs });
     return result;
@@ -247,10 +284,10 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
       return loading;
     },
     tick,
-    launchMission(missionId, heroId, optionId) {
+    launchMission(missionId, party, optionId) {
       if (hydration !== "ready") return { ok: false, error: "locked", notHydrated: true };
       const t = tick();
-      const started = startMission(content, state, missionId, heroId, optionId, t, rng);
+      const started = startMission(content, state, missionId, party, optionId, t, rng);
       if (!started.ok) return { ok: false, error: started.error };
       commit(started.state);
       emitEvent({ type: "launched", instance: started.instance });
@@ -279,6 +316,34 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
     unequip(heroId, slot) {
       if (hydration !== "ready") return false;
       return commit(unequipSlot(state, heroId, slot));
+    },
+    recruitTroop(typeId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const recruited = recruitTroop(content, state, typeId);
+      if (!recruited.ok) return { ok: false, error: recruited.error };
+      commit(recruited.state);
+      return { ok: true, troop: recruited.troop };
+    },
+    mergeTroops(aId, bId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const merged = mergeTroops(content, state, aId, bId);
+      if (!merged.ok) return { ok: false, error: merged.error };
+      commit(merged.state);
+      return { ok: true, troop: merged.troop };
+    },
+    upgradeTroopCap(typeId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const upgraded = upgradeTroopCap(content, state, typeId);
+      if (!upgraded.ok) return { ok: false, error: upgraded.error };
+      commit(upgraded.state);
+      return { ok: true, cap: upgraded.cap, price: upgraded.price };
+    },
+    buyConsumable(consumableId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const bought = buyConsumable(content, state, consumableId);
+      if (!bought.ok) return { ok: false, error: bought.error };
+      commit(bought.state);
+      return { ok: true, count: bought.count };
     },
     async flush() {
       if (hydration !== "ready") return;

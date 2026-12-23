@@ -3,7 +3,18 @@
 // l'application et module de notifications sont injectés. src/state/store.ts ne fait que fournir les
 // vraies dépendances et les hooks React ; tout le câblage ci-dessous est donc testé sous node.
 import { LoadResult } from "../game/save";
-import { EquipmentSlot, GameContent, HeroId, ItemId, MissionId, MissionResult, OptionId } from "../game/types";
+import {
+  ConsumableId,
+  EquipmentSlot,
+  GameContent,
+  HeroId,
+  ItemId,
+  MissionId,
+  MissionResult,
+  OptionId,
+  PartyInput,
+  TroopTypeId,
+} from "../game/types";
 import {
   ExpoNotificationsLike,
   MissionNotifications,
@@ -13,7 +24,17 @@ import {
   createMissionNotifications,
   effectivePermission,
 } from "../services/missionNotifications";
-import { GameEvent, GameStore, KeyValueStorage, LaunchResult, createGameStore } from "./createGameStore";
+import {
+  BuyOutcome,
+  CapUpgradeOutcome,
+  GameEvent,
+  GameStore,
+  KeyValueStorage,
+  LaunchResult,
+  MergeOutcome,
+  RecruitOutcome,
+  createGameStore,
+} from "./createGameStore";
 import { PrefsStore, createPrefsStore } from "./prefs";
 import { Ticker, createTicker } from "./ticker";
 
@@ -50,11 +71,16 @@ export interface GameRuntime {
    * complète des notifications, relecture de la permission. Arrière-plan : battement arrêté, écriture forcée.
    */
   setForeground(active: boolean): void;
-  launchMission(missionId: MissionId, heroId: HeroId, optionId: OptionId | null): LaunchResult;
+  /** `party` : un id de héros (seul), ou une équipe { heroIds, troopIds?, consumableIds? }. */
+  launchMission(missionId: MissionId, party: PartyInput, optionId: OptionId | null): LaunchResult;
   declineMission(missionId: MissionId, optionId: OptionId): boolean;
   collectMission(instanceId: string): MissionResult | null;
   equip(heroId: HeroId, itemId: ItemId): boolean;
   unequip(heroId: HeroId, slot: EquipmentSlot): boolean;
+  recruitTroop(typeId: TroopTypeId): RecruitOutcome;
+  mergeTroops(aId: string, bId: string): MergeOutcome;
+  upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome;
+  buyConsumable(consumableId: ConsumableId): BuyOutcome;
   /** Partie neuve + préférences remises à zéro (sauf la mémoire de la demande de permission). Ne rejette jamais. */
   resetGame(): Promise<void>;
   /** Relance la lecture de la sauvegarde après une hydratation « error ». */
@@ -267,11 +293,15 @@ export function createGameRuntime<TDate, TImportance>(deps: RuntimeDeps<TDate, T
         detach(store.flush());
       }
     },
-    launchMission: (missionId, heroId, optionId) => store.launchMission(missionId, heroId, optionId),
+    launchMission: (missionId, party, optionId) => store.launchMission(missionId, party, optionId),
     declineMission: (missionId, optionId) => store.declineMission(missionId, optionId),
     collectMission: (instanceId) => store.collectMission(instanceId),
     equip: (heroId, itemId) => store.equip(heroId, itemId),
     unequip: (heroId, slot) => store.unequip(heroId, slot),
+    recruitTroop: (typeId) => store.recruitTroop(typeId),
+    mergeTroops: (aId, bId) => store.mergeTroops(aId, bId),
+    upgradeTroopCap: (typeId) => store.upgradeTroopCap(typeId),
+    buyConsumable: (consumableId) => store.buyConsumable(consumableId),
     async resetGame() {
       try {
         await store.reset();

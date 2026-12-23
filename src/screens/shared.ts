@@ -4,10 +4,12 @@
 import {
   CHANCE_BAND_LABELS,
   CHRONICLE_CATEGORIES,
+  EQUIPMENT_SLOTS,
   accessCondition,
   activeInstanceOfMission,
   activeInstancesOfMission,
   arcOf,
+  canHeroUse,
   chanceBand,
   checkStart,
   chroniclesOfCategory,
@@ -16,13 +18,17 @@ import {
   evalCondition,
   formatChance,
   formatDuration,
+  freeCopies,
   heroNameInSentence,
+  instanceHeroIds,
   isChronicleRevealed,
+  isHeroBusy,
   isMaxLevel,
   launchOptions,
   lookup,
   missionLocation,
   missionStatus,
+  ownedCopies,
   spokenDuration,
   splitParagraphs,
   statsOf,
@@ -38,6 +44,7 @@ import type {
   GameContent,
   GameState,
   HeroId,
+  ItemDef,
   ItemId,
   MissionDef,
   MissionId,
@@ -353,11 +360,11 @@ export function tabBadges(
 // Contrats : lieu, objet, libellés lus (liste et détail)
 // ---------------------------------------------------------------------------------------------------
 
-/** Légende d'un héros qui possède déjà l'objet du contrat (il ne le recevra pas une seconde fois). */
+/** Légende d'un contrat dont l'équipe possède déjà l'objet (il ne sera pas donné une seconde fois). */
 export const ITEM_ALREADY_OWNED_NOTE = "Objet déjà obtenu";
 
-/** Légende du détail d'un contrat à objet (ux_ui.md §2.7, glossaire n° 30). */
-export const ITEM_ONCE_PER_HERO_NOTE = `Objet${NBSP}: une fois par héros.`;
+/** Légende du détail d'un contrat à objet : l'inventaire est commun, l'objet n'est donné qu'une fois. */
+export const ITEM_ONCE_NOTE = `Objet${NBSP}: une seule fois.`;
 
 /**
  * Nom du lieu d'une mission (titre de sa chronique de catégorie « lieu »), affiché dès le départ : c'est
@@ -377,21 +384,28 @@ export function hasItemReward(content: GameContent, mission: MissionDef): boolea
   return lookup(content.items, mission.itemReward) !== undefined;
 }
 
-/** Vrai si ce héros possède déjà l'objet de la mission (légende « Objet déjà obtenu »). */
-export function heroOwnsReward(content: GameContent, state: GameState, mission: MissionDef, heroId: HeroId): boolean {
+/** Vrai si l'équipe possède déjà l'objet de la mission, dans l'inventaire commun (légende « Objet déjà obtenu »). */
+export function rewardAlreadyOwned(content: GameContent, state: GameState, mission: MissionDef): boolean {
   if (mission.itemReward === undefined || !hasItemReward(content, mission)) return false;
-  return lookup(state.heroes, heroId)?.inventory.includes(mission.itemReward) ?? false;
+  return ownedCopies(state, mission.itemReward) > 0;
+}
+
+/** Héros qui peuvent partir SEULS sur cette mission à l'instant `now` (libres, pas blessés, autorisés). */
+function soloCandidates(content: GameContent, state: GameState, mission: MissionDef, now: number): HeroId[] {
+  return eligibleHeroes(content, state, mission.id, now).filter(
+    (id) => mission.requiredHeroId === undefined || mission.requiredHeroId === id,
+  );
 }
 
 /**
- * Meilleure chance de réussite parmi les héros libres (et, s'il y a un choix, parmi les approches) :
- * c'est le calcul du moteur, simplement comparé. null si aucun héros libre ne peut mener la mission.
+ * Meilleure chance de réussite d'un héros SEUL parmi les héros disponibles (et, s'il y a un choix, parmi
+ * les approches) : c'est le calcul du moteur, simplement comparé. null si aucun héros ne peut partir.
  */
-export function bestChance(content: GameContent, state: GameState, mission: MissionDef): number | null {
+export function bestChance(content: GameContent, state: GameState, mission: MissionDef, now: number): number | null {
   const optionIds: (OptionId | null)[] =
     mission.choice !== undefined ? launchOptions(mission).map((option) => option.id) : [null];
   let best: number | null = null;
-  for (const heroId of eligibleHeroes(content, state, mission.id)) {
+  for (const heroId of soloCandidates(content, state, mission, now)) {
     for (const optionId of optionIds) {
       const chance = estimateChance(content, state, mission.id, heroId, optionId);
       if (best === null || chance > best) best = chance;
@@ -412,13 +426,13 @@ export function spokenRewards(content: GameContent, mission: MissionDef): string
  * Libellé lu d'une carte de contrat ouverte : nom, « Contrat », lieu, durée, récompenses, choix,
  * meilleure chance, réussites, instances en vol. Une carte = un seul élément pour le lecteur d'écran.
  */
-export function contractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef): string {
+export function contractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef, now: number): string {
   const spoken: string[] = [mission.name, "Contrat"];
   const location = missionLocationName(content, mission.id);
   if (location !== undefined) spoken.push(spokenLocation(location));
   spoken.push(spokenRewards(content, mission));
   if (mission.choice !== undefined) spoken.push("Un choix à faire");
-  const best = bestChance(content, state, mission);
+  const best = bestChance(content, state, mission, now);
   spoken.push(
     best !== null
       ? `Meilleure chance${NBSP}: ${formatChance(best)}, ${CHANCE_BAND_LABELS[chanceBand(best)]}`
@@ -466,7 +480,7 @@ export interface GainedItemView {
   detail: string;
   /** « Objet gagné : Dent de golem, Bijou · +3 Puissance » */
   spoken: string;
-  /** Le héros a bien l'objet dans son inventaire : le bouton « Équiper » est proposé. */
+  /** Le héros porte l'objet, ou peut le prendre dans l'inventaire commun (exemplaire libre, objet permis) : le bouton est proposé. */
   canEquip: boolean;
   /** L'objet occupe déjà son emplacement : le bouton devient « Équipé », désactivé. */
   equipped: boolean;
@@ -481,8 +495,8 @@ export function gainedItemView(content: GameContent, state: GameState, heroId: H
   const item = lookup(content.items, itemId);
   if (item === undefined) return null;
   const hero = lookup(state.heroes, heroId);
-  const canEquip = hero !== undefined && hero.inventory.includes(itemId);
   const equipped = hero !== undefined && hero.equipped[item.slot] === itemId;
+  const canEquip = hero !== undefined && (equipped || (canHeroUse(content, heroId, itemId) && freeCopies(state, itemId) > 0));
   const detail = `${SLOT_LABELS[item.slot]} · +${item.powerBonus}${NBSP}Puissance`;
   return {
     itemId,
@@ -504,6 +518,24 @@ export function gainedItemView(content: GameContent, state: GameState, heroId: H
 export function duplicateItemLine(content: GameContent, result: MissionResult): string | null {
   const item = lookup(content.items, result.duplicateItem);
   return item === undefined ? null : `${ITEM_ALREADY_OWNED_NOTE}${NBSP}: ${item.name}.`;
+}
+
+/**
+ * Réserve de la fiche d'un héros : les objets de l'inventaire COMMUN qu'il peut équiper maintenant
+ * (un exemplaire libre, objet permis à ce héros, pas déjà porté par lui), triés par emplacement, puis
+ * du plus fort au plus faible, puis par nom. Un objet exclusif à un autre héros n'y figure jamais.
+ */
+export function heroReserve(content: GameContent, state: GameState, heroId: HeroId): ItemDef[] {
+  const hero = lookup(state.heroes, heroId);
+  if (hero === undefined) return [];
+  return Object.values(content.items)
+    .filter((item) => hero.equipped[item.slot] !== item.id && canHeroUse(content, heroId, item.id) && freeCopies(state, item.id) > 0)
+    .sort(
+      (a, b) =>
+        EQUIPMENT_SLOTS.indexOf(a.slot) - EQUIPMENT_SLOTS.indexOf(b.slot) ||
+        b.powerBonus - a.powerBonus ||
+        a.name.localeCompare(b.name),
+    );
 }
 
 /** « contrat « Le troll des ruines » », ou « chapitre 3 — Titre » pour une mission d'histoire. */
@@ -565,7 +597,22 @@ export const START_ERROR_TEXT: Record<StartError, string> = {
   choice_required: "Choisis une approche.",
   unknown_option: "Cette approche n'existe plus.",
   option_declines: "Cette option n'envoie aucun héros.",
+  no_hero: "Choisis au moins un héros.",
+  too_many_heroes: "Trop de héros pour cette mission.",
+  too_many_troops: "Trop de bataillons pour cette mission.",
+  too_many_consumables: "Trop de consommables pour cette mission.",
+  duplicate_member: "Un même membre figure deux fois dans l'équipe.",
+  hero_wounded: "Ce héros a besoin de repos avant de repartir.",
+  unknown_troop: "Ce bataillon est introuvable.",
+  troop_busy: "Ce bataillon est déjà en mission.",
+  unknown_consumable: "Ce consommable n'existe plus.",
+  consumable_missing: "Ce consommable n'est plus en stock.",
 };
+
+/** « Pierre a besoin de repos avant de repartir. » (formule neutre en genre : « La Chamane » aussi). */
+export function woundedLine(content: GameContent, heroId: HeroId): string {
+  return `${heroLabel(content, heroId)} a besoin de repos avant de repartir.`;
+}
 
 /** Nom d'un héros en étiquette ou en tête de phrase (« Ce héros » s'il est inconnu). */
 export function heroLabel(content: GameContent, heroId: HeroId): string {
@@ -592,7 +639,9 @@ export function allowedHeroes(content: GameContent, state: GameState, mission: M
 /**
  * Pied du détail d'une mission : la phrase écrite au-dessus de « Lancer la mission » et l'état du bouton.
  * Le bouton n'est actif que si `checkStart` (moteur) ne renvoie aucune raison ; sinon la raison est écrite.
- * `heroId` : héros choisi (ou imposé), null si aucun ; `optionId` : approche choisie, null si aucune.
+ * `heroId` : héros choisi (ou imposé), null si aucun ; `optionId` : approche choisie, null si aucune ;
+ * `now` : l'heure courante (un héros blessé ne part pas tant qu'il n'a pas récupéré).
+ * Ce pied décrit l'envoi d'un héros SEUL ; pour une équipe, voir `teamBreakdown` (moteur).
  */
 export function launchSummary(
   content: GameContent,
@@ -600,6 +649,7 @@ export function launchSummary(
   mission: MissionDef,
   heroId: HeroId | null,
   optionId: OptionId | null,
+  now: number,
 ): { summary: string; canLaunch: boolean } {
   const blocked = (summary: string) => ({ summary, canLaunch: false });
   const status = missionStatus(content, state, mission.id);
@@ -611,16 +661,23 @@ export function launchSummary(
     return blocked(`${heroLabel(content, flying.heroId)} ${flying.status === "ready" ? "est de retour." : "est en route."}`);
   }
   const allowed = allowedHeroes(content, state, mission);
-  if (eligibleHeroes(content, state, mission.id).length === 0) {
+  const free = allowed.filter((id) => !isHeroBusy(state, id));
+  if (free.length === 0) {
     return blocked(allowed.length === 1 ? `${heroLabel(content, allowed[0])} est déjà en mission.` : "Tous tes héros sont en mission.");
+  }
+  if (soloCandidates(content, state, mission, now).length === 0) {
+    // Des héros sont au camp, mais tous blessés : ils récupèrent avec le temps.
+    return blocked(free.length === 1 ? woundedLine(content, free[0]) : "Tes héros ont besoin de repos avant de repartir.");
   }
   const awaitingOption = mission.choice !== undefined && optionId === null;
   if (awaitingOption && heroId === null) return blocked("Choisis une approche et un héros.");
   if (awaitingOption) return blocked(START_ERROR_TEXT.choice_required);
   if (heroId === null) return blocked("Choisis un héros.");
-  const error = checkStart(content, state, mission.id, heroId, optionId);
+  const error = checkStart(content, state, mission.id, heroId, optionId, now);
   if (error !== null) {
-    return blocked(error === "hero_busy" ? `${heroLabel(content, heroId)} est déjà en mission.` : START_ERROR_TEXT[error]);
+    if (error === "hero_busy") return blocked(`${heroLabel(content, heroId)} est déjà en mission.`);
+    if (error === "hero_wounded") return blocked(woundedLine(content, heroId));
+    return blocked(START_ERROR_TEXT[error]);
   }
   const chance = estimateChance(content, state, mission.id, heroId, optionId);
   return {
@@ -651,13 +708,21 @@ export function resultOffersRetry(content: GameContent, state: GameState, result
 // Toasts globaux et état des notifications
 // ---------------------------------------------------------------------------------------------------
 
-/** Toast de fin de mission, jeu ouvert : « Pierre est de retour · Le camp des gnolls », ou le nombre de héros. */
+/**
+ * Toast de fin de mission, jeu ouvert : « Pierre est de retour · Le camp des gnolls » ; avec une équipe,
+ * « Pierre et son équipe sont de retour · … » ; pour plusieurs missions à la fois, le nombre de héros.
+ */
 export function readyToast(content: GameContent, instances: readonly MissionInstance[]): string {
-  if (instances.length > 1) return `${instances.length}${NBSP}héros sont de retour.`;
+  if (instances.length > 1) {
+    const heroCount = instances.reduce((sum, instance) => sum + instanceHeroIds(instance).length, 0);
+    return `${heroCount}${NBSP}héros sont de retour.`;
+  }
   const instance = instances[0];
   const heroName = instance !== undefined ? lookup(content.heroes, instance.heroId)?.name : undefined;
   const missionName = instance !== undefined ? lookup(content.missions, instance.missionId)?.name : undefined;
-  return heroName !== undefined && missionName !== undefined ? `${heroName} est de retour · ${missionName}` : "Un héros est de retour.";
+  if (instance === undefined || heroName === undefined || missionName === undefined) return "Un héros est de retour.";
+  const who = instanceHeroIds(instance).length > 1 ? `${heroName} et son équipe sont de retour` : `${heroName} est de retour`;
+  return `${who} · ${missionName}`;
 }
 
 /** Toast de réponse à la demande de permission (ou de changement fait dans les réglages du téléphone). */

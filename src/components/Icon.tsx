@@ -26,12 +26,24 @@ const ICON_SOURCES = {
   trinket: require("../../assets/ui/trinket.png"),
   alert: require("../../assets/ui/alert.png"),
   bell: require("../../assets/ui/bell.png"),
+  camp: require("../../assets/ui/camp.png"),
+  heart: require("../../assets/ui/heart.png"),
+  troop: require("../../assets/ui/troop.png"),
+  scroll: require("../../assets/ui/scroll.png"),
+  merge: require("../../assets/ui/merge.png"),
+  plus: require("../../assets/ui/plus.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 const EMBLEM_SOURCES = {
   pierre: require("../../assets/emblems/pierre.png"),
   chamane: require("../../assets/emblems/chamane.png"),
   prince: require("../../assets/emblems/prince.png"),
+  archers: require("../../assets/emblems/archers.png"),
+  fantassins: require("../../assets/emblems/fantassins.png"),
+  mages: require("../../assets/emblems/mages.png"),
+  parchemin: require("../../assets/emblems/parchemin.png"),
+  huile: require("../../assets/emblems/huile.png"),
+  bandages: require("../../assets/emblems/bandages.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof ICON_SOURCES;
@@ -74,12 +86,15 @@ export interface EmblemProps {
   name: EmblemName;
   /** Côté en dp. */
   size: number;
-  /** Teinte : l'accent du héros. */
+  /** Teinte : l'accent du héros, ou la couleur du type de bataillon ou de consommable. */
   color: string;
   style?: StyleProp<ImageStyle>;
 }
 
-/** Emblème d'un héros (goutte, éclair, épée à garde en engrenage). Décoratif. */
+/**
+ * Emblème : héros (goutte, éclair, épée à garde en engrenage), bataillon (arc, bouclier, bâton étoilé)
+ * ou consommable (parchemin, fiole, bandages). Décoratif.
+ */
 export function Emblem({ name, size, color: tint, style }: EmblemProps): React.JSX.Element {
   return (
     <Image

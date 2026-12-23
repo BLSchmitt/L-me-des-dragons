@@ -52,8 +52,8 @@ describe("planNotifications", () => {
     const plan = planNotifications(two, new Map(), T0 + 300);
     expect(plan.cancel).toEqual([]);
     expect(plan.schedule).toEqual([
-      { identifier: "mission:i1", instanceId: "i1", missionId: "c_simple", heroId: "h_a", fireAt: T0 + 11_000 },
-      { identifier: "mission:i2", instanceId: "i2", missionId: "c_objet", heroId: "h_b", fireAt: T0 + 32_000 },
+      { identifier: "mission:i1", instanceId: "i1", missionId: "c_simple", heroId: "h_a", heroIds: ["h_a"], fireAt: T0 + 11_000 },
+      { identifier: "mission:i2", instanceId: "i2", missionId: "c_objet", heroId: "h_b", heroIds: ["h_b"], fireAt: T0 + 32_000 },
     ]);
     for (const n of plan.schedule) {
       const instance = two.missions.find((m) => m.id === n.instanceId)!;
@@ -133,15 +133,42 @@ describe("texte de la notification", () => {
     expect(missionNotificationText(C, "c_objet", "h_c").body).toBe("Le Héros C est de retour\u00A0: «\u00A0Contrat à objet\u00A0».");
   });
 
+  it("avec plusieurs héros, le texte nomme le chef : « {Chef} et son équipe sont de retour »", () => {
+    expect(missionNotificationText(C, "c_equipe", ["h_c", "h_a"])).toEqual({
+      title: "Mission terminée",
+      body: "Le Héros C et son équipe sont de retour\u00A0: «\u00A0Contrat d'équipe\u00A0».",
+    });
+    expect(missionNotificationText(C, "c_equipe", ["h_a", "h_b", "h_c"]).body).toBe("Héros A et son équipe sont de retour\u00A0: «\u00A0Contrat d'équipe\u00A0».");
+  });
+
+  it("un héros seul, donné en liste ou accompagné de bataillons seulement : le texte d'avant les équipes, inchangé", () => {
+    const alone = "Héros A est de retour\u00A0: «\u00A0Contrat d'équipe\u00A0».";
+    expect(missionNotificationText(C, "c_equipe", ["h_a"]).body).toBe(alone);
+    expect(missionNotificationText(C, "c_equipe", "h_a").body).toBe(alone);
+    expect(missionNotificationText(C, "c_equipe", ["h_a", "h_a"]).body).toBe(alone);
+  });
+
+  it("le plan transmet toute l'équipe, chef en premier, et le texte qui en découle", () => {
+    const started = startMission(C, newGame(C), "c_equipe", { heroIds: ["h_c", "h_a"] }, null, T0, () => 0);
+    if (!started.ok) throw new Error(started.error);
+    const [planned] = planNotifications(started.state, new Map(), T0).schedule;
+    expect(planned).toMatchObject({ heroId: "h_c", heroIds: ["h_c", "h_a"], missionId: "c_equipe" });
+    expect(missionNotificationText(C, planned.missionId, planned.heroIds).body).toContain("Le Héros C et son équipe sont de retour");
+  });
+
   it("n'annonce jamais l'issue", () => {
     for (const mission of Object.values(C.missions)) {
-      const { title, body } = missionNotificationText(C, mission.id, "h_a");
-      expect(`${title} ${body}`).not.toMatch(/réussi|échou|échec|succès|victoire|défaite/i);
+      for (const heroes of ["h_a", ["h_a", "h_b"]]) {
+        const { title, body } = missionNotificationText(C, mission.id, heroes);
+        expect(`${title} ${body}`).not.toMatch(/réussi|échou|échec|succès|victoire|défaite/i);
+      }
     }
   });
 
   it("mission ou héros inconnu : un texte neutre, jamais d'exception", () => {
     expect(missionNotificationText(C, "fantome", "h_a")).toEqual({ title: "Mission terminée", body: "Un héros est de retour." });
     expect(missionNotificationText(C, "c_simple", "constructor").body).toBe("Un héros est de retour.");
+    expect(missionNotificationText(C, "c_simple", []).body).toBe("Un héros est de retour.");
+    expect(missionNotificationText(C, "c_simple", ["fantome", "h_a"]).body).toBe("Un héros est de retour.");
   });
 });

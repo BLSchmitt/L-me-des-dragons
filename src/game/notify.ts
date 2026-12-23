@@ -1,6 +1,7 @@
 // Notifications de fin de mission : la DÉCISION est pure (testable sous node) ;
 // src/services/notifications.ts ne fait qu'exécuter le plan avec expo-notifications.
 import { lookup } from "./lookup";
+import { instanceHeroIds } from "./story";
 import { GameContent, GameState, HeroId, MissionId } from "./types";
 
 export const NOTIFICATION_PREFIX = "mission:";
@@ -29,7 +30,10 @@ export interface ScheduledNotification {
   identifier: string;
   instanceId: string;
   missionId: MissionId;
+  /** Chef de mission. */
   heroId: HeroId;
+  /** Tous les héros de l'équipe, chef en premier. */
+  heroIds: HeroId[];
   /** Heure murale de déclenchement = notificationFireAt(endTime de l'instance). */
   fireAt: number;
 }
@@ -66,22 +70,26 @@ export function planNotifications(
     const identifier = notificationId(m.id);
     const fireAt = notificationFireAt(m.endTime);
     if (scheduled.get(identifier) === fireAt) continue;
-    schedule.push({ identifier, instanceId: m.id, missionId: m.missionId, heroId: m.heroId, fireAt });
+    schedule.push({ identifier, instanceId: m.id, missionId: m.missionId, heroId: m.heroId, heroIds: instanceHeroIds(m), fireAt });
   }
   return { cancel, schedule };
 }
 
 /**
  * Texte de la notification : « Mission terminée » / « {Héros} est de retour : « {Mission} ». »
+ * Avec plusieurs héros, le texte nomme le chef : « {Chef} et son équipe sont de retour : « {Mission} ». »
+ * `heroes` : l'id du héros seul, ou la liste des héros de l'équipe (chef en premier).
  * L'issue n'est jamais annoncée.
  */
 export function missionNotificationText(
   content: GameContent,
   missionId: MissionId,
-  heroId: HeroId
+  heroes: HeroId | readonly HeroId[]
 ): { title: string; body: string } {
-  const hero = lookup(content.heroes, heroId);
+  const heroIds: readonly HeroId[] = typeof heroes === "string" ? [heroes] : Array.isArray(heroes) ? heroes : [];
+  const chief = lookup(content.heroes, heroIds[0]);
   const mission = lookup(content.missions, missionId);
-  if (!hero || !mission) return { title: NOTIFICATION_TITLE, body: "Un héros est de retour." };
-  return { title: NOTIFICATION_TITLE, body: `${hero.name} est de retour\u00A0: «\u00A0${mission.name}\u00A0».` };
+  if (!chief || !mission) return { title: NOTIFICATION_TITLE, body: "Un héros est de retour." };
+  const who = new Set(heroIds).size > 1 ? `${chief.name} et son équipe sont de retour` : `${chief.name} est de retour`;
+  return { title: NOTIFICATION_TITLE, body: `${who}\u00A0: «\u00A0${mission.name}\u00A0».` };
 }

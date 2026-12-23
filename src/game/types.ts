@@ -13,6 +13,11 @@ export type MissionId = string;
 export type ChronicleId = string;
 export type OptionId = string;
 export type FlagKey = string;
+export type TroopTypeId = string;
+export type TraitId = string;
+export type AbilityId = string;
+export type ConsumableId = string;
+export type SceneId = string;
 
 export type EquipmentSlot = "weapon" | "armor" | "trinket";
 export const EQUIPMENT_SLOTS: readonly EquipmentSlot[] = ["weapon", "armor", "trinket"];
@@ -52,6 +57,34 @@ export interface GameRules {
   /** Bornes de la chance de réussite (0 à 1). */
   minChance: number;
   maxChance: number;
+
+  // ----- Lot « Équipes » -----
+  /** Or commun d'une partie neuve. */
+  startingGold: number;
+  /** Échec : chaque héros présent perd ceil(heroHpLossOnFailure × maxHp) points de vie. */
+  heroHpLossOnFailure: number;
+  /** Récupération en temps réel : heroHpRegenPerMinute × maxHp points de vie par minute. */
+  heroHpRegenPerMinute: number;
+  /** Un héros est « blessé » (il ne peut pas partir) sous heroMinHpToStart × maxHp. */
+  heroMinHpToStart: number;
+  /** Puissance gagnée par un bataillon à chaque niveau au-delà du premier. */
+  troopPowerPerLevel: number;
+  /** Nombre maximal de bataillons, tous types confondus. */
+  maxTroopsTotal: number;
+  /** Agrandir la limite d'un type coûte capUpgradeCost × (limite actuelle − limite de départ + 1). */
+  capUpgradeCost: number;
+  /** XP d'un bataillon présent = floor(XP de la mission × troopXpShare). */
+  troopXpShare: number;
+  /** Niveau maximal d'un bataillon (XP requise par niveau : xpPerLevel, comme les héros). */
+  troopMaxLevel: number;
+  /** Part de l'effectif perdue à la collecte : réussite / échec. */
+  troopLossOnSuccess: number;
+  troopLossOnFailure: number;
+  /** Un bataillon expérimenté perd moins : taux × max(troopLossMinFactor, 1 − troopLossReductionPerLevel × (niveau − 1)). */
+  troopLossReductionPerLevel: number;
+  troopLossMinFactor: number;
+  /** Durée minimale (secondes) d'une mission raccourcie par un consommable. */
+  minBoostedDurationSec: number;
 }
 
 export interface ItemDef {
@@ -60,6 +93,8 @@ export interface ItemDef {
   slot: EquipmentSlot;
   powerBonus: number;
   description: string;
+  /** Objet exclusif : seul ce héros peut l'équiper. Absent = tout le monde. */
+  exclusiveTo?: HeroId;
   origin: Origin;
 }
 
@@ -68,9 +103,90 @@ export interface HeroDef {
   name: string;
   title: string;
   basePower: number;
-  startingGold: number;
-  startingItems: ItemId[];
+  /** Points de vie maximaux (entier > 0). Un héros ne meurt jamais : à 0 il est seulement blessé. */
+  maxHp: number;
+  /** Capacités du héros (clés de `GameContent.abilities`), évaluées quand il part en mission. */
+  abilities: AbilityId[];
+  /**
+   * Ce que le héros porte dans une partie neuve. Chaque objet cité ici entre aussi dans l'inventaire
+   * commun de départ (un exemplaire par héros qui le porte).
+   */
   startingEquipment: Partial<Record<EquipmentSlot, ItemId>>;
+  origin: Origin;
+}
+
+/** Caractéristique d'un affrontement (« En grand nombre », « Solides »…) : les capacités y répondent. */
+export interface TraitDef {
+  id: TraitId;
+  name: string;
+  description: string;
+  origin: Origin;
+}
+
+export type AbilityEffect =
+  /** La mission a cette caractéristique. */
+  | { type: "vsTrait"; trait: TraitId; power: number }
+  /** Par bataillon présent dans l'équipe. */
+  | { type: "perTroop"; power: number }
+  /** Ce héros est dans l'équipe. */
+  | { type: "withHero"; heroId: HeroId; power: number };
+
+/** Capacité d'un héros ou d'un type de bataillon : un bonus de puissance sous condition. */
+export interface AbilityDef {
+  id: AbilityId;
+  name: string;
+  description: string;
+  effect: AbilityEffect;
+  origin: Origin;
+}
+
+/** Type de bataillon (troupe auxiliaire) : ce qu'on recrute au camp. */
+export interface TroopTypeDef {
+  id: TroopTypeId;
+  /** « Archers-chasseurs » */
+  name: string;
+  /** « archer » (pour « 7 archers ») */
+  unitName: string;
+  /** Prix d'un bataillon complet, en or. */
+  cost: number;
+  /** Effectif d'un bataillon neuf. */
+  size: number;
+  /** Puissance à effectif complet, niveau 1. */
+  power: number;
+  /** Limite de départ du nombre de bataillons de ce type. */
+  startCap: number;
+  /** Limite après tous les agrandissements. */
+  maxCap: number;
+  abilities: AbilityId[];
+  emblem: string;
+  origin: Origin;
+}
+
+export type ConsumableEffect =
+  /** Durée de la mission × factor. */
+  | { type: "duration"; factor: number }
+  /** Puissance de l'équipe + amount. */
+  | { type: "power"; amount: number }
+  /** + perHero par héros de l'équipe qui porte une arme. */
+  | { type: "weapons"; perHero: number }
+  /** Pertes des bataillons × factor. */
+  | { type: "troopLosses"; factor: number };
+
+/** Consommable : acheté au camp, ajouté à une mission, consommé au lancement. */
+export interface ConsumableDef {
+  id: ConsumableId;
+  name: string;
+  description: string;
+  cost: number;
+  effect: ConsumableEffect;
+  emblem: string;
+  origin: Origin;
+}
+
+/** Décor d'une mission (l'image est choisie par l'écran d'après l'id). */
+export interface SceneDef {
+  id: SceneId;
+  name: string;
   origin: Origin;
 }
 
@@ -122,7 +238,7 @@ export type MissionKind = "contrat" | "histoire";
 export interface MissionDef {
   id: MissionId;
   /**
-   * contrat = répétable, plusieurs héros peuvent le mener en parallèle ;
+   * contrat = répétable, plusieurs équipes peuvent le mener en parallèle ;
    * histoire = une seule instance à la fois, close à sa première réussite (un échec se retente).
    */
   kind: MissionKind;
@@ -135,10 +251,20 @@ export interface MissionDef {
   difficulty: number;
   xpReward: number;
   goldReward: number;
-  /** Donné au succès, une seule fois par héros (jamais de doublon). */
+  /** Donné à la première réussite si l'équipe ne le possède pas encore (jamais de doublon). */
   itemReward?: ItemId;
-  /** Héros imposé (missions d'histoire). Absent = n'importe quel héros libre. */
+  /** Héros imposé (missions d'histoire) : il doit être dans l'équipe. Absent = n'importe quel héros libre. */
   requiredHeroId?: HeroId;
+  /** Nombre d'emplacements de héros (au moins 1). */
+  heroSlots: number;
+  /** Nombre d'emplacements de bataillons (0 = aucun bataillon admis). */
+  troopSlots: number;
+  /** Nombre d'emplacements de consommables. */
+  consumableSlots: number;
+  /** Caractéristiques de l'affrontement (clés de `GameContent.traits`). */
+  traits: TraitId[];
+  /** Décor (clé de `GameContent.scenes`). */
+  scene: SceneId;
   /** Condition d'accès. Absent = disponible (sous réserve du chaînage de l'arc). */
   requires?: Condition;
   choice?: ChoiceDef;
@@ -167,17 +293,36 @@ export interface GameContent {
   chronicles: Record<ChronicleId, ChronicleDef>;
   missions: Record<MissionId, MissionDef>;
   arcs: ArcDef[];
+  traits: Record<TraitId, TraitDef>;
+  abilities: Record<AbilityId, AbilityDef>;
+  troopTypes: Record<TroopTypeId, TroopTypeDef>;
+  consumables: Record<ConsumableId, ConsumableDef>;
+  scenes: Record<SceneId, SceneDef>;
 }
 
 // ---------- État sauvegardé ----------
 export interface HeroState {
   level: number;
   xp: number;
-  gold: number;
-  /** Sans doublon, uniquement des ids connus du contenu. */
-  inventory: ItemId[];
-  /** Chaque objet équipé est dans l'inventaire ET dans l'emplacement de son ItemDef. */
+  /**
+   * Chaque objet équipé est dans SON emplacement, existe en assez d'exemplaires dans l'inventaire
+   * commun, et n'est pas réservé à un autre héros.
+   */
   equipped: Partial<Record<EquipmentSlot, ItemId>>;
+  /** Points de vie à l'instant `hpAt` (la valeur courante est DÉRIVÉE : voir `heroHp`). */
+  hp: number;
+  /** Instant (ms) à partir duquel la récupération court (fin de mission tant que le héros est en route). */
+  hpAt: number;
+}
+
+/** Un bataillon. Son effectif est aussi ses points de vie collectifs : à 0 il disparaît de l'état. */
+export interface TroopState {
+  /** « t1 », « t2 »… (voir `GameState.nextTroopSeq`). */
+  id: string;
+  typeId: TroopTypeId;
+  count: number;
+  level: number;
+  xp: number;
 }
 
 export type InstanceStatus = "in_progress" | "ready";
@@ -186,7 +331,14 @@ export type InstanceStatus = "in_progress" | "ready";
 export interface MissionInstance {
   id: string;
   missionId: MissionId;
+  /** Chef de mission = premier héros de `heroIds` (conservé pour compatibilité). */
   heroId: HeroId;
+  /** Tous les héros de l'équipe, chef en premier, sans doublon. */
+  heroIds: HeroId[];
+  /** Bataillons de l'équipe (ids de `GameState.troops`). */
+  troopIds: string[];
+  /** Consommables utilisés (déjà retirés du stock au lancement). */
+  consumableIds: ConsumableId[];
   optionId: OptionId | null;
   startTime: number;
   endTime: number;
@@ -194,6 +346,17 @@ export interface MissionInstance {
   /** Issue tirée AU LANCEMENT. */
   willSucceed: boolean;
 }
+
+/** Équipe envoyée en mission. */
+export interface Party {
+  /** Chef en premier. */
+  heroIds: HeroId[];
+  troopIds?: string[];
+  consumableIds?: ConsumableId[];
+}
+
+/** Une chaîne = un héros seul, sans bataillon ni consommable. */
+export type PartyInput = HeroId | Party;
 
 export interface MissionStats {
   successes: number;
@@ -216,11 +379,21 @@ export interface GameState {
   flags: Record<FlagKey, string>;
   journal: JournalEntry[];
   nextInstanceSeq: number;
+  /** Or commun. */
+  gold: number;
+  /** Inventaire commun : exemplaires possédés (équipés compris). Seuls les nombres ≥ 1 sont écrits. */
+  inventory: Record<ItemId, number>;
+  /** Stock de consommables. Seuls les nombres ≥ 1 sont écrits. */
+  consumables: Record<ConsumableId, number>;
+  troops: TroopState[];
+  /** Limite actuelle du nombre de bataillons, pour chaque type du contenu. */
+  troopCaps: Record<TroopTypeId, number>;
+  nextTroopSeq: number;
 }
 
 /** Enveloppe écrite dans le stockage. `savedAt` sert de « dernière heure vue » au chargement. */
 export interface SaveFile {
-  version: 2;
+  version: 3;
   savedAt: number;
   state: GameState;
 }
@@ -237,6 +410,35 @@ export interface Unlocks {
   chronicleIds: ChronicleId[];
 }
 
+/** Ce qu'une collecte a fait à un héros de l'équipe. */
+export interface HeroMissionResult {
+  heroId: HeroId;
+  xpGained: number;
+  levelBefore: number;
+  xpBefore: number;
+  levelAfter: number;
+  xpAfter: number;
+  leveledUp: boolean;
+  /** Points de vie perdus (0 en cas de réussite) et points de vie restants juste après la collecte. */
+  hpLost: number;
+  hpAfter: number;
+}
+
+/** Ce qu'une collecte a fait à un bataillon de l'équipe. */
+export interface TroopMissionResult {
+  troopId: string;
+  typeId: TroopTypeId;
+  xpGained: number;
+  levelBefore: number;
+  levelAfter: number;
+  countBefore: number;
+  losses: number;
+  countAfter: number;
+  /** Effectif tombé à 0 : le bataillon a été retiré de l'état. */
+  disbanded: boolean;
+}
+
+/** Les champs « simples » (heroId, xpGained, niveaux…) décrivent le CHEF de mission. */
 export interface MissionResult {
   missionId: MissionId;
   heroId: HeroId;
@@ -258,6 +460,12 @@ export interface MissionResult {
   text: string | null;
   /** Ce que cette collecte vient de débloquer (différence avant / après). */
   unlocked: Unlocks;
+  /** Tous les héros de l'équipe, chef en premier. */
+  heroes: HeroMissionResult[];
+  /** Les bataillons de l'équipe. */
+  troops: TroopMissionResult[];
+  /** Les consommables utilisés pour cette mission. */
+  consumableIds: ConsumableId[];
 }
 
 export type StartError =
@@ -270,4 +478,24 @@ export type StartError =
   | "hero_busy"
   | "choice_required"
   | "unknown_option"
-  | "option_declines";
+  | "option_declines"
+  | "no_hero"
+  | "too_many_heroes"
+  | "too_many_troops"
+  | "too_many_consumables"
+  | "duplicate_member"
+  | "hero_wounded"
+  | "unknown_troop"
+  | "troop_busy"
+  | "unknown_consumable"
+  | "consumable_missing";
+
+export type EquipError = "unknown_hero" | "unknown_item" | "already_equipped" | "exclusive" | "none_free";
+
+export type RecruitError = "unknown_type" | "cap_reached" | "camp_full" | "not_enough_gold";
+
+export type CapUpgradeError = "unknown_type" | "cap_max" | "not_enough_gold";
+
+export type MergeError = "unknown_troop" | "same_troop" | "different_types" | "troop_busy" | "both_full";
+
+export type BuyError = "unknown_consumable" | "not_enough_gold";

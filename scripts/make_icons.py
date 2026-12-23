@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Génère les pictogrammes d'interface et les emblèmes des héros.
+"""Génère les pictogrammes d'interface et les emblèmes (héros, bataillons, consommables).
 
     python3 scripts/make_icons.py            # écrit les PNG
     python3 scripts/make_icons.py --check    # vérifie que les PNG du dépôt sont à jour, sans rien écrire
@@ -99,9 +99,43 @@ UI_GLYPHS = {
     "weapon": [("line", [(7, 17), (19, 5)], 2.6), ("line", [(5.5, 12.5), (11.5, 18.5)], 2.4), ("line", [(4, 20), (7, 17)], 2.8)],
     "armor": [("poly", [(7, 3.5), (10, 3.5), (12, 6), (14, 3.5), (17, 3.5), (21, 8), (18, 11), (17.5, 20.5), (6.5, 20.5), (6, 11), (3, 8)])],
     "trinket": [("ring", 12, 14.5, 5.5, 2), ("poly", [(12, 2.5), (15.2, 6), (12, 9.5), (8.8, 6)])],
+    # camp, bataillons, consommables
+    "camp": [
+        ("poly", [(12, 4.5), (22, 20.5), (2, 20.5)]),
+        ("erase_poly", [(12, 11.5), (15.6, 20.5), (8.4, 20.5)]),
+        ("line", [(9.9, 2.2), (12, 5.4)], 1.5),
+        ("line", [(14.1, 2.2), (12, 5.4)], 1.5),
+    ],
+    "heart": [
+        ("circle", 7.75, 8.75, 5.25),
+        ("circle", 16.25, 8.75, 5.25),
+        ("poly", [(3.82, 12.23), (7.75, 8.75), (16.25, 8.75), (20.18, 12.23), (12, 21.5)]),
+    ],
+    # étendard : hampe, traverse, bannière à deux pointes
+    "troop": [
+        ("line", [(12, 3.4), (12, 21.3)], 2),
+        ("circle", 12, 3, 1.7),
+        ("line", [(5.6, 6), (18.4, 6)], 2),
+        ("poly", [(6.6, 6.6), (17.4, 6.6), (17.4, 17.6), (12, 14), (6.6, 17.6)]),
+    ],
+    "scroll": [
+        ("rrect", 5.6, 4.5, 18.4, 19.5, 1),
+        ("rrect", 3, 2.8, 21, 7.4, 2.3),
+        ("rrect", 3, 16.6, 21, 21.2, 2.3),
+        ("erase_rrect", 8.2, 9.6, 15.8, 11, 0.7),
+        ("erase_rrect", 8.2, 12.8, 13.6, 14.2, 0.7),
+    ],
+    # fusion : deux flèches qui se rejoignent
+    "merge": [
+        ("line", [(2.6, 12), (9.6, 12)], 2.4),
+        ("line", [(6.3, 7.8), (10.5, 12), (6.3, 16.2)], 2.4),
+        ("line", [(21.4, 12), (14.4, 12)], 2.4),
+        ("line", [(17.7, 7.8), (13.5, 12), (17.7, 16.2)], 2.4),
+    ],
+    "plus": [("line", [(12, 5), (12, 19)], 2.6), ("line", [(5, 12), (19, 12)], 2.6)],
 }
 
-# ---- Emblèmes des héros (grille 64) — livre p. 1 ----
+# ---- Emblèmes (grille 64) : héros (livre p. 1), bataillons, consommables ----
 EMBLEM_GLYPHS = {
     # Pierre : goutte de pluie
     "pierre": [("circle", 32, 40, 17), ("poly", [(32, 6), (46.7, 31.5), (17.3, 31.5)])],
@@ -115,6 +149,55 @@ EMBLEM_GLYPHS = {
         ("erase_circle", 32, 43.5, 3.9),
         ("rrect", 29.4, 52, 34.6, 58.5, 1),
         ("circle", 32, 60, 3.7),
+    ],
+    # Archers : arc bandé, flèche encochée
+    "archers": [
+        ("arc", 6, 32, 30, -60, 60, 5),
+        ("circle", 21, 6, 2.5),
+        ("circle", 21, 58, 2.5),
+        ("line", [(21, 6), (9, 32), (21, 58)], 1.8),
+        ("line", [(9, 32), (52, 32)], 3.2),
+        ("poly", [(48, 24.5), (61, 32), (48, 39.5)]),
+    ],
+    # Fantassins : bouclier à umbo
+    "fantassins": [
+        ("poly", [(11, 9), (32, 4), (53, 9), (53, 30), (46.5, 46), (32, 60), (17.5, 46), (11, 30)]),
+        ("erase_ring", 32, 27, 10.5, 3.4),
+        ("erase_circle", 32, 27, 3.2),
+    ],
+    # Mages : bâton surmonté d'une étoile
+    "mages": [
+        ("line", [(19, 59), (37, 27)], 5),
+        ("poly", [(42, 3), (46.4, 14.6), (58, 19), (46.4, 23.4), (42, 35), (37.6, 23.4), (26, 19), (37.6, 14.6)]),
+        ("poly", [(16, 10), (17.9, 15.1), (23, 17), (17.9, 18.9), (16, 24), (14.1, 18.9), (9, 17), (14.1, 15.1)]),
+        ("circle", 52, 42, 2.6),
+    ],
+    # Parchemin : rouleau déroulé, trois lignes d'écriture
+    "parchemin": [
+        ("rrect", 14, 12, 50, 52, 2),
+        ("rrect", 7, 7, 57, 19.5, 6.2),
+        ("rrect", 7, 44.5, 57, 57, 6.2),
+        ("erase_rrect", 21, 24.2, 43, 27.6, 1.7),
+        ("erase_rrect", 21, 30.8, 43, 34.2, 1.7),
+        ("erase_rrect", 21, 37.4, 35, 40.8, 1.7),
+    ],
+    # Huile : fiole ronde, goutte à l'intérieur
+    "huile": [
+        ("circle", 32, 41, 18),
+        ("rrect", 25.5, 9, 38.5, 30, 2),
+        ("rrect", 21, 5, 43, 12, 3),
+        ("erase_circle", 32, 44.5, 6),
+        ("erase_poly", [(32, 31.5), (37.3, 41.7), (26.7, 41.7)]),
+    ],
+    # Bandages : deux bandes croisées, compresse ajourée
+    "bandages": [
+        ("line", [(15, 15), (49, 49)], 16),
+        ("line", [(49, 15), (15, 49)], 16),
+        ("erase_circle", 32, 32, 2.6),
+        ("erase_circle", 32, 23.5, 2.2),
+        ("erase_circle", 32, 40.5, 2.2),
+        ("erase_circle", 23.5, 32, 2.2),
+        ("erase_circle", 40.5, 32, 2.2),
     ],
 }
 

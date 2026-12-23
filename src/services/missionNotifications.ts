@@ -271,7 +271,7 @@ export function createMissionNotifications<TDate, TImportance>(
       if (cancelled) known.delete(id); // sinon : nouvelle tentative à la prochaine synchronisation
     }
     for (const n of plan.schedule) {
-      const text = missionNotificationText(content, n.missionId, n.heroId);
+      const text = missionNotificationText(content, n.missionId, n.heroIds);
       const scheduled = await attempt(`programmation de ${n.identifier}`, () =>
         api.scheduleNotificationAsync({
           identifier: n.identifier,

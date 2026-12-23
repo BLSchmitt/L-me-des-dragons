@@ -1,0 +1,89 @@
+import React from "react";
+import type { ReactNode } from "react";
+import { Image, StyleSheet, View } from "react-native";
+import type { ImageSourcePropType, StyleProp, ViewStyle } from "react-native";
+
+import { color, size as sizes, space } from "../theme";
+
+// PNG générés par scripts/make_scenes.py : 960 × 540, opaques, le bas fondu vers `ink900`.
+// require() statiques : Metro doit pouvoir les résoudre à la compilation.
+const SCENE_SOURCES = {
+  ravin: require("../../assets/scenes/ravin.png"),
+  sable: require("../../assets/scenes/sable.png"),
+  ruines: require("../../assets/scenes/ruines.png"),
+  ville: require("../../assets/scenes/ville.png"),
+  clairiere: require("../../assets/scenes/clairiere.png"),
+  oasis: require("../../assets/scenes/oasis.png"),
+} satisfies Record<string, ImageSourcePropType>;
+
+/**
+ * Décor d'une mission : `ravin` (camp de pillards), `sable` (golems dans les dunes), `ruines` (troll
+ * endormi), `ville` (toits la nuit, silhouettes encapuchonnées), `clairiere` (cercle de pierres),
+ * `oasis` (ogres au point d'eau).
+ */
+export type SceneName = keyof typeof SCENE_SOURCES;
+
+export const SCENE_NAMES = Object.keys(SCENE_SOURCES) as SceneName[];
+
+export function isSceneName(value: unknown): value is SceneName {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(SCENE_SOURCES, value);
+}
+
+export interface SceneBannerProps {
+  scene: SceneName;
+  /** Hauteur du bandeau en dp (défaut : 184). */
+  height?: number;
+  /** Description du décor pour le lecteur d'écran ; sans elle, l'image est décorative. */
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
+  /** Posés par-dessus, en bas du bandeau (titre de la mission, pastilles). */
+  children?: ReactNode;
+}
+
+/** Bandes du voile, du haut (léger) vers le bas (dense) : un dégradé sans dépendance. */
+const VEIL_BANDS = 14;
+const VEIL_MAX = 0.62;
+const VEIL_STEPS = Array.from({ length: VEIL_BANDS }, (_, band) => VEIL_MAX * ((band + 1) / VEIL_BANDS) ** 1.6);
+/** Part du bandeau couverte par le voile. */
+const VEIL_SHARE = 0.5;
+
+/**
+ * Bandeau de décor : l'image remplit le bandeau (recadrée, jamais déformée), un voile sombre
+ * monte du bas pour la lisibilité, les enfants se posent dessus, alignés en bas.
+ */
+export function SceneBanner({
+  scene,
+  height = sizes.sceneBanner,
+  accessibilityLabel,
+  style,
+  children,
+}: SceneBannerProps): React.JSX.Element {
+  const described = accessibilityLabel !== undefined;
+  return (
+    <View style={[styles.root, { height }, style]}>
+      <Image
+        source={SCENE_SOURCES[scene]}
+        resizeMode="cover"
+        fadeDuration={0}
+        accessible={described}
+        accessibilityLabel={accessibilityLabel}
+        importantForAccessibility={described ? "yes" : "no"}
+        style={styles.image}
+      />
+      <View style={[styles.veil, { height: `${VEIL_SHARE * 100}%` }]}>
+        {VEIL_STEPS.map((opacity) => (
+          <View key={opacity} style={[styles.veilBand, { opacity }]} />
+        ))}
+      </View>
+      {children !== undefined && children !== null && <View style={styles.content}>{children}</View>}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { alignSelf: "stretch", overflow: "hidden", backgroundColor: color.ink900, justifyContent: "flex-end" },
+  image: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%" },
+  veil: { position: "absolute", left: 0, right: 0, bottom: 0, pointerEvents: "none" },
+  veilBand: { flex: 1, backgroundColor: color.ink900 },
+  content: { paddingHorizontal: sizes.screenMargin, paddingBottom: space.s12, gap: space.s4 },
+});

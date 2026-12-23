@@ -196,7 +196,7 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
   const [corruptDismissed, setCorruptDismissed] = useState<LoadResult | null>(dismissedCorruptLoad);
 
   const heroIds = Object.keys(content.heroes);
-  const totalGold = heroIds.reduce((sum, id) => sum + (lookup(game.heroes, id)?.gold ?? 0), 0);
+  const totalGold = game.gold; // l'or est commun
   const ready = game.missions.filter((m) => m.status === "ready").sort((a, b) => a.endTime - b.endTime);
   const running = game.missions.filter((m) => m.status === "in_progress").sort((a, b) => a.endTime - b.endTime);
   const everyoneAway = heroIds.length > 0 && heroIds.every((id) => heroStatus(game, id) === "in_mission");

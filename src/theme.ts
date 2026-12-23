@@ -42,6 +42,9 @@ export const color = {
   ripple: "rgba(239,230,210,0.12)", // onde Android sur fond sombre
   rippleOnBrass: "rgba(16,20,27,0.18)", // onde Android sur aplat laiton
   veil: "rgba(16,20,27,0.45)", // voile d'un avatar occupé
+  // Effets de lancement (`LaunchFx`)
+  night: "#0D1830", // bleu-nuit : fondu de la pluie
+  flash: "#FFFFFF", // éclair, tranchant d'une lame
   transparent: "transparent",
 } as const;
 
@@ -106,6 +109,11 @@ export const size = {
   badge: 20,
   icon: 24,
   iconSmall: 16,
+  /** Diamètre d'un emplacement de mission (`Slot`) et d'un jeton (`Token`). */
+  slot: 64,
+  token: 56,
+  /** Hauteur du bandeau de décor (`SceneBanner`). */
+  sceneBanner: 184,
   /** Largeur maximale de la colonne de contenu (tablettes, pliables). */
   contentMaxWidth: 560,
   screenMargin: 16,
@@ -197,6 +205,14 @@ export const motion = {
   toastInMs: 200,
   toastOutMs: 150,
   toastRise: 12,
+  /** Glisser-déposer : soulèvement du jeton saisi, retour d'un jeton lâché hors zone. */
+  dragLiftMs: 120,
+  dragReturnMs: 180,
+  /** Appui maintenu qui saisit un élément sans attendre le déplacement. */
+  dragHoldMs: 220,
+  /** Effet de lancement d'une mission, et son repli quand les animations sont réduites. */
+  launchFxMs: 1100,
+  launchFxReducedMs: 360,
 } as const;
 
 /** Durées d'affichage d'un toast (ms). */

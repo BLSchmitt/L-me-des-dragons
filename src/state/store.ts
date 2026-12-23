@@ -8,18 +8,47 @@ import { AppState, Platform } from "react-native";
 
 import { content } from "../data";
 import type { LoadResult } from "../game/save";
-import type { EquipmentSlot, GameState, HeroId, ItemId, MissionId, MissionResult, OptionId } from "../game/types";
+import type {
+  ConsumableId,
+  EquipmentSlot,
+  GameState,
+  HeroId,
+  ItemId,
+  MissionId,
+  MissionResult,
+  OptionId,
+  PartyInput,
+  TroopState,
+  TroopTypeId,
+} from "../game/types";
 import { expoNotifications, isAppActive, openSystemSettings } from "../services/notifications";
 import type { NotificationPermission } from "../services/missionNotifications";
 import { PREFS_KEY, SAVE_KEY } from "./createGameStore";
-import type { GameEvent, Hydration, LaunchResult } from "./createGameStore";
+import type {
+  BuyOutcome,
+  CapUpgradeOutcome,
+  GameEvent,
+  Hydration,
+  LaunchResult,
+  MergeOutcome,
+  RecruitOutcome,
+} from "./createGameStore";
 import type { Prefs } from "./prefs";
 import { createGameRuntime } from "./runtime";
 import type { PermissionNotice } from "./runtime";
 
 export type { LoadResult, SaveOrigin } from "../game/save";
 export type { NotificationPermission, NotificationPermissionStatus } from "../services/missionNotifications";
-export type { GameEvent, Hydration, LaunchResult } from "./createGameStore";
+export type {
+  BuyOutcome,
+  CapUpgradeOutcome,
+  GameEvent,
+  Hydration,
+  LaunchResult,
+  MergeOutcome,
+  NotHydrated,
+  RecruitOutcome,
+} from "./createGameStore";
 export type { Prefs } from "./prefs";
 export type { PermissionNotice } from "./runtime";
 
@@ -93,6 +122,19 @@ export function useNow(): number {
   return useSyncExternalStore(ticker.subscribe, ticker.getNow, ticker.getNow);
 }
 
+const getGold = (): number => store.getState().gold;
+const getTroops = (): TroopState[] => store.getState().troops;
+
+/** L'or commun ; l'écran n'est redessiné que quand il change. */
+export function useGold(): number {
+  return useSyncExternalStore(store.subscribe, getGold, getGold);
+}
+
+/** Les bataillons (au camp ou en mission) ; l'écran n'est redessiné que quand la liste change. */
+export function useTroops(): TroopState[] {
+  return useSyncExternalStore(store.subscribe, getTroops, getTroops);
+}
+
 /** Préférences d'interface (`lmd_prefs_v1`) ; jamais dans une condition de jeu. */
 export function usePrefs(): Prefs {
   return useSyncExternalStore(prefs.subscribe, prefs.get, prefs.get);
@@ -131,11 +173,15 @@ export function useSaveFailed(): boolean {
 // ---------------------------------------------------------------------------------------------------
 
 /**
- * Lance une mission. La notification de fin est programmée en tâche de fond (elle ne bloque ni ne fait
- * échouer le lancement) ; au tout premier lancement, la permission de notification est demandée.
+ * Lance une mission avec une équipe : `party` est un id de héros (seul, comme avant les équipes) ou
+ * `{ heroIds, troopIds?, consumableIds? }` (chef en premier). Les consommables sont consommés au lancement.
+ * La notification de fin est programmée en tâche de fond (elle ne bloque ni ne fait échouer le
+ * lancement) ; au tout premier lancement, la permission de notification est demandée.
+ * Avant de lancer, `teamBreakdown(content, state, missionId, party, optionId, now)` (moteur) donne la
+ * chance, la durée et la raison d'un refus.
  */
-export function launchMission(missionId: MissionId, heroId: HeroId, optionId: OptionId | null): LaunchResult {
-  return runtime.launchMission(missionId, heroId, optionId);
+export function launchMission(missionId: MissionId, party: PartyInput, optionId: OptionId | null): LaunchResult {
+  return runtime.launchMission(missionId, party, optionId);
 }
 
 /** « Ne pas faire cette mission » : true si le refus a été enregistré. Jamais définitif. */
@@ -148,13 +194,38 @@ export function collectMission(instanceId: string): MissionResult | null {
   return runtime.collectMission(instanceId);
 }
 
-/** true si l'équipement a changé. */
+/**
+ * Équipe un exemplaire LIBRE de l'inventaire commun (l'objet déjà porté dans cet emplacement y retourne).
+ * true si l'équipement a changé ; la raison d'un refus se lit avec `checkEquip` (moteur) : objet
+ * exclusif à un autre héros, aucun exemplaire libre…
+ */
 export function equip(heroId: HeroId, itemId: ItemId): boolean {
   return runtime.equip(heroId, itemId);
 }
 
+/** Rend l'objet de cet emplacement à l'inventaire commun. true si l'équipement a changé. */
 export function unequip(heroId: HeroId, slot: EquipmentSlot): boolean {
   return runtime.unequip(heroId, slot);
+}
+
+/** Recrute un bataillon complet de ce type contre de l'or (raison d'un refus prévisible : `checkRecruit`). */
+export function recruitTroop(typeId: TroopTypeId): RecruitOutcome {
+  return runtime.recruitTroop(typeId);
+}
+
+/** Fusion de renfort : `aId` reçoit les effectifs de `bId`, qui disparaît (aperçu : `mergePreview`, refus : `checkMerge`). */
+export function mergeTroops(aId: string, bId: string): MergeOutcome {
+  return runtime.mergeTroops(aId, bId);
+}
+
+/** Agrandit de 1 la limite d'un type de bataillon contre de l'or (prix : `capUpgradePrice`, refus : `checkUpgradeCap`). */
+export function upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome {
+  return runtime.upgradeTroopCap(typeId);
+}
+
+/** Achète un exemplaire d'un consommable contre de l'or (refus : `checkBuyConsumable`). */
+export function buyConsumable(consumableId: ConsumableId): BuyOutcome {
+  return runtime.buyConsumable(consumableId);
 }
 
 /**

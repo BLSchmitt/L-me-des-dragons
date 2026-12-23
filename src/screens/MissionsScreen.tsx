@@ -112,18 +112,20 @@ export function LocationLine({ name, tint = color.parch300, accessibilityLabel, 
 }
 
 function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: GameState; onOpen: (missionId: string) => void }): React.JSX.Element {
+  // Un héros blessé ne part pas tant qu'il n'a pas récupéré : la meilleure chance dépend de l'heure.
+  const now = useNow();
   const location = missionLocationName(content, mission.id);
   const instances = activeInstancesOfMission(state, mission.id);
   const hasReady = instances.some((instance) => instance.status === "ready");
   const successes = statsOf(state, mission.id).successes;
-  const best = bestChance(content, state, mission);
+  const best = bestChance(content, state, mission, now);
   const band = best !== null ? chanceBand(best) : null;
   const heroName = (heroId: string): string => lookup(content.heroes, heroId)?.name ?? "Un héros";
 
   return (
     <Card
       onPress={() => onOpen(mission.id)}
-      accessibilityLabel={contractSpokenLabel(content, state, mission)}
+      accessibilityLabel={contractSpokenLabel(content, state, mission, now)}
       accessibilityHint="Ouvre le détail du contrat"
       testID={`contract-${mission.id}`}
     >

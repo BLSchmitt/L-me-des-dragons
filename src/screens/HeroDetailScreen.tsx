@@ -1,4 +1,5 @@
-// Détail d'un héros : plaque, mission en cours ou résultat à récupérer, progression, équipement, inventaire.
+// Détail d'un héros : plaque, mission en cours ou résultat à récupérer, progression, points de vie,
+// équipement, et les objets de l'inventaire COMMUN que ce héros peut équiper.
 import React, { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -21,7 +22,10 @@ import {
   EQUIPMENT_SLOTS,
   activeInstanceOfHero,
   formatCountdown,
+  heroHp,
+  heroMaxHp,
   heroPowerBreakdown,
+  isHeroWounded,
   isMaxLevel,
   lookup,
   spokenDuration,
@@ -32,7 +36,7 @@ import { useNavActions, useToast } from "../nav";
 import { collectMission, equip, unequip, useGame, useNow } from "../state/store";
 import { border, color, size, space } from "../theme";
 import { HeroStatusBadge } from "./HeroesScreen";
-import { SLOT_LABELS, instanceRemainingMs, piecesLabel, xpRatio } from "./shared";
+import { SLOT_LABELS, heroReserve, instanceRemainingMs, piecesLabel, xpRatio } from "./shared";
 
 const MINUS = "\u2212";
 
@@ -45,6 +49,26 @@ function comparison(item: ItemDef, equipped: ItemDef | undefined): { text: strin
   if (delta > 0) return { text: `+${delta} par rapport à l'objet équipé`, tone: color.verd300 };
   if (delta < 0) return { text: `${MINUS}${-delta} par rapport à l'objet équipé`, tone: color.rust300 };
   return { text: "Même puissance", tone: color.parch300 };
+}
+
+/** Points de vie du héros : ils remontent avec le temps, la ligne bat donc chaque seconde, seule. */
+function HpRow({ heroId }: { heroId: HeroId }): React.JSX.Element {
+  const now = useNow();
+  const game = useGame();
+  const hp = heroHp(content, game, heroId, now);
+  const maxHp = heroMaxHp(content, heroId);
+  const wounded = isHeroWounded(content, game, heroId, now);
+  return (
+    <StatRow
+      icon="heart"
+      iconColor={wounded ? color.rust300 : undefined}
+      label="Points de vie"
+      value={`${hp} / ${maxHp}`}
+      sublabel={wounded ? "Blessé · a besoin de repos avant de repartir" : undefined}
+      accessibilityLabel={`Points de vie\u00A0: ${hp} sur ${maxHp}${wounded ? ", blessé, a besoin de repos avant de repartir" : ""}`}
+      divider
+    />
+  );
 }
 
 /** Bandeau « {Mission} · retour dans m:ss » + barre : seul composant de l'écran à battre chaque seconde. */
@@ -113,17 +137,8 @@ export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.E
   if (power.level !== 0) breakdown.push(`Niveau +${power.level}`);
   if (power.equipment !== 0) breakdown.push(`Équipement +${power.equipment}`);
 
-  const equippedIds = Object.values(hero.equipped);
-  const reserve = hero.inventory
-    .filter((itemId) => !equippedIds.includes(itemId))
-    .map((itemId) => lookup(content.items, itemId))
-    .filter((item): item is ItemDef => item !== undefined)
-    .sort(
-      (a, b) =>
-        EQUIPMENT_SLOTS.indexOf(a.slot) - EQUIPMENT_SLOTS.indexOf(b.slot) ||
-        b.powerBonus - a.powerBonus ||
-        a.name.localeCompare(b.name),
-    );
+  // Inventaire commun : seuls les objets libres que ce héros a le droit de porter.
+  const reserve = heroReserve(content, game, heroId);
 
   const collect = (instanceId: string): void => {
     const result = collectMission(instanceId);
@@ -188,12 +203,13 @@ export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.E
             sublabel={breakdown.length > 1 ? breakdown.join(" · ") : undefined}
             divider
           />
+          <HpRow heroId={heroId} />
           <StatRow
             icon="coin"
             iconColor={color.brass300}
-            label="Or"
-            value={hero.gold}
-            accessibilityLabel={`Or\u00A0: ${piecesLabel(hero.gold)}`}
+            label="Or commun"
+            value={game.gold}
+            accessibilityLabel={`Or commun\u00A0: ${piecesLabel(game.gold)}`}
             divider
           />
         </Card>
@@ -250,11 +266,11 @@ export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.E
         })}
       </Card>
 
-      <SectionHeader title="Inventaire" count={reserve.length} />
+      <SectionHeader title="Inventaire commun" count={reserve.length} />
       {reserve.length === 0 ? (
         <EmptyState
           icon="trinket"
-          title="Aucun objet en réserve"
+          title="Aucun objet libre"
           text="Réussis des missions pour trouver de l'équipement."
         />
       ) : (

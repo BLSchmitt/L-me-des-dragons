@@ -1,9 +1,12 @@
 import { FIXTURE, cloneContent, withRules } from "./__fixtures__/content";
 import { all, flagIs, not, succeeded } from "./conditions";
 import { newGame } from "./save";
-import { GameContent, GameState, MissionDef } from "./types";
+import { GameContent, GameState, MissionDef, MissionInstance, TroopState } from "./types";
 import {
+  MAX_CONSUMABLE_SLOTS,
+  MAX_HERO_SLOTS,
   MAX_MISSION_DURATION_SEC,
+  MAX_TROOP_SLOTS,
   checkInvariants,
   contentElements,
   exploreStory,
@@ -30,11 +33,57 @@ describe("intégrité du contenu", () => {
     ["id hors format", (c) => { c.items["Arme-B"] = { ...c.items.arme_a, id: "Arme-B" }; }, "objet Arme-B : id hors format a-z0-9_"],
     ["aucun héros", (c) => { c.heroes = {}; c.arcs = []; }, "aucun héros"],
     ["puissance de base nulle", (c) => { c.heroes.h_a.basePower = 0; }, "héros h_a : basePower doit être > 0"],
-    ["or de départ négatif", (c) => { c.heroes.h_a.startingGold = -1; }, "héros h_a : or de départ invalide"],
-    ["objet de départ inconnu", (c) => { c.heroes.h_c.startingItems = ["fantome"]; }, "héros h_c : objet de départ inconnu fantome"],
-    ["objet de départ en double", (c) => { c.heroes.h_a.startingItems = ["arme_a", "arme_a"]; }, "héros h_a : objet de départ en double"],
-    ["objet équipé non possédé", (c) => { c.heroes.h_c.startingEquipment = { armor: "armure_x" }; }, "héros h_c : armure_x équipé mais absent des objets de départ"],
+    ["objet de départ inconnu", (c) => { c.heroes.h_c.startingEquipment = { weapon: "fantome" }; }, "héros h_c : objet de départ inconnu fantome"],
     ["objet équipé au mauvais emplacement", (c) => { c.heroes.h_a.startingEquipment = { armor: "arme_a" }; }, "héros h_a : arme_a équipé dans le mauvais emplacement (armor)"],
+    ["objet de départ réservé à un autre héros", (c) => { c.heroes.h_c.startingEquipment = { trinket: "bijou_b" }; }, "héros h_c : bijou_b est réservé à un autre héros"],
+    ["objet exclusif à un héros inconnu", (c) => { c.items.arme_a.exclusiveTo = "personne"; }, "objet arme_a : exclusif à un héros inconnu personne"],
+    // points de vie et capacités des héros
+    ["points de vie nuls", (c) => { c.heroes.h_a.maxHp = 0; }, "héros h_a : maxHp doit être un entier > 0"],
+    ["points de vie non entiers", (c) => { c.heroes.h_a.maxHp = 12.5; }, "héros h_a : maxHp doit être un entier > 0"],
+    ["capacité de héros inconnue", (c) => { c.heroes.h_a.abilities = ["fantome"]; }, "héros h_a : capacité inconnue fantome"],
+    ["capacité de héros en double", (c) => { c.heroes.h_a.abilities = ["cap_gros", "cap_gros"]; }, "héros h_a : capacité en double"],
+    ["liste de capacités absente", (c) => { delete (c.heroes.h_a as { abilities?: unknown }).abilities; }, "héros h_a : liste de capacités absente"],
+    // caractéristiques, capacités
+    ["nom de caractéristique vide", (c) => { c.traits.t_gros.name = " "; }, "caractéristique t_gros : nom vide"],
+    ["description de caractéristique vide", (c) => { c.traits.t_gros.description = ""; }, "caractéristique t_gros : description vide"],
+    ["capacité sans nom", (c) => { c.abilities.cap_gros.name = ""; }, "capacité cap_gros : nom vide"],
+    ["capacité de puissance nulle", (c) => { c.abilities.cap_gros.effect.power = 0; }, "capacité cap_gros : la puissance doit être > 0"],
+    ["capacité contre une caractéristique inconnue", (c) => { c.abilities.cap_gros.effect = { type: "vsTrait", trait: "fantome", power: 2 }; }, "capacité cap_gros : caractéristique inconnue fantome"],
+    ["capacité liée à un héros inconnu", (c) => { c.abilities.cap_avec_a.effect = { type: "withHero", heroId: "personne", power: 2 }; }, "capacité cap_avec_a : héros inconnu personne"],
+    ["capacité d'un type d'effet inconnu", (c) => { (c.abilities.cap_gros.effect as { type: string }).type = "magie"; }, "capacité cap_gros : type d'effet inconnu"],
+    // bataillons
+    ["bataillon sans nom d'unité", (c) => { c.troopTypes.tr_a.unitName = ""; }, "troupe tr_a : nom d'unité vide"],
+    ["bataillon sans emblème", (c) => { c.troopTypes.tr_a.emblem = ""; }, "troupe tr_a : emblème vide"],
+    ["coût de bataillon négatif", (c) => { c.troopTypes.tr_a.cost = -1; }, "troupe tr_a : le coût doit être un entier ≥ 0"],
+    ["effectif de bataillon nul", (c) => { c.troopTypes.tr_a.size = 0; }, "troupe tr_a : l'effectif doit être un entier ≥ 1"],
+    ["puissance de bataillon nulle", (c) => { c.troopTypes.tr_a.power = 0; }, "troupe tr_a : la puissance doit être > 0"],
+    ["limite de départ négative", (c) => { c.troopTypes.tr_a.startCap = -1; }, "troupe tr_a : la limite de départ doit être un entier ≥ 0"],
+    ["limite maximale sous la limite de départ", (c) => { c.troopTypes.tr_a.maxCap = 1; }, "troupe tr_a : la limite maximale doit être un entier ≥ la limite de départ"],
+    ["capacité de bataillon inconnue", (c) => { c.troopTypes.tr_b.abilities = ["fantome"]; }, "troupe tr_b : capacité inconnue fantome"],
+    // consommables
+    ["consommable sans description", (c) => { c.consumables.co_force.description = ""; }, "consommable co_force : description vide"],
+    ["coût de consommable non entier", (c) => { c.consumables.co_force.cost = 1.5; }, "consommable co_force : le coût doit être un entier ≥ 0"],
+    ["facteur de durée nul", (c) => { c.consumables.co_duree.effect = { type: "duration", factor: 0 }; }, "consommable co_duree : le facteur de durée doit être dans ]0 ; 1]"],
+    ["facteur de durée qui rallonge", (c) => { c.consumables.co_duree.effect = { type: "duration", factor: 1.5 }; }, "consommable co_duree : le facteur de durée doit être dans ]0 ; 1]"],
+    ["consommable de puissance nulle", (c) => { c.consumables.co_force.effect = { type: "power", amount: 0 }; }, "consommable co_force : la puissance doit être > 0"],
+    ["consommable d'armes de puissance nulle", (c) => { c.consumables.co_armes.effect = { type: "weapons", perHero: 0 }; }, "consommable co_armes : la puissance par héros armé doit être > 0"],
+    ["facteur de pertes au-dessus de 1", (c) => { c.consumables.co_pertes.effect = { type: "troopLosses", factor: 2 }; }, "consommable co_pertes : le facteur de pertes doit être entre 0 et 1"],
+    ["consommable d'un type d'effet inconnu", (c) => { (c.consumables.co_force.effect as { type: string }).type = "magie"; }, "consommable co_force : type d'effet inconnu"],
+    // décors
+    ["décor sans nom", (c) => { c.scenes.s_essai.name = ""; }, "décor s_essai : nom vide"],
+    ["décor : clé différente de l'id", (c) => { c.scenes.s_essai.id = "autre"; }, "décor s_essai : clé ≠ id (autre)"],
+    ["origine de bataillon absente", (c) => { delete (c.troopTypes.tr_a as { origin?: unknown }).origin; }, "troupe tr_a : origine absente"],
+    // équipe d'une mission
+    ["aucun emplacement de héros", (c) => { c.missions.c_simple.heroSlots = 0; }, "mission c_simple : il faut de 1 à 3 emplacements de héros"],
+    ["trop d'emplacements de héros", (c) => { c.missions.c_equipe.heroSlots = 4; }, "mission c_equipe : il faut de 1 à 3 emplacements de héros"],
+    ["emplacements de bataillons hors bornes", (c) => { c.missions.c_equipe.troopSlots = 4; }, "mission c_equipe : il faut de 0 à 3 emplacements de bataillons"],
+    ["emplacements de bataillons non entiers", (c) => { c.missions.c_equipe.troopSlots = 1.5; }, "mission c_equipe : il faut de 0 à 3 emplacements de bataillons"],
+    ["emplacements de consommables hors bornes", (c) => { c.missions.c_equipe.consumableSlots = 3; }, "mission c_equipe : il faut de 0 à 2 emplacements de consommables"],
+    ["emplacements absents", (c) => { delete (c.missions.c_simple as { troopSlots?: unknown }).troopSlots; }, "mission c_simple : il faut de 0 à 3 emplacements de bataillons"],
+    ["caractéristique de mission inconnue", (c) => { c.missions.c_equipe.traits = ["t_gros", "fantome"]; }, "mission c_equipe : caractéristique inconnue fantome"],
+    ["caractéristique de mission en double", (c) => { c.missions.c_equipe.traits = ["t_gros", "t_gros"]; }, "mission c_equipe : caractéristique en double"],
+    ["liste de caractéristiques absente", (c) => { delete (c.missions.c_simple as { traits?: unknown }).traits; }, "mission c_simple : liste de caractéristiques absente"],
+    ["décor de mission inconnu", (c) => { c.missions.c_simple.scene = "nulle_part"; }, "mission c_simple : décor inconnu nulle_part"],
     ["bonus d'objet négatif", (c) => { c.items.arme_a.powerBonus = -1; }, "objet arme_a : bonus invalide"],
     ["emplacement d'objet inconnu", (c) => { (c.items.arme_a as { slot: string }).slot = "tete"; }, "objet arme_a : emplacement inconnu"],
     // A5 — chroniques et lieux
@@ -95,6 +144,20 @@ describe("intégrité du contenu", () => {
     ["A3 — puissance par niveau négative", (c) => { c.rules.powerPerLevel = -1; }, "règles : powerPerLevel doit être ≥ 0"],
     ["A3 — chance minimale au-dessus de la maximale", (c) => { c.rules.minChance = 0.95; }, "règles : il faut 0 ≤ minChance ≤ maxChance ≤ 1 (et maxChance > 0)"],
     ["A3 — chance maximale au-dessus de 1", (c) => { c.rules.maxChance = 1.2; }, "règles : il faut 0 ≤ minChance ≤ maxChance ≤ 1 (et maxChance > 0)"],
+    // règles du lot « Équipes »
+    ["or de départ négatif", (c) => { c.rules.startingGold = -1; }, "règles : startingGold doit être un entier ≥ 0"],
+    ["perte de points de vie au-dessus de 1", (c) => { c.rules.heroHpLossOnFailure = 1.2; }, "règles : heroHpLossOnFailure doit être entre 0 et 1"],
+    ["aucune récupération : un héros blessé le resterait", (c) => { c.rules.heroHpRegenPerMinute = 0; }, "règles : heroHpRegenPerMinute doit être > 0 (sinon un héros blessé le reste)"],
+    ["seuil de départ au-dessus du maximum : personne ne partirait", (c) => { c.rules.heroMinHpToStart = 1.1; }, "règles : heroMinHpToStart doit être entre 0 et 1"],
+    ["puissance par niveau de bataillon négative", (c) => { c.rules.troopPowerPerLevel = -1; }, "règles : troopPowerPerLevel doit être ≥ 0"],
+    ["nombre maximal de bataillons non entier", (c) => { c.rules.maxTroopsTotal = 2.5; }, "règles : maxTroopsTotal doit être un entier ≥ 0"],
+    ["prix d'agrandissement négatif", (c) => { c.rules.capUpgradeCost = -5; }, "règles : capUpgradeCost doit être un entier ≥ 0"],
+    ["part d'XP des bataillons négative", (c) => { c.rules.troopXpShare = -0.5; }, "règles : troopXpShare doit être ≥ 0"],
+    ["niveau maximum de bataillon nul", (c) => { c.rules.troopMaxLevel = 0; }, "règles : troopMaxLevel doit être un entier ≥ 1"],
+    ["pertes au-dessus de 1", (c) => { c.rules.troopLossOnFailure = 1.5; }, "règles : les pertes des bataillons doivent être entre 0 et 1"],
+    ["plus de pertes à la réussite qu'à l'échec", (c) => { c.rules.troopLossOnSuccess = 0.8; }, "règles : un bataillon ne perd pas plus à une réussite qu'à un échec"],
+    ["réduction des pertes hors bornes", (c) => { c.rules.troopLossReductionPerLevel = -0.1; }, "règles : troopLossReductionPerLevel et troopLossMinFactor doivent être entre 0 et 1"],
+    ["durée minimale nulle", (c) => { c.rules.minBoostedDurationSec = 0; }, "règles : minBoostedDurationSec doit être un entier ≥ 1"],
     // origine
     ["origine absente", (c) => { delete (c.items.arme_a as { origin?: unknown }).origin; }, "objet arme_a : origine absente"],
     ["page du livre invalide", (c) => { c.missions.c_simple.origin = { livre: 0 }; }, "mission c_simple : page du livre invalide"],
@@ -109,6 +172,25 @@ describe("intégrité du contenu", () => {
   it("A11 — une durée de 7 200 s exactement est permise", () => {
     expect(MAX_MISSION_DURATION_SEC).toBe(7200);
     expect(validateContent(broken((c) => { c.missions.c_simple.durationSec = 7200; }))).toEqual([]);
+  });
+
+  it("emplacements : les bornes sont celles que l'écran sait afficher, et les extrêmes sont permis", () => {
+    expect([MAX_HERO_SLOTS, MAX_TROOP_SLOTS, MAX_CONSUMABLE_SLOTS]).toEqual([3, 3, 2]);
+    expect(validateContent(broken((c) => { Object.assign(c.missions.c_equipe, { heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [] }); }))).toEqual([]);
+    expect(validateContent(broken((c) => { Object.assign(c.missions.c_equipe, { heroSlots: 3, troopSlots: 3, consumableSlots: 2 }); }))).toEqual([]);
+  });
+
+  it("un contenu sans bataillon, consommable, capacité ni caractéristique est valide (le jeu d'avant les équipes)", () => {
+    const content = broken((c) => {
+      c.traits = {};
+      c.abilities = {};
+      c.troopTypes = {};
+      c.consumables = {};
+      for (const hero of Object.values(c.heroes)) hero.abilities = [];
+      delete c.missions.c_equipe;
+    });
+    expect(validateContent(content)).toEqual([]);
+    expect(checkInvariants(content, newGame(content))).toEqual([]);
   });
 
   it("A5 — le lieu d'une mission est facultatif", () => {
@@ -179,32 +261,104 @@ describe("atteignabilité de l'histoire", () => {
 
 describe("invariants de l'état", () => {
   const fresh = newGame(FIXTURE);
-  const instance = { id: "i1", missionId: "c_simple", heroId: "h_a", optionId: null, startTime: 0, endTime: 10_000, status: "in_progress" as const, willSucceed: true };
+  const instance: MissionInstance = {
+    id: "i1",
+    missionId: "c_simple",
+    heroId: "h_a",
+    heroIds: ["h_a"],
+    troopIds: [],
+    consumableIds: [],
+    optionId: null,
+    startTime: 0,
+    endTime: 10_000,
+    status: "in_progress",
+    willSucceed: true,
+  };
+  /** La même instance, menée par un autre héros seul. */
+  const led = (heroId: string, over: Partial<MissionInstance> = {}): MissionInstance => ({ ...instance, heroId, heroIds: [heroId], ...over });
+  const team: MissionInstance = { ...instance, missionId: "c_equipe", heroIds: ["h_a", "h_b"], troopIds: ["t1"], consumableIds: ["co_force"] };
+  const t1: TroopState = { id: "t1", typeId: "tr_a", count: 8, level: 1, xp: 0 };
+  const withTroops = (troops: TroopState[], over: Partial<GameState> = {}): GameState => ({ ...fresh, troops, nextTroopSeq: troops.length + 1, ...over });
 
   it("une partie neuve les respecte", () => {
     expect(checkInvariants(FIXTURE, fresh)).toEqual([]);
     expect(checkInvariants(FIXTURE, { ...fresh, missions: [instance], nextInstanceSeq: 2 })).toEqual([]);
   });
 
+  it("une équipe en vol, des bataillons, des consommables et une limite agrandie les respectent", () => {
+    const state = withTroops([t1, { ...t1, id: "t2", count: 3, level: 3 }, { ...t1, id: "t3" }], {
+      missions: [team],
+      nextInstanceSeq: 2,
+      consumables: { co_duree: 2 },
+      troopCaps: { tr_a: 3, tr_b: 1 },
+      gold: 0,
+      inventory: { ...fresh.inventory, armure_x: 2 },
+    });
+    expect(checkInvariants(FIXTURE, state)).toEqual([]);
+  });
+
   const hero = (over: object): GameState => ({ ...fresh, heroes: { ...fresh.heroes, h_a: { ...fresh.heroes.h_a, ...over } } });
   const cases: [string, GameState, string][] = [
     ["héros manquant", { ...fresh, heroes: { h_a: fresh.heroes.h_a } }, "I1 : les héros sauvegardés sont exactement ceux du contenu"],
-    ["objet en double", hero({ inventory: ["arme_a", "arme_a"] }), "I2 : h_a a un objet en double"],
-    ["objet inconnu", hero({ inventory: ["arme_a", "fantome"] }), "I2 : h_a possède un objet inconnu"],
-    ["objet équipé non possédé", hero({ equipped: { weapon: "arme_z" } }), "I3 : h_a équipe arme_z sans le posséder"],
+    ["objet inconnu dans l'inventaire commun", { ...fresh, inventory: { ...fresh.inventory, fantome: 1 } }, "I2 : objet inconnu fantome dans l'inventaire"],
+    ["nombre d'exemplaires nul (une clé à 0 ne se garde pas)", { ...fresh, inventory: { ...fresh.inventory, armure_x: 0 } }, "I2 : nombre d'exemplaires de armure_x"],
+    ["nombre d'exemplaires non entier", { ...fresh, inventory: { ...fresh.inventory, armure_x: 1.5 } }, "I2 : nombre d'exemplaires de armure_x"],
+    ["objet de départ perdu", { ...fresh, inventory: { arme_a: 1 } }, "I2 : objet de départ bijou_b manquant"],
+    ["objet équipé que personne ne possède", hero({ equipped: { weapon: "arme_z" } }), "I3 : arme_z est porté 1 fois pour 0 exemplaire(s)"],
+    [
+      "un seul exemplaire porté par deux héros",
+      { ...fresh, inventory: { ...fresh.inventory, armure_x: 1 }, heroes: { ...fresh.heroes, h_a: { ...fresh.heroes.h_a, equipped: { weapon: "arme_a", armor: "armure_x" } }, h_c: { ...fresh.heroes.h_c, equipped: { armor: "armure_x" } } } },
+      "I3 : armure_x est porté 2 fois pour 1 exemplaire(s)",
+    ],
     ["objet équipé au mauvais emplacement", hero({ equipped: { armor: "arme_a" } }), "I3 : h_a équipe arme_a dans armor"],
+    [
+      "objet exclusif porté par un autre héros",
+      { ...fresh, heroes: { ...fresh.heroes, h_b: { ...fresh.heroes.h_b, equipped: {} }, h_c: { ...fresh.heroes.h_c, equipped: { trinket: "bijou_b" } } } },
+      "I3 : h_c équipe bijou_b, réservé à un autre héros",
+    ],
     ["niveau nul", hero({ level: 0 }), "I4 : niveau de h_a"],
     ["A3 — niveau au-dessus du maximum", hero({ level: 6 }), "I4 : niveau de h_a"],
     ["XP au-dessus du seuil", hero({ xp: 50 }), "I4 : xp de h_a"],
     ["A3 — XP non nulle au niveau maximum", hero({ level: 5, xp: 1 }), "I4 : xp de h_a"],
-    ["or négatif", hero({ gold: -1 }), "I4 : or de h_a"],
-    ["ids d'instance en double", { ...fresh, missions: [instance, { ...instance, heroId: "h_b" }], nextInstanceSeq: 2 }, "I5 : ids d'instance uniques"],
+    ["or commun négatif", { ...fresh, gold: -1 }, "I4 : or commun"],
+    ["or commun non entier", { ...fresh, gold: 2.5 }, "I4 : or commun"],
+    ["points de vie au-dessus du maximum", hero({ hp: 21 }), "I11 : points de vie de h_a"],
+    ["points de vie négatifs", hero({ hp: -1 }), "I11 : points de vie de h_a"],
+    ["points de vie non entiers", hero({ hp: 4.5 }), "I11 : points de vie de h_a"],
+    ["heure des points de vie illisible", hero({ hpAt: NaN }), "I11 : heure des points de vie de h_a"],
+    ["consommable inconnu en stock", { ...fresh, consumables: { fantome: 1 } }, "I12 : consommable inconnu fantome"],
+    ["stock de consommable nul", { ...fresh, consumables: { co_force: 0 } }, "I12 : stock de co_force"],
+    ["ids de bataillon en double", withTroops([t1, t1], { nextTroopSeq: 2 }), "I13 : ids de bataillon uniques"],
+    ["trop de bataillons au camp", withTroops([1, 2, 3, 4, 5].map((n) => ({ ...t1, id: `t${n}` }))), "I13 : trop de bataillons"],
+    ["bataillon d'un type inconnu", withTroops([{ ...t1, typeId: "fantome" }]), "I13 : bataillon t1 de type inconnu"],
+    ["id de bataillon hors format", withTroops([{ ...t1, id: "x1" }]), "I13 : id du bataillon x1"],
+    ["compteur de bataillons en retard", withTroops([t1], { nextTroopSeq: 1 }), "I13 : id du bataillon t1"],
+    ["effectif nul (un bataillon vide est retiré)", withTroops([{ ...t1, count: 0 }]), "I13 : effectif de t1"],
+    ["effectif au-dessus du bataillon complet", withTroops([{ ...t1, count: 9 }]), "I13 : effectif de t1"],
+    ["niveau de bataillon au-dessus du maximum", withTroops([{ ...t1, level: 4 }]), "I13 : niveau de t1"],
+    ["XP de bataillon au-dessus du seuil", withTroops([{ ...t1, xp: 50 }]), "I13 : xp de t1"],
+    ["XP non nulle au niveau maximum de bataillon", withTroops([{ ...t1, level: 3, xp: 1 }]), "I13 : xp de t1"],
+    ["limite absente pour un type", { ...fresh, troopCaps: { tr_a: 2 } }, "I14 : limite de tr_b"],
+    ["limite sous la limite de départ", { ...fresh, troopCaps: { tr_a: 1, tr_b: 1 } }, "I14 : limite de tr_a"],
+    ["limite au-dessus du maximum", { ...fresh, troopCaps: { tr_a: 4, tr_b: 1 } }, "I14 : limite de tr_a"],
+    ["plus de bataillons que la limite du type", withTroops([{ ...t1, typeId: "tr_b", count: 5 }, { ...t1, id: "t2", typeId: "tr_b", count: 5 }]), "I14 : trop de bataillons tr_b"],
+    ["limite sur un type inconnu", { ...fresh, troopCaps: { ...fresh.troopCaps, fantome: 2 } }, "I14 : limite sur un type inconnu fantome"],
+    ["ids d'instance en double", { ...fresh, missions: [instance, led("h_b")], nextInstanceSeq: 2 }, "I5 : ids d'instance uniques"],
     ["deux instances pour un héros", { ...fresh, missions: [instance, { ...instance, id: "i2" }], nextInstanceSeq: 3 }, "I5 : au plus une instance par héros"],
     ["instance sur mission inconnue", { ...fresh, missions: [{ ...instance, missionId: "fantome" }], nextInstanceSeq: 2 }, "I6 : instance i1 référence mission/héros inconnus"],
     ["heure de fin avant le début", { ...fresh, missions: [{ ...instance, endTime: -1 }], nextInstanceSeq: 2 }, "I6 : horaires de i1"],
     ["option inconnue", { ...fresh, missions: [{ ...instance, optionId: "zzz" }], nextInstanceSeq: 2 }, "I6 : option de i1"],
     ["A2 — instance lancée avec une option de refus", { ...fresh, missions: [{ ...instance, missionId: "c_choix", optionId: "refus" }], nextInstanceSeq: 2 }, "I6 : option de i1"],
-    ["héros non autorisé", { ...fresh, missions: [{ ...instance, missionId: "h1", heroId: "h_b" }], nextInstanceSeq: 2 }, "I6 : héros non autorisé pour i1"],
+    ["héros imposé absent de l'équipe", { ...fresh, missions: [led("h_b", { missionId: "h1" })], nextInstanceSeq: 2 }, "I6 : héros imposé absent de i1"],
+    ["un héros dans deux équipes", withTroops([t1], { missions: [team, led("h_b", { id: "i2" })], nextInstanceSeq: 3, consumables: {} }), "I5 : au plus une instance par héros"],
+    ["un bataillon dans deux équipes", withTroops([t1], { missions: [team, led("h_c", { id: "i2", missionId: "c_equipe", troopIds: ["t1"] })], nextInstanceSeq: 3 }), "I5 : au plus une instance par bataillon"],
+    ["le chef n'est pas le premier héros de l'équipe", { ...fresh, missions: [{ ...instance, heroIds: ["h_b", "h_a"] }], nextInstanceSeq: 2 }, "I6 : le chef de i1 est le premier héros de l'équipe"],
+    ["équipe sans héros", { ...fresh, missions: [{ ...instance, heroIds: [] }], nextInstanceSeq: 2 }, "I6 : le chef de i1 est le premier héros de l'équipe"],
+    ["équipier inconnu", { ...fresh, missions: [{ ...team, heroIds: ["h_a", "personne"], troopIds: [], consumableIds: [] }], nextInstanceSeq: 2 }, "I6 : instance i1 référence mission/héros inconnus"],
+    ["bataillon d'équipe inconnu", { ...fresh, missions: [team], nextInstanceSeq: 2 }, "I6 : instance i1 référence un bataillon inconnu"],
+    ["consommable d'équipe inconnu", withTroops([t1], { missions: [{ ...team, consumableIds: ["fantome"] }], nextInstanceSeq: 2 }), "I6 : instance i1 référence un consommable inconnu"],
+    ["consommable d'équipe en double", withTroops([t1], { missions: [{ ...team, consumableIds: ["co_force", "co_force"] }], nextInstanceSeq: 2 }), "I6 : consommable en double dans i1"],
+    ["équipe plus grande que les emplacements", { ...fresh, missions: [{ ...instance, heroIds: ["h_a", "h_b"] }], nextInstanceSeq: 2 }, "I6 : équipe de i1 plus grande que les emplacements"],
     ["A7 — mission d'histoire déjà réussie encore en vol", { ...fresh, missions: [{ ...instance, missionId: "h1" }], stats: { h1: { successes: 1, failures: 0, declines: 0 } }, nextInstanceSeq: 2 }, "I7 : mission unique h1 déjà réussie et encore en vol"],
     ["compteur d'instances en retard", { ...fresh, missions: [instance], nextInstanceSeq: 1 }, "I8 : nextInstanceSeq ≤ id existant i1"],
     ["compteur sur mission inconnue", { ...fresh, stats: { fantome: { successes: 1, failures: 0, declines: 0 } } }, "I9 : compteur sur mission inconnue fantome"],
@@ -215,7 +369,7 @@ describe("invariants de l'état", () => {
   });
 
   it("A7 — plusieurs instances d'un même contrat (héros différents) sont permises", () => {
-    const state = { ...fresh, missions: [instance, { ...instance, id: "i2", heroId: "h_b" }, { ...instance, id: "i3", heroId: "h_c" }], nextInstanceSeq: 4 };
+    const state = { ...fresh, missions: [instance, led("h_b", { id: "i2" }), led("h_c", { id: "i3" })], nextInstanceSeq: 4 };
     expect(checkInvariants(FIXTURE, state)).toEqual([]);
   });
 });
@@ -225,7 +379,17 @@ describe("traçabilité vis-à-vis du livre", () => {
     const refs = contentElements(FIXTURE).map((e) => e.ref);
     expect(new Set(refs).size).toBe(refs.length);
     expect(refs).toEqual(expect.arrayContaining(["heros:h_a", "objet:arme_a", "chronique:lieu_depart", "mission:c_choix", "option:c_choix/dur", "option:c_choix/refus", "arc:arc_a"]));
-    expect(refs).toHaveLength(3 + 5 + 5 + 8 + 6 + 1);
+    expect(refs).toEqual(
+      expect.arrayContaining(["caracteristique:t_gros", "capacite:cap_gros", "troupe:tr_a", "consommable:co_force", "decor:s_essai", "regle:startingGold", "regle:maxLevel"])
+    );
+    // héros, objets, chroniques, missions, options, arc ; puis caractéristiques, capacités, troupes, consommables, décors ; puis une ligne par règle
+    expect(refs).toHaveLength(3 + 5 + 5 + 9 + 6 + 1 + 3 + 5 + 2 + 4 + 2 + Object.keys(FIXTURE.rules).length);
+  });
+
+  it("contentElements : une règle n'a pas d'origine propre (elle ne peut pas être déclarée « invente » dans les données)", () => {
+    const rules = contentElements(FIXTURE).filter((e) => e.ref.startsWith("regle:"));
+    expect(rules.map((e) => e.ref.slice("regle:".length))).toEqual(Object.keys(FIXTURE.rules));
+    expect(rules.every((e) => e.origin === undefined)).toBe(true);
   });
 
   it("inventedElements / listInvented : tout ce qui est déclaré inventé, et rien d'autre", () => {
@@ -237,8 +401,22 @@ describe("traçabilité vis-à-vis du livre", () => {
       "chronique:perso_x",
       "option:c_choix/dur",
       "mission:c_drapeau",
+      "mission:c_equipe",
+      "caracteristique:t_gros",
+      "caracteristique:t_foule",
+      "capacite:cap_gros",
+      "capacite:cap_avec_a",
+      "capacite:cap_par_troupe",
+      "capacite:cap_foule",
+      "troupe:tr_a",
+      "troupe:tr_b",
+      "consommable:co_duree",
+      "consommable:co_force",
+      "consommable:co_armes",
+      "decor:s_essai",
     ]);
     expect(listInvented(FIXTURE)).toContain("mission c_choix / option dur « À la dure » — contenu d'essai des tests");
-    expect(listInvented(FIXTURE)).toHaveLength(7);
+    expect(listInvented(FIXTURE)).toContain("troupe tr_a « Troupe A » — contenu d'essai des tests");
+    expect(listInvented(FIXTURE)).toHaveLength(20);
   });
 });

@@ -1,5 +1,7 @@
 // Les objets. Les six premiers sont ceux du Jalon 0 (emplacements et bonus inchangés) ; les trois
-// derniers arrivent au Jalon 1, chacun donné par un contrat, une seule fois par héros.
+// derniers arrivent au Jalon 1, chacun donné par un contrat, une seule fois (inventaire commun).
+// Depuis le lot « Équipes », l'inventaire est commun aux trois héros ; `exclusiveTo` réserve un objet
+// à un héros (le marteau à Pierre, le gant à la Chamane, l'épée au Prince).
 // Les ids sont des clés de sauvegarde : ne jamais les renommer.
 // `origin` = page du livre relue pour écrire le nom et la description.
 import { ItemDef } from "../game/types";
@@ -13,6 +15,7 @@ export const ITEMS: ItemDef[] = [
     slot: "weapon",
     powerBonus: 3,
     description: "Le marteau de charpentier de Pierre. Un long héritage.",
+    exclusiveTo: "pierre",
     origin: { livre: 9 },
   },
   {
@@ -21,6 +24,7 @@ export const ITEMS: ItemDef[] = [
     slot: "trinket",
     powerBonus: 2,
     description: "Relie la Chamane à la terre et à ses totems.",
+    exclusiveTo: "chamane",
     origin: { livre: 3 },
   },
   {
@@ -29,6 +33,7 @@ export const ITEMS: ItemDef[] = [
     slot: "weapon",
     powerBonus: 5,
     description: "Fine lame avec pompe à huile de feu intégrée.",
+    exclusiveTo: "prince",
     origin: { livre: 2 },
   },
   {

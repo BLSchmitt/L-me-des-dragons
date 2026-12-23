@@ -5,6 +5,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { border, color, size, space } from "../theme";
+import { useDragActive } from "./DragBoard";
 import { ToastHost } from "./Toast";
 
 /** Instance du `ScrollView` du cadre : `useRef<ScreenScrollRef>(null)`, puis `ref.current?.scrollTo({ y: 0 })`. */
@@ -67,6 +68,7 @@ export function ScreenFrame({
   testID,
 }: ScreenFrameProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const dragActive = useDragActive();
   const hasFooter = footer !== undefined && footer !== null && footer !== false;
   const hasBottomBar = bottomBar !== undefined && bottomBar !== null && bottomBar !== false;
   // Sans pied ni barre, c'est le contenu qui laisse la place de la barre système.
@@ -87,6 +89,8 @@ export function ScreenFrame({
               // Android : la barre ne s'efface pas après le défilement (écrans de lecture).
               persistentScrollbar={showsScrollIndicator}
               keyboardShouldPersistTaps="handled"
+              // Dans un `DragBoard` : le contenu ne défile pas pendant qu'un élément est porté.
+              scrollEnabled={!dragActive}
             >
               <View style={[styles.column, padded && styles.padded, contentStyle]}>{children}</View>
             </ScrollView>

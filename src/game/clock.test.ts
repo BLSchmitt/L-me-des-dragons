@@ -16,6 +16,9 @@ function withInstances(...instances: Partial<MissionInstance>[]): GameState {
       id: `i${i + 1}`,
       missionId: "c_simple",
       heroId: heroIds[i],
+      heroIds: [heroIds[i]],
+      troopIds: [],
+      consumableIds: [],
       optionId: null,
       startTime: T0,
       endTime: T0 + 10_000,
@@ -72,6 +75,51 @@ describe("reconcileClock", () => {
     const shifted = reconcileClock(state, lastSeen, lastSeen - 5001);
     expect(shifted).not.toBe(state);
     expect(shifted.missions[0].endTime).toBe(state.missions[0].endTime - 5001);
+  });
+
+  describe("C9 — points de vie des héros", () => {
+    /** h_a blessé au camp, dont les points de vie ont été relevés à `hpAt`. */
+    const wounded = (hpAt: number): GameState => {
+      const state = withInstances();
+      return { ...state, heroes: { ...state.heroes, h_a: { ...state.heroes.h_a, hp: 5, hpAt } } };
+    };
+
+    it("temps qui avance : rien ne change (même référence)", () => {
+      const state = wounded(T0);
+      expect(reconcileClock(state, T0, T0 + 3000)).toBe(state);
+      expect(reconcileClock(state, null, T0 + DAY)).toBe(state);
+    });
+
+    it("recul d'un jour : la récupération acquise est conservée, le héros n'attend pas un jour de plus", () => {
+      const state = wounded(T0);
+      const lastSeen = T0 + 30_000; // 30 s de repos déjà prises
+      const now = lastSeen - DAY;
+      const next = reconcileClock(state, lastSeen, now);
+      expect(now - next.heroes.h_a.hpAt).toBe(30_000);
+      expect(next.heroes.h_a.hp).toBe(5); // les points de vie eux-mêmes ne bougent pas
+      expect(next.heroes.h_b).toBe(state.heroes.h_b); // jamais blessé : rien à recaler
+      expect(reconcileClock(next, now, now)).toBe(next); // C7
+    });
+
+    it("sans dernière heure connue : `hpAt` n'est jamais dans le futur pour un héros au camp", () => {
+      const state = wounded(T0);
+      const now = T0 - 30 * DAY;
+      expect(reconcileClock(state, null, now).heroes.h_a.hpAt).toBe(now);
+    });
+
+    it("héros en route : `hpAt` suit la fin de sa mission quand elle est recalée", () => {
+      const base = withInstances({});
+      const state = { ...base, heroes: { ...base.heroes, h_a: { ...base.heroes.h_a, hp: 12, hpAt: T0 + 10_000 } } };
+      expect(reconcileClock(state, T0 + 4000, T0 + 5000)).toBe(state); // pas de recul : rien ne change
+      const now = T0 + 4000 - DAY;
+      const next = reconcileClock(state, T0 + 4000, now);
+      expect(next.heroes.h_a.hpAt).toBe(next.missions[0].endTime);
+      expect(next.missions[0].endTime - now).toBe(6000);
+    });
+
+    it("une heure illisible est ramenée à maintenant", () => {
+      expect(reconcileClock(wounded(NaN), null, T0).heroes.h_a.hpAt).toBe(T0);
+    });
   });
 
   it("une dernière heure illisible est traitée comme inconnue", () => {

@@ -1,8 +1,9 @@
 // Simulation d'équilibrage : joue une partie entière en temps virtuel, avec un hasard à graine fixe.
 // Sert aux tests (garde-fous chiffrés).
 import { collectMission, eligibleHeroes, estimateChance, missionDurationMs, startMission, tickMissions } from "./missions";
+import { heroReadyAt, isHeroWounded } from "./progression";
 import { newGame } from "./save";
-import { isArcComplete, launchOptions, missionStatus } from "./story";
+import { isArcComplete, isHeroBusy, launchOptions, missionStatus } from "./story";
 import { GameContent, GameState, HeroId, MissionDef, MissionId, OptionId } from "./types";
 
 /** Générateur pseudo-aléatoire déterministe (mulberry32) : même graine = même partie. */
@@ -32,10 +33,12 @@ export interface SimReport {
 }
 
 /**
- * Joueur simulé « histoire d'abord » : dès qu'un héros est libre, il lance la mission d'histoire
- * disponible, sinon le contrat au meilleur XP espéré par seconde ; il choisit l'option (hors refus)
- * la plus favorable ; il collecte dès que c'est prêt. S'arrête quand tous les arcs sont terminés
- * (ou au plafond de temps s'il n'y a pas d'arc).
+ * Joueur simulé « histoire d'abord », qui envoie toujours un héros SEUL (ni bataillon ni consommable :
+ * c'est le parcours de référence, celui d'avant les équipes) : dès qu'un héros est libre et valide, il
+ * lance la mission d'histoire disponible, sinon le contrat au meilleur XP espéré par seconde ; il
+ * choisit l'option (hors refus) la plus favorable ; il collecte dès que c'est prêt ; un héros blessé
+ * attend d'avoir récupéré. S'arrête quand tous les arcs sont terminés (ou au plafond de temps s'il
+ * n'y a pas d'arc).
  */
 export function simulate(content: GameContent, seed: number, maxSeconds: number): SimReport {
   const rng = seededRng(seed);
@@ -60,7 +63,11 @@ export function simulate(content: GameContent, seed: number, maxSeconds: number)
       let pick: { mission: MissionDef; heroId: HeroId; optionId: OptionId | null; chance: number; score: number } | null = null;
       for (const mission of Object.values(content.missions)) {
         if (missionStatus(content, state, mission.id) !== "available") continue;
-        for (const heroId of eligibleHeroes(content, state, mission.id)) {
+        // Un héros seul : pour une mission à héros imposé, ce ne peut être que lui.
+        const candidates = eligibleHeroes(content, state, mission.id, now).filter(
+          (heroId) => mission.requiredHeroId === undefined || mission.requiredHeroId === heroId
+        );
+        for (const heroId of candidates) {
           const { optionId, chance } = bestOption(mission, heroId);
           const expectedXp = chance * mission.xpReward + (1 - chance) * Math.floor(mission.xpReward / divisor);
           const score = mission.kind === "histoire" ? Number.MAX_SAFE_INTEGER : expectedXp / (missionDurationMs(mission) / 1000);
@@ -79,8 +86,14 @@ export function simulate(content: GameContent, seed: number, maxSeconds: number)
   const allArcsDone = () => content.arcs.every((arc) => report.arcDoneAt[arc.id] !== null);
   while (now <= maxSeconds * 1000 && !(content.arcs.length > 0 && allArcsDone())) {
     launchAll();
-    if (state.missions.length === 0) break; // plus rien à faire
-    now = Math.min(...state.missions.map((m) => m.endTime));
+    // Prochain événement : une fin de mission, ou le rétablissement d'un héros blessé resté au camp.
+    const events = state.missions.map((m) => m.endTime);
+    for (const heroId of Object.keys(state.heroes)) {
+      if (!isHeroBusy(state, heroId) && isHeroWounded(content, state, heroId, now)) events.push(heroReadyAt(content, state, heroId));
+    }
+    const next = Math.min(...events);
+    if (!Number.isFinite(next) || (next <= now && state.missions.length === 0)) break; // plus rien à faire
+    now = Math.max(now, next);
     state = tickMissions(state, now);
     for (const instance of state.missions.filter((m) => m.status === "ready")) {
       const collected = collectMission(content, state, instance.id, now);

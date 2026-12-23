@@ -20,6 +20,10 @@ export const CLOCK_TOLERANCE_MS = 5000;
  *  C6. Sans recul et si C4 tient déjà : renvoie `state` tel quel (même référence, donc aucune écriture).
  *  C7. Idempotent : reconcileClock(reconcileClock(s, L, now), now, now) renvoie le même état.
  *  C8. Une avance de l'horloge ne modifie rien ici ; tickMissions rendra « prêtes » les missions échues.
+ *  C9. Points de vie des héros : après un recul détecté, la récupération déjà acquise est conservée
+ *      (`hpAt` recule d'autant) ; et `hpAt` n'est jamais dans le futur, sauf pour un héros en route
+ *      (où il vaut au plus l'heure de fin de sa mission). Un héros blessé n'attend donc jamais plus
+ *      que le temps de récupération prévu, quelle que soit l'horloge.
  */
 export function reconcileClock(state: GameState, lastSeenAt: number | null, now: number): GameState {
   const gap = lastSeenAt === null || !Number.isFinite(lastSeenAt) ? 0 : lastSeenAt - now;
@@ -33,5 +37,28 @@ export function reconcileClock(state: GameState, lastSeenAt: number | null, now:
     changed = true;
     return { ...m, startTime: m.startTime - shift, endTime: m.endTime - shift };
   });
-  return changed ? { ...state, missions } : state;
+
+  // Héros : plus tard que cette limite, `hpAt` retarderait la récupération au-delà du temps prévu.
+  const hpAtLimit = new Map<string, number>();
+  for (const m of missions) {
+    if (m.status !== "in_progress") continue;
+    for (const heroId of Array.isArray(m.heroIds) && m.heroIds.length > 0 ? m.heroIds : [m.heroId]) hpAtLimit.set(heroId, m.endTime);
+  }
+  let heroesChanged = false;
+  const heroes: GameState["heroes"] = {};
+  for (const [heroId, hero] of Object.entries(state.heroes)) {
+    const limit = Math.max(now, hpAtLimit.get(heroId) ?? now);
+    // Un héros jamais blessé (hpAt = 0) n'a rien à recaler.
+    const shifted = hero.hpAt > 0 ? Math.max(0, hero.hpAt - backward) : hero.hpAt;
+    const hpAt = Number.isFinite(hero.hpAt) ? Math.min(limit, shifted) : limit;
+    if (hpAt === hero.hpAt) {
+      heroes[heroId] = hero;
+    } else {
+      heroes[heroId] = { ...hero, hpAt };
+      heroesChanged = true;
+    }
+  }
+
+  if (!changed && !heroesChanged) return state;
+  return { ...state, missions: changed ? missions : state.missions, heroes: heroesChanged ? heroes : state.heroes };
 }

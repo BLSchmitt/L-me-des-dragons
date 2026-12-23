@@ -3,11 +3,23 @@
 // Jalon 0 : `bandits_ravin`, `troll_montagne`, `culte_ombres` — ids, durées, difficultés, modificateurs,
 //   XP, or, options et libellés d'options inchangés. Seuls changent au Jalon 1 : le lieu, deux textes
 //   de description corrigés d'après le livre, et l'armure de cuir donnée par le camp des gnolls.
-// Jalon 1 : `golems_de_sable`, `assassins_secte`, `ogres_points_eau` — sans choix, un objet par héros.
+// Jalon 1 : `golems_de_sable`, `assassins_secte`, `ogres_points_eau` — sans choix, un objet chacun.
+// Lot « Équipes » : emplacements (héros, bataillons, consommables), caractéristiques de l'affrontement
+//   (src/data/abilities.ts) et décor. Durées, difficultés, XP et or ne bougent pas.
 // Ordre d'affichage : du plus facile au plus difficile ; le camp des gnolls reste en tête (parcours de test).
 // `locationId` désigne la chronique de catégorie « lieu » de src/data/chronicles.ts.
 // `origin` = page du livre relue pour écrire le texte.
-import { MissionDef } from "../game/types";
+import { MissionDef, SceneDef } from "../game/types";
+
+/** Les décors des missions. L'écran choisit l'image d'après l'id ; le nom sert au lecteur d'écran. */
+export const SCENES: SceneDef[] = [
+  { id: "ravin", name: "Le ravin", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Le camp des gnolls » (p. 10)." } },
+  { id: "sable", name: "Les sables", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Les golems de sable » (p. 17), que le livre situe dans les plaines." } },
+  { id: "ruines", name: "Les ruines", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Le troll des ruines » (p. 11)." } },
+  { id: "ville", name: "La ville", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Les assassins de la secte » (p. 10)." } },
+  { id: "clairiere", name: "La clairière", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Rituel dans la clairière » (p. 20)." } },
+  { id: "oasis", name: "Le point d'eau", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « D'un point d'eau à l'autre » (p. 22), que le livre situe en forêt." } },
+];
 
 export const CONTRACTS: MissionDef[] = [
   {
@@ -21,6 +33,11 @@ export const CONTRACTS: MissionDef[] = [
     difficulty: 8,
     xpReward: 20,
     goldReward: 5,
+    heroSlots: 2,
+    troopSlots: 2,
+    consumableSlots: 2,
+    traits: ["nombreux"],
+    scene: "ravin",
     itemReward: "armure_cuir",
     choice: {
       prompt: "Comment aborder le camp des gnolls\u00A0?",
@@ -47,6 +64,11 @@ export const CONTRACTS: MissionDef[] = [
     difficulty: 11,
     xpReward: 30,
     goldReward: 8,
+    heroSlots: 2,
+    troopSlots: 2,
+    consumableSlots: 2,
+    traits: ["solide"],
+    scene: "sable",
     itemReward: "dent_de_golem",
     origin: { livre: 17 },
   },
@@ -61,6 +83,11 @@ export const CONTRACTS: MissionDef[] = [
     difficulty: 15,
     xpReward: 40,
     goldReward: 12,
+    heroSlots: 2,
+    troopSlots: 2,
+    consumableSlots: 2,
+    traits: ["solide", "montagne"],
+    scene: "ruines",
     itemReward: "totem_tempete",
     origin: { livre: 11 },
   },
@@ -75,6 +102,11 @@ export const CONTRACTS: MissionDef[] = [
     difficulty: 19,
     xpReward: 65,
     goldReward: 18,
+    heroSlots: 2,
+    troopSlots: 2,
+    consumableSlots: 2,
+    traits: ["furtif"],
+    scene: "ville",
     itemReward: "poignard_fiole",
     origin: { livre: 10 },
   },
@@ -89,6 +121,11 @@ export const CONTRACTS: MissionDef[] = [
     difficulty: 22,
     xpReward: 70,
     goldReward: 25,
+    heroSlots: 3,
+    troopSlots: 3,
+    consumableSlots: 2,
+    traits: ["nombreux", "furtif"],
+    scene: "clairiere",
     itemReward: "fiole_poison",
     choice: {
       prompt: "Le rituel est sur le point de commencer. Que faire\u00A0?",
@@ -112,6 +149,11 @@ export const CONTRACTS: MissionDef[] = [
     difficulty: 28,
     xpReward: 120,
     goldReward: 40,
+    heroSlots: 3,
+    troopSlots: 3,
+    consumableSlots: 2,
+    traits: ["solide", "nombreux"],
+    scene: "oasis",
     itemReward: "relique_du_culte",
     origin: { livre: 22 },
   },

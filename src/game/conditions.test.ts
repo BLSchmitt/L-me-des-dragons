@@ -51,21 +51,24 @@ describe("conditions", () => {
 });
 
 describe("effets", () => {
-  it("posent un drapeau, donnent un objet, donnent de l'or", () => {
-    const next = applyEffects(base, [setFlag("k", "v"), giveItem("bijou_y"), giveGold(4)], "h_a");
+  it("posent un drapeau, donnent un objet à l'inventaire commun, donnent de l'or au pot commun", () => {
+    const next = applyEffects(base, [setFlag("k", "v"), giveItem("bijou_y"), giveGold(4)]);
     expect(next.flags).toEqual({ k: "v" });
-    expect(next.heroes.h_a.inventory).toEqual(["arme_a", "bijou_y"]);
-    expect(next.heroes.h_a.gold).toBe(5 + 4);
+    expect(next.inventory).toEqual({ arme_a: 1, bijou_b: 1, bijou_y: 1 });
+    expect(next.gold).toBe(12 + 4);
+    expect(next.heroes).toBe(base.heroes); // les héros ne portent plus ni or ni inventaire
     expect(base.flags).toEqual({}); // l'état d'origine n'est pas modifié
+    expect(base.inventory).toEqual({ arme_a: 1, bijou_b: 1 });
   });
 
-  it("ne dupliquent jamais un objet, n'agissent pas sans héros, et rendent la même référence si rien ne change", () => {
-    expect(applyEffects(base, [giveItem("arme_a")], "h_a")).toBe(base);
-    expect(applyEffects(base, [giveItem("bijou_y"), giveGold(3)], null)).toBe(base);
-    expect(applyEffects(base, [giveItem("bijou_y")], "personne")).toBe(base);
-    expect(applyEffects(base, undefined, "h_a")).toBe(base);
-    expect(applyEffects(base, [], "h_a")).toBe(base);
-    const flagged = applyEffects(base, [setFlag("k", "v")], null);
-    expect(applyEffects(flagged, [setFlag("k", "v")], null)).toBe(flagged);
+  it("ne donnent jamais un objet déjà possédé, et rendent la même référence si rien ne change", () => {
+    expect(applyEffects(base, [giveItem("arme_a")])).toBe(base); // déjà dans l'inventaire commun (portée par h_a)
+    const once = applyEffects(base, [giveItem("bijou_y")]);
+    expect(applyEffects(once, [giveItem("bijou_y")])).toBe(once); // un seul exemplaire, jamais deux
+    expect(applyEffects(base, [giveGold(0)])).toBe(base);
+    expect(applyEffects(base, undefined)).toBe(base);
+    expect(applyEffects(base, [])).toBe(base);
+    const flagged = applyEffects(base, [setFlag("k", "v")]);
+    expect(applyEffects(flagged, [setFlag("k", "v")])).toBe(flagged);
   });
 });

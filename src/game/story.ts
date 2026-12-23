@@ -65,7 +65,7 @@ export function isResolved(state: GameState, mission: MissionDef): boolean {
   return statsOf(state, mission.id).successes > 0;
 }
 
-/** Toutes les instances actives d'une mission (plusieurs héros peuvent mener le même contrat). */
+/** Toutes les instances actives d'une mission (plusieurs équipes peuvent mener le même contrat). */
 export function activeInstancesOfMission(state: GameState, missionId: MissionId): MissionInstance[] {
   return state.missions.filter((m) => m.missionId === missionId);
 }
@@ -75,13 +75,29 @@ export function activeInstanceOfMission(state: GameState, missionId: MissionId):
   return state.missions.find((m) => m.missionId === missionId);
 }
 
-export function activeInstanceOfHero(state: GameState, heroId: HeroId): MissionInstance | undefined {
-  return state.missions.find((m) => m.heroId === heroId);
+/** Héros d'une instance, chef en premier (une instance sans liste — ancien format — n'a que son chef). */
+export function instanceHeroIds(instance: MissionInstance): HeroId[] {
+  return Array.isArray(instance.heroIds) && instance.heroIds.length > 0 ? instance.heroIds : [instance.heroId];
 }
 
-/** Un héros est occupé tant qu'une instance (en cours OU prête à collecter) porte son id. */
+/** L'instance active qui emploie ce héros, comme chef ou comme équipier. */
+export function activeInstanceOfHero(state: GameState, heroId: HeroId): MissionInstance | undefined {
+  return state.missions.find((m) => instanceHeroIds(m).includes(heroId));
+}
+
+/** Un héros est occupé tant qu'une instance (en cours OU prête à collecter) le compte dans son équipe. */
 export function isHeroBusy(state: GameState, heroId: HeroId): boolean {
   return activeInstanceOfHero(state, heroId) !== undefined;
+}
+
+/** L'instance active qui emploie ce bataillon. */
+export function activeInstanceOfTroop(state: GameState, troopId: string): MissionInstance | undefined {
+  return state.missions.find((m) => Array.isArray(m.troopIds) && m.troopIds.includes(troopId));
+}
+
+/** Un bataillon en mission (en cours OU à collecter) est indisponible : ni renvoi en mission, ni fusion. */
+export function isTroopBusy(state: GameState, troopId: string): boolean {
+  return activeInstanceOfTroop(state, troopId) !== undefined;
 }
 
 /** « Disponible » (available) / « En mission » (in_mission) / « De retour » (returned, résultat à récupérer). */

@@ -1,5 +1,6 @@
 // Conditions et effets : le seul « langage » que les données utilisent pour parler au moteur.
 // Tout est pur et total (aucune exception, aucune lecture du contenu).
+import { lookup } from "./lookup";
 import { Condition, Effect, FlagKey, GameState, HeroId, ItemId, MissionId } from "./types";
 
 /** Vrai si la condition est satisfaite par l'état sauvegardé. `undefined` = toujours vrai. */
@@ -28,12 +29,11 @@ export function evalCondition(cond: Condition | undefined, state: GameState): bo
   }
 }
 
-/** Applique des effets dans l'ordre. `heroId` = héros concerné (null : seuls les drapeaux s'appliquent). */
-export function applyEffects(
-  state: GameState,
-  effects: readonly Effect[] | undefined,
-  heroId: HeroId | null
-): GameState {
+/**
+ * Applique des effets dans l'ordre. L'or va au pot commun ; un objet entre dans l'inventaire commun
+ * seulement si l'équipe n'en possède aucun exemplaire (jamais de doublon donné par le jeu).
+ */
+export function applyEffects(state: GameState, effects: readonly Effect[] | undefined): GameState {
   if (!effects || effects.length === 0) return state;
   let next = state;
   for (const effect of effects) {
@@ -43,23 +43,14 @@ export function applyEffects(
           next = { ...next, flags: { ...next.flags, [effect.key]: effect.value } };
         }
         break;
-      case "giveItem": {
-        const hero = heroId === null ? undefined : next.heroes[heroId];
-        if (heroId !== null && hero && !hero.inventory.includes(effect.itemId)) {
-          next = {
-            ...next,
-            heroes: { ...next.heroes, [heroId]: { ...hero, inventory: [...hero.inventory, effect.itemId] } },
-          };
+      case "giveItem":
+        if (!((lookup(next.inventory, effect.itemId) ?? 0) > 0)) {
+          next = { ...next, inventory: { ...next.inventory, [effect.itemId]: 1 } };
         }
         break;
-      }
-      case "giveGold": {
-        const hero = heroId === null ? undefined : next.heroes[heroId];
-        if (heroId !== null && hero && effect.amount !== 0) {
-          next = { ...next, heroes: { ...next.heroes, [heroId]: { ...hero, gold: hero.gold + effect.amount } } };
-        }
+      case "giveGold":
+        if (effect.amount !== 0) next = { ...next, gold: next.gold + effect.amount };
         break;
-      }
       default: {
         const exhaustive: never = effect;
         void exhaustive;

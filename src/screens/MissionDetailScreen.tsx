@@ -43,12 +43,12 @@ import { border, color, space } from "../theme";
 import { LocationLine, MissionChips } from "./MissionsScreen";
 import {
   ITEM_ALREADY_OWNED_NOTE,
-  ITEM_ONCE_PER_HERO_NOTE,
+  ITEM_ONCE_NOTE,
   START_ERROR_TEXT,
   allowedHeroes,
   hasItemReward as hasItemRewardOf,
   heroLabel as heroLabelOf,
-  heroOwnsReward,
+  rewardAlreadyOwned,
   instanceRemainingMs,
   launchSummary,
   launchToast,
@@ -137,7 +137,7 @@ function heroRowBase({ heroId, mission, state, optionId, awaitingOption }: HeroC
     detail: `Niv.${NBSP}${level} · Puissance${NBSP}${heroPower(content, state, heroId)}`,
     chance: chance === null ? null : chancePercent(chance),
     band: chance === null ? undefined : chanceBand(chance),
-    ownsReward: heroOwnsReward(content, state, mission, heroId),
+    ownsReward: rewardAlreadyOwned(content, state, mission),
   };
 }
 
@@ -250,11 +250,13 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
   const heroId: HeroId | null = imposed ? (allowed[0] ?? null) : pickedHeroId;
 
   // ----- Pied : résumé + raison (le bouton suit `checkStart`) -----
-  const { summary, canLaunch } = launchSummary(content, state, mission, heroId, optionId);
+  // Un héros blessé ne part pas tant qu'il n'a pas récupéré : le pied dépend de l'heure.
+  const now = useNow();
+  const { summary, canLaunch } = launchSummary(content, state, mission, heroId, optionId, now);
 
   const onLaunch = (): void => {
     if (leaving.current || heroId === null) return;
-    if (checkStart(content, state, mission.id, heroId, optionId) !== null) return;
+    if (checkStart(content, state, mission.id, heroId, optionId, now) !== null) return;
     // La permission de notification est demandée par l'état applicatif à la première mission lancée.
     const launched = launchMission(mission.id, heroId, optionId);
     if (!launched.ok) {
@@ -322,7 +324,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
         </AppText>
         {hasItemReward && (
           <AppText variant="caption" color={color.parch300}>
-            {ITEM_ONCE_PER_HERO_NOTE}
+            {ITEM_ONCE_NOTE}
           </AppText>
         )}
       </Card>
