@@ -1,46 +1,91 @@
-import { Item } from "../game/types";
+// Les objets. Les six premiers sont ceux du Jalon 0 (emplacements et bonus inchangés) ; les trois
+// derniers arrivent au Jalon 1, chacun donné par un contrat, une seule fois (inventaire commun).
+// Depuis le lot « Équipes », l'inventaire est commun aux trois héros ; `exclusiveTo` réserve un objet
+// à un héros (le marteau à Pierre, le gant à la Chamane, l'épée au Prince).
+// Les ids sont des clés de sauvegarde : ne jamais les renommer.
+// `origin` = page du livre relue pour écrire le nom et la description.
+import { ItemDef } from "../game/types";
 
-export const ITEMS: Record<string, Item> = {
-  marteau_fer: {
+export const ITEMS: ItemDef[] = [
+  // ---------- Jalon 0 ----------
+  {
     id: "marteau_fer",
-    name: "Marteau de fer",
+    // Livre p. 9 : Pierre « ramassa son fidèle marteau (un long héritage) ». L'id garde son nom du Jalon 0.
+    name: "Fidèle marteau",
     slot: "weapon",
     powerBonus: 3,
-    description: "Le fidèle marteau de charpentier de Pierre.",
+    description: "Le marteau de charpentier de Pierre. Un long héritage.",
+    exclusiveTo: "pierre",
+    origin: { livre: 9 },
   },
-  gant_cuivre: {
+  {
     id: "gant_cuivre",
     name: "Gant totem en cuivre",
     slot: "trinket",
     powerBonus: 2,
     description: "Relie la Chamane à la terre et à ses totems.",
+    exclusiveTo: "chamane",
+    origin: { livre: 3 },
   },
-  epee_steampunk: {
+  {
     id: "epee_steampunk",
     name: "Épée à fioles",
     slot: "weapon",
     powerBonus: 5,
     description: "Fine lame avec pompe à huile de feu intégrée.",
+    exclusiveTo: "prince",
+    origin: { livre: 2 },
   },
-  armure_cuir: {
+  {
     id: "armure_cuir",
     name: "Armure de cuir",
     slot: "armor",
     powerBonus: 2,
     description: "Cuir souple qui ne gêne pas les mouvements.",
+    origin: { invente: "Objet générique du Jalon 0, sans source dans le livre ; conservé car c'est une clé de sauvegarde." },
   },
-  fiole_poison: {
+  {
     id: "fiole_poison",
     name: "Fiole de poison",
     slot: "trinket",
     powerBonus: 4,
     description: "Un poison mortel, à manier avec précaution.",
+    origin: { livre: 2 },
   },
-  totem_tempete: {
+  {
     id: "totem_tempete",
     name: "Totem de tempête",
     slot: "trinket",
     powerBonus: 6,
-    description: "Le totem de sa sœur, chargé d'éclairs.",
+    // Description volontairement neutre (voir le registre, src/data/invented.ts).
+    // Le nom est celui de la p. 14 ; la ficelle au cou est à la p. 15 (où il s'appelle « totem de vent »).
+    description: "Un totem de chamane. Il se porte au cou, au bout d'une ficelle.",
+    origin: { livre: 14 },
   },
-};
+
+  // ---------- Jalon 1 ----------
+  {
+    id: "dent_de_golem",
+    name: "Dent de golem",
+    slot: "trinket",
+    powerBonus: 3,
+    description: "Un trophée, de ceux qui pendent aux murs chez le dragon guerrier.",
+    origin: { livre: 39 },
+  },
+  {
+    id: "poignard_fiole",
+    name: "Poignard à fiole",
+    slot: "weapon",
+    powerBonus: 4,
+    description: "Le poignard des assassins. Sans sa fiole, un couteau à saucisson\u00A0; avec, une arme mortelle.",
+    origin: { livre: 2 },
+  },
+  {
+    id: "relique_du_culte",
+    name: "Relique du culte",
+    slot: "trinket",
+    powerBonus: 8,
+    description: "Les sectateurs lui doivent une magie qui ne leur appartient pas.",
+    origin: { livre: 74 },
+  },
+];
