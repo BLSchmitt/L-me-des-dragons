@@ -21,8 +21,18 @@ import {
   tickMissions,
   validateContent,
 } from "../game/engine";
-import { GameState, MissionDef } from "../game/types";
+import { GameContent, GameState, MissionDef } from "../game/types";
 import { CHRONICLES, CONTRACTS, INVENTED, ITEMS, content } from "./index";
+
+/**
+ * Le contenu réel SANS les capacités des héros : ce sont les règles sous lesquelles le Jalon 1 a été
+ * équilibré. Les capacités (lot « Équipes ») changent la chance de certains héros sur certains contrats :
+ * les repères « avec capacités » sont donnés à côté.
+ */
+const BARE: GameContent = {
+  ...content,
+  heroes: Object.fromEntries(Object.entries(content.heroes).map(([id, hero]) => [id, { ...hero, abilities: [] }])),
+};
 
 const HERO_IDS = ["pierre", "chamane", "prince"];
 const J0_IDS = ["bandits_ravin", "troll_montagne", "culte_ombres"];
@@ -99,8 +109,8 @@ describe("Jalon 1 — table des valeurs arrêtées par le lead (JALON1.md §2)",
       expect(mission.requires).toBeUndefined();
       expect(mission.requiredHeroId).toBeUndefined();
       expect(missionStatus(content, state, id)).toBe("available");
-      expect(eligibleHeroes(content, state, id)).toEqual(HERO_IDS);
-      for (const heroId of HERO_IDS) expect(checkStart(content, state, id, heroId, null)).toBeNull();
+      expect(eligibleHeroes(content, state, id, T0)).toEqual(HERO_IDS);
+      for (const heroId of HERO_IDS) expect(checkStart(content, state, id, heroId, null, T0)).toBeNull();
     }
   });
 
@@ -114,10 +124,31 @@ describe("Jalon 1 — table des valeurs arrêtées par le lead (JALON1.md §2)",
   it("repères de chance au départ (puissance : Pierre 15, Chamane 12, Prince 19)", () => {
     const state = newGame(content);
     expect(HERO_IDS.map((id) => heroPower(content, state, id))).toEqual([15, 12, 19]);
+    // Hors capacités : les repères du Jalon 1, inchangés.
+    const bare = (missionId: string) => HERO_IDS.map((heroId) => chancePercent(estimateChance(BARE, state, missionId, heroId, null)));
+    expect(bare("golems_de_sable")).toEqual([58, 52, 63]);
+    expect(bare("assassins_secte")).toEqual([44, 39, 50]);
+    expect(bare("ogres_points_eau")).toEqual([35, 30, 40]);
+    // Avec les capacités (lot « Équipes ») : « Brise-roc » de Pierre contre le solide (+6), « Foudre en
+    // chaîne » de la Chamane contre le grand nombre (+6), « Duelliste » du Prince contre le furtif (+4).
     const percents = (missionId: string) => HERO_IDS.map((heroId) => chancePercent(estimateChance(content, state, missionId, heroId, null)));
-    expect(percents("golems_de_sable")).toEqual([58, 52, 63]);
-    expect(percents("assassins_secte")).toEqual([44, 39, 50]);
-    expect(percents("ogres_points_eau")).toEqual([35, 30, 40]);
+    expect(percents("golems_de_sable")).toEqual([66, 52, 63]); // solide : Pierre 21 / (21 + 11)
+    expect(percents("assassins_secte")).toEqual([44, 39, 55]); // furtif : Prince 23 / (23 + 19)
+    expect(percents("ogres_points_eau")).toEqual([43, 39, 40]); // solide et nombreux : Pierre 21 / 49, Chamane 18 / 46
+  });
+
+  it("lot « Équipes » — chances des contrats du Jalon 0 : seules celles où une capacité s'applique ont bougé", () => {
+    const state = newGame(content);
+    const row = (source: GameContent, missionId: string, optionId: string | null) =>
+      HERO_IDS.map((heroId) => chancePercent(estimateChance(source, state, missionId, heroId, optionId)));
+    // gnolls (en grand nombre) : la Chamane gagne 6
+    expect([row(BARE, "bandits_ravin", "nuit"), row(content, "bandits_ravin", "nuit")]).toEqual([[83, 80, 86], [83, 86, 86]]);
+    expect([row(BARE, "bandits_ravin", "front"), row(content, "bandits_ravin", "front")]).toEqual([[54, 48, 59], [54, 58, 59]]);
+    // troll (solide) : Pierre gagne 6
+    expect([row(BARE, "troll_montagne", null), row(content, "troll_montagne", null)]).toEqual([[50, 44, 56], [58, 44, 56]]);
+    // rituel (en grand nombre, furtif) : la Chamane gagne 6, le Prince 4
+    expect([row(BARE, "culte_ombres", "intervenir"), row(content, "culte_ombres", "intervenir")]).toEqual([[38, 32, 43], [38, 42, 48]]);
+    expect([row(BARE, "culte_ombres", "observer"), row(content, "culte_ombres", "observer")]).toEqual([[44, 39, 50], [44, 49, 55]]);
   });
 
   it("le contenu réel passe validateContent sans erreur", () => {
@@ -125,14 +156,14 @@ describe("Jalon 1 — table des valeurs arrêtées par le lead (JALON1.md §2)",
   });
 });
 
-describe("Jalon 1 — équilibrage : aucun nouveau contrat ne domine (règles du Jalon 0)", () => {
+describe("Jalon 1 — équilibrage : aucun nouveau contrat ne domine (règles du Jalon 0, hors capacités des héros)", () => {
   const start = newGame(content);
   const divisor = content.rules.failureXpDivisor;
 
   /** XP attendue par minute au départ : chance × XP + (1 − chance) × floor(XP / 3), ramenée à la minute. */
-  function expectedXpPerMinute(missionId: string, heroId: string, optionId: string | null): number {
+  function expectedXpPerMinute(missionId: string, heroId: string, optionId: string | null, source: GameContent = BARE): number {
     const mission = content.missions[missionId];
-    const chance = estimateChance(content, start, missionId, heroId, optionId);
+    const chance = estimateChance(source, start, missionId, heroId, optionId);
     const expected = chance * mission.xpReward + (1 - chance) * Math.floor(mission.xpReward / divisor);
     return (expected * 60) / mission.durationSec;
   }
@@ -179,6 +210,21 @@ describe("Jalon 1 — équilibrage : aucun nouveau contrat ne domine (règles du
       }
       expect(best(id)).toBeLessThanOrEqual(ceiling);
     }
+  });
+
+  it("lot « Équipes » — avec les capacités, un héros seul bien choisi fait un peu mieux : le plafond est dépassé par Pierre chez les ogres", () => {
+    const real = (missionId: string, heroId: string, optionId: string | null) => expectedXpPerMinute(missionId, heroId, optionId, content);
+    // Le meilleur contrat du Jalon 0 reste les gnolls de nuit par le Prince (la Chamane le talonne : 36,00).
+    expect(real("bandits_ravin", "prince", "nuit")).toBeCloseTo(36.18, 2);
+    expect(real("bandits_ravin", "chamane", "nuit")).toBeCloseTo(36.0, 2);
+    // « Brise-roc » : Pierre devient le meilleur choix contre les golems et les ogres.
+    expect(real("golems_de_sable", "pierre", null)).toBeCloseTo(30.83, 2);
+    expect(real("assassins_secte", "prince", null)).toBeCloseTo(30.06, 2);
+    // Écart voulu par le lot (les capacités récompensent le bon héros), SIGNALÉ AU LEAD : au départ, Pierre
+    // chez les ogres rapporte 37,14 XP attendue par minute, soit 0,96 de plus que le plafond du Jalon 0.
+    expect(real("ogres_points_eau", "pierre", null)).toBeCloseTo(37.14, 2);
+    expect(real("ogres_points_eau", "pierre", null) - real("bandits_ravin", "prince", "nuit")).toBeCloseTo(0.96, 2);
+    expect(real("ogres_points_eau", "chamane", null)).toBeLessThan(real("bandits_ravin", "prince", "nuit"));
   });
 
   it("XP nominale par minute : 40, 43, 60 — un nouveau contrat plus dur ne paie jamais moins qu'un plus facile", () => {
@@ -269,7 +315,7 @@ describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu 
   });
 });
 
-describe("Jalon 1 — révélation par la réussite de SA mission, objet une fois par héros", () => {
+describe("Jalon 1 — révélation par la réussite de SA mission, objet donné une seule fois (inventaire commun)", () => {
   const cases = CONTRACTS.flatMap((mission) => HERO_IDS.map((heroId): [string, string] => [mission.id, heroId]));
 
   it.each(cases)("%s réussi par %s : l'objet du contrat et la fiche de son lieu, rien d'autre", (missionId, heroId) => {
@@ -282,7 +328,8 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet une foi
     expect(result.duplicateItem).toBeNull();
     expect(result.unlocked).toEqual({ missionIds: [], chronicleIds: [mission.locationId] });
     expect(revealedChronicles(content, state).map((c) => c.id)).toEqual(["chr_pays_de_pierre", mission.locationId]);
-    expect(state.heroes[heroId].inventory).toContain(mission.itemReward);
+    expect(state.inventory[mission.itemReward!]).toBe(1);
+    expect(state.gold).toBe(33 + mission.goldReward);
     expect(checkInvariants(content, state)).toEqual([]);
   });
 
@@ -295,7 +342,9 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet une foi
     expect(result.goldGained).toBe(0);
     expect(result.itemsGained).toEqual([]);
     expect(result.unlocked).toEqual({ missionIds: [], chronicleIds: [] });
-    expect(state.heroes[heroId].inventory).toEqual(before.heroes[heroId].inventory);
+    expect(state.inventory).toEqual(before.inventory);
+    expect(state.gold).toBe(before.gold);
+    expect(state.heroes[heroId].hp).toBe(content.heroes[heroId].maxHp - Math.round(content.heroes[heroId].maxHp * 0.4)); // un échec blesse
     expect(isChronicleRevealed(content, state, mission.locationId!)).toBe(false);
     expect(state.stats[missionId]).toEqual({ successes: 0, failures: 1, declines: 0 });
   });
@@ -311,21 +360,23 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet une foi
       const first = play(newGame(content), mission.id, "prince", anyOption(mission), 0);
       const second = play(first.state, mission.id, "prince", anyOption(mission), 0, T0 + 600_000);
       expect(second.result).toMatchObject({ success: true, itemsGained: [], duplicateItem: mission.itemReward, unlocked: { missionIds: [], chronicleIds: [] } });
-      expect(second.state.heroes.prince.inventory.filter((id) => id === mission.itemReward)).toHaveLength(1);
+      expect(second.state.inventory[mission.itemReward!]).toBe(1);
       expect(second.state.stats[mission.id].successes).toBe(2);
     }
   });
 
-  it("l'objet est donné une fois PAR HÉROS : un autre héros le reçoit à son tour, la fiche reste acquise", () => {
+  it("l'objet est donné UNE SEULE FOIS, quel que soit le héros (inventaire commun) : un autre héros ne le reçoit pas à son tour", () => {
+    // Remplace la règle du Jalon 1 « une fois par héros » : l'équipe n'a qu'un inventaire.
     for (const mission of CONTRACTS) {
       const first = play(newGame(content), mission.id, "pierre", anyOption(mission), 0);
       const second = play(first.state, mission.id, "chamane", anyOption(mission), 0, T0 + 600_000);
-      expect(second.result).toMatchObject({ itemsGained: [mission.itemReward], duplicateItem: null, unlocked: { missionIds: [], chronicleIds: [] } });
+      expect(second.result).toMatchObject({ itemsGained: [], duplicateItem: mission.itemReward, unlocked: { missionIds: [], chronicleIds: [] } });
+      expect(second.state.inventory[mission.itemReward!]).toBe(1);
       expect(isChronicleRevealed(content, second.state, mission.locationId!)).toBe(true);
     }
   });
 
-  it("tout réussir une fois : les sept fiches sont lisibles, le Prince porte les six objets des contrats", () => {
+  it("tout réussir une fois : les sept fiches sont lisibles, l'inventaire commun contient les six objets des contrats", () => {
     let state = newGame(content);
     let now = T0;
     for (const mission of CONTRACTS) {
@@ -333,7 +384,18 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet une foi
       now += 600_000;
     }
     expect(revealedChronicles(content, state).map((c) => c.id)).toEqual(CHRONICLES.map((c) => c.id));
-    expect(state.heroes.prince.inventory).toEqual(["epee_steampunk", "armure_cuir", "dent_de_golem", "totem_tempete", "poignard_fiole", "fiole_poison", "relique_du_culte"]);
+    expect(state.inventory).toEqual({
+      marteau_fer: 1,
+      gant_cuivre: 1,
+      epee_steampunk: 1,
+      armure_cuir: 1,
+      dent_de_golem: 1,
+      totem_tempete: 1,
+      poignard_fiole: 1,
+      fiole_poison: 1,
+      relique_du_culte: 1,
+    });
+    expect(state.gold).toBe(33 + CONTRACTS.reduce((sum, m) => sum + m.goldReward, 0));
     expect(checkInvariants(content, state)).toEqual([]);
   });
 
@@ -341,8 +403,8 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet une foi
     const started = startMission(content, newGame(content), "ogres_points_eau", "prince", null, T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     expect(started.instance.endTime).toBe(T0 + 120_000);
-    for (const mission of CONTRACTS) expect(checkStart(content, started.state, mission.id, "prince", anyOption(mission))).toBe("hero_busy");
-    expect(eligibleHeroes(content, started.state, "ogres_points_eau")).toEqual(["pierre", "chamane"]);
+    for (const mission of CONTRACTS) expect(checkStart(content, started.state, mission.id, "prince", anyOption(mission), T0)).toBe("hero_busy");
+    expect(eligibleHeroes(content, started.state, "ogres_points_eau", T0)).toEqual(["pierre", "chamane"]);
   });
 });
 

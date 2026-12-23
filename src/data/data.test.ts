@@ -1,6 +1,7 @@
 // Tests des DONNÉES RÉELLES du jeu : socle commun (intégrité, ids gelés, chiffres et textes du Jalon 0,
 // typographie, parcours de test officiel, registre des inventions). Ce que le Jalon 1 AJOUTE (3 contrats,
-// 3 objets, 7 fiches de lieu) est vérifié dans jalon1.test.ts ; les sauvegardes dans migration.test.ts.
+// 3 objets, 7 fiches de lieu) est vérifié dans jalon1.test.ts ; les sauvegardes dans migration.test.ts ;
+// ce que le lot « Équipes » ajoute (points de vie, capacités, bataillons, consommables) dans equipes.test.ts.
 import {
   chanceBand,
   checkInvariants,
@@ -10,6 +11,7 @@ import {
   declineOption,
   eligibleHeroes,
   estimateChance,
+  teamBreakdown,
   exploreStory,
   formatChance,
   formatDuration,
@@ -24,7 +26,7 @@ import {
   unlockSnapshot,
   validateContent,
 } from "../game/engine";
-import { ARCS, CHRONICLES, CONTRACTS, HEROES, INVENTED, ITEMS, RULES, STORY_MISSIONS, content } from "./index";
+import { ABILITIES, ARCS, CHRONICLES, CONSUMABLES, CONTRACTS, HEROES, INVENTED, ITEMS, RULES, SCENES, STORY_MISSIONS, TRAITS, TROOP_TYPES, content } from "./index";
 
 describe("intégrité du contenu réel", () => {
   it("validateContent ne signale aucune erreur", () => {
@@ -36,18 +38,27 @@ describe("intégrité du contenu réel", () => {
   });
 
   it("aucun id en double dans les listes de données", () => {
-    for (const list of [HEROES, ITEMS, CHRONICLES, CONTRACTS, STORY_MISSIONS, [...CONTRACTS, ...STORY_MISSIONS], ARCS]) {
+    for (const list of [HEROES, ITEMS, CHRONICLES, CONTRACTS, STORY_MISSIONS, [...CONTRACTS, ...STORY_MISSIONS], ARCS, TRAITS, ABILITIES, TROOP_TYPES, CONSUMABLES, SCENES]) {
       const ids = list.map((def) => def.id);
       expect(new Set(ids).size).toBe(ids.length);
     }
     expect(Object.keys(content.heroes)).toEqual(HEROES.map((h) => h.id));
     expect(Object.keys(content.items)).toEqual(ITEMS.map((i) => i.id));
     expect(Object.keys(content.missions)).toEqual([...CONTRACTS, ...STORY_MISSIONS].map((m) => m.id));
+    expect(Object.keys(content.traits)).toEqual(TRAITS.map((t) => t.id));
+    expect(Object.keys(content.abilities)).toEqual(ABILITIES.map((a) => a.id));
+    expect(Object.keys(content.troopTypes)).toEqual(TROOP_TYPES.map((t) => t.id));
+    expect(Object.keys(content.consumables)).toEqual(CONSUMABLES.map((c) => c.id));
+    expect(Object.keys(content.scenes)).toEqual(SCENES.map((s) => s.id));
   });
 
   it("toute donnée porte son origine : une page du livre, ou ce qui est inventé et pourquoi", () => {
     for (const element of contentElements(content)) {
       if (element.ref.startsWith("option:") && element.origin === undefined) continue; // hérite de sa mission
+      if (element.ref.startsWith("regle:")) {
+        expect(element.origin).toBeUndefined(); // un chiffre de règle n'a pas d'origine propre : il se justifie au registre
+        continue;
+      }
       const origin = element.origin!;
       if ("livre" in origin) {
         expect(Number.isInteger(origin.livre) && origin.livre >= 1 && origin.livre <= 82).toBe(true);
@@ -121,18 +132,22 @@ const j0Contracts = () => J0_CONTRACT_IDS.map((id) => content.missions[id]);
 const j0Items = () => ITEMS.slice(0, 6);
 
 describe("chiffres du Jalon 0 : aucun n'est modifié (une seule exception décidée, l'armure de cuir)", () => {
-  it("règles", () => {
-    expect(content.rules).toEqual({ powerPerLevel: 0, maxLevel: 99, xpPerLevel: 100, failureXpDivisor: 3, minChance: 0.05, maxChance: 0.95 });
+  it("règles du Jalon 0 : inchangées (le lot « Équipes » en ajoute, voir equipes.test.ts)", () => {
+    expect(content.rules).toMatchObject({ powerPerLevel: 0, maxLevel: 99, xpPerLevel: 100, failureXpDivisor: 3, minChance: 0.05, maxChance: 0.95 });
     expect(content.rules).toBe(RULES);
   });
 
-  it("héros : base, or et objets de départ", () => {
-    const rows = HEROES.map((h) => [h.id, h.basePower, h.startingGold, h.startingItems, h.startingEquipment]);
+  it("héros : base et objets de départ ; l'or de départ est devenu commun, pour la même somme", () => {
+    const rows = HEROES.map((h) => [h.id, h.basePower, h.startingEquipment]);
     expect(rows).toEqual([
-      ["pierre", 12, 10, ["marteau_fer"], { weapon: "marteau_fer" }],
-      ["chamane", 10, 8, ["gant_cuivre"], { trinket: "gant_cuivre" }],
-      ["prince", 14, 15, ["epee_steampunk"], { weapon: "epee_steampunk" }],
+      ["pierre", 12, { weapon: "marteau_fer" }],
+      ["chamane", 10, { trinket: "gant_cuivre" }],
+      ["prince", 14, { weapon: "epee_steampunk" }],
     ]);
+    expect(content.rules.startingGold).toBe(10 + 8 + 15); // l'or des trois héros du Jalon 0, mis en commun
+    const fresh = newGame(content);
+    expect(fresh.gold).toBe(33);
+    expect(fresh.inventory).toEqual({ marteau_fer: 1, gant_cuivre: 1, epee_steampunk: 1 });
   });
 
   it("objets : emplacement et bonus", () => {
@@ -371,7 +386,7 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
     const ids = ["bandits_ravin", "golems_de_sable", "troll_montagne", "assassins_secte", "culte_ombres", "ogres_points_eau"];
     for (const id of ids) {
       expect(missionStatus(content, state, id)).toBe("available");
-      expect(eligibleHeroes(content, state, id)).toEqual(["pierre", "chamane", "prince"]);
+      expect(eligibleHeroes(content, state, id, T0)).toEqual(["pierre", "chamane", "prince"]);
     }
     // Seule fiche lisible d'emblée : « Le pays de Pierre ».
     expect(unlockSnapshot(content, state)).toEqual({ missionIds: ids, chronicleIds: ["chr_pays_de_pierre"] });
@@ -384,8 +399,10 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
     expect(formatChance(chance)).toBe("83\u00A0%");
     expect(chanceBand(chance)).toBe("favorable");
     expect(formatDuration(content.missions.bandits_ravin.durationSec)).toBe("30\u00A0s");
-    expect(checkStart(content, state, "bandits_ravin", "pierre", "nuit")).toBeNull();
-    expect(checkStart(content, state, "bandits_ravin", "pierre", null)).toBe("choice_required");
+    expect(checkStart(content, state, "bandits_ravin", "pierre", "nuit", T0)).toBeNull();
+    expect(checkStart(content, state, "bandits_ravin", "pierre", null, T0)).toBe("choice_required");
+    // Aucune capacité de Pierre ne s'applique aux gnolls (« nombreux ») : sa chance est celle d'avant les équipes.
+    expect(teamBreakdown(content, state, "bandits_ravin", "pierre", "nuit", T0)).toMatchObject({ power: 15, difficulty: 3, durationMs: 30_000 });
   });
 
   it("lancer, fermer, rouvrir 30 s plus tard, récupérer : + 20 XP, + 5 pièces, l'armure de cuir et la fiche du lieu", () => {
@@ -398,7 +415,7 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
     expect(early.state.missions[0].status).toBe("in_progress");
 
     const reopened = loadSave(content, saved, T0 + 30_000);
-    expect(reopened.origin).toBe("v2");
+    expect(reopened.origin).toBe("v3");
     expect(reopened.repairs).toEqual([]);
     expect(reopened.state.missions[0].status).toBe("ready");
 
@@ -416,7 +433,14 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
       leveledUp: false,
       unlocked: { missionIds: [], chronicleIds: ["lieu_route_des_messagers"] },
     });
-    expect(state.heroes.pierre).toMatchObject({ level: 1, xp: 20, gold: 15, inventory: ["marteau_fer", "armure_cuir"] });
+    expect(result!.heroes).toEqual([
+      { heroId: "pierre", xpGained: 20, levelBefore: 1, xpBefore: 0, levelAfter: 1, xpAfter: 20, leveledUp: false, hpLost: 0, hpAfter: 30 },
+    ]);
+    expect(result!.troops).toEqual([]);
+    expect(result!.consumableIds).toEqual([]);
+    expect(state.heroes.pierre).toMatchObject({ level: 1, xp: 20, hp: 30 });
+    expect(state.gold).toBe(33 + 5); // or commun
+    expect(state.inventory).toEqual({ marteau_fer: 1, gant_cuivre: 1, epee_steampunk: 1, armure_cuir: 1 }); // inventaire commun
     expect(state.heroes.pierre.equipped).toEqual({ weapon: "marteau_fer" }); // l'armure est reçue, pas équipée d'office
     expect(isChronicleRevealed(content, state, "lieu_route_des_messagers")).toBe(true);
     expect(state.missions).toEqual([]);
@@ -430,7 +454,9 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
     const reopened = loadSave(content, serializeSave(started.state, T0), T0 + 30_000);
     const { state, result } = collectMission(content, reopened.state, started.instance.id, T0 + 30_000);
     expect(result).toMatchObject({ success: false, xpGained: 6, goldGained: 0, itemsGained: [], unlocked: { missionIds: [], chronicleIds: [] } });
-    expect(state.heroes.pierre).toMatchObject({ xp: 6, gold: 10, inventory: ["marteau_fer"] });
+    expect(state.heroes.pierre).toMatchObject({ xp: 6, hp: 30 - 12 }); // un échec coûte 40 % des points de vie
+    expect(state.gold).toBe(33);
+    expect(state.inventory).toEqual({ marteau_fer: 1, gant_cuivre: 1, epee_steampunk: 1 });
     expect(isChronicleRevealed(content, state, "lieu_route_des_messagers")).toBe(false);
   });
 });
@@ -438,10 +464,47 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
 describe("registre des éléments inventés, déduits ou modifiés (src/data/invented.ts)", () => {
   const invented = inventedElements(content);
   const registered = INVENTED.filter((e) => e.nature === "invente");
-  const refsOf = (nature: "invente" | "ecart") => INVENTED.filter((e) => e.nature === nature).map((e) => e.ref);
+  const refsOf = (nature: "invente" | "ecart" | "regle") => INVENTED.filter((e) => e.nature === nature).map((e) => e.ref);
 
-  it("ce que le contenu déclare inventé (origine « invente ») : rien de neuf au Jalon 1", () => {
-    expect(invented.map((e) => e.ref)).toEqual(["objet:armure_cuir", "option:bandits_ravin/front"]);
+  it("ce que le contenu déclare inventé (origine « invente ») : rien de neuf au Jalon 1 ; tout le lot « Équipes »", () => {
+    expect(invented.map((e) => e.ref)).toEqual([
+      "objet:armure_cuir",
+      "option:bandits_ravin/front",
+      // Lot « Équipes » : le livre ne connaît ni caractéristique d'affrontement, ni capacité, ni bataillon,
+      // ni consommable ; les décors sont des noms de fonds d'écran.
+      "caracteristique:nombreux",
+      "caracteristique:solide",
+      "caracteristique:furtif",
+      "caracteristique:montagne",
+      "capacite:brise_roc",
+      "capacite:foudre_en_chaine",
+      "capacite:general",
+      "capacite:duelliste",
+      "capacite:pisteurs",
+      "capacite:mur_de_boucliers",
+      "capacite:eclats",
+      "troupe:archers_chasseurs",
+      "troupe:fantassins",
+      "troupe:mages",
+      "consommable:parchemin_raccourci",
+      "consommable:huile_affutage",
+      "consommable:bandages",
+      "decor:ravin",
+      "decor:sable",
+      "decor:ruines",
+      "decor:ville",
+      "decor:clairiere",
+      "decor:oasis",
+    ]);
+    expect(refsOf("invente")).toEqual(invented.map((e) => e.ref)); // le registre les liste tous, dans le même ordre
+  });
+
+  it("chaque règle chiffrée du lot « Équipes » a son entrée « regle » (le livre ne donne aucun de ces chiffres)", () => {
+    const J0_RULES = ["powerPerLevel", "maxLevel", "xpPerLevel", "failureXpDivisor", "minChance", "maxChance"];
+    const added = Object.keys(content.rules).filter((key) => !J0_RULES.includes(key));
+    expect(added).toHaveLength(14);
+    expect([...refsOf("regle")].sort()).toEqual(added.map((key) => `regle:${key}`).sort());
+    for (const entry of INVENTED.filter((e) => e.nature === "regle")) expect(entry.pourquoi).toContain("absente du livre");
   });
 
   it("tout élément d'origine « invente » figure au registre", () => {
@@ -465,7 +528,7 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
     expect(new Set(keys).size).toBe(keys.length);
     for (const entry of INVENTED) {
       expect(known).toContain(entry.ref);
-      expect(["invente", "ecart"]).toContain(entry.nature);
+      expect(["invente", "ecart", "regle"]).toContain(entry.nature);
       expect(entry.quoi.trim().length).toBeGreaterThan(10);
       expect(entry.pourquoi.trim().length).toBeGreaterThan(10);
     }
@@ -476,16 +539,22 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
     for (const entry of INVENTED) {
       const origin = origins.get(entry.ref);
       if (entry.nature === "invente") expect(origin !== undefined && "invente" in origin).toBe(true);
+      else if (entry.nature === "regle") expect(origin).toBeUndefined();
       else expect(origin === undefined || "livre" in origin).toBe(true);
     }
   });
 
   it("les écarts consignés : la liste exacte, à relire par l'auteur", () => {
-    // « objet:marteau_fer » a quitté le registre au Jalon 1 : son nom affiché est maintenant celui du livre.
+    // « objet:marteau_fer » avait quitté le registre au Jalon 1 (son nom affiché est celui du livre) ; il y
+    // revient avec le lot « Équipes », comme « heros:pierre » et « objet:epee_steampunk » : points de vie,
+    // capacités et objets exclusifs sont des règles de jeu que le livre ne chiffre pas.
     expect(refsOf("ecart")).toEqual([
+      "heros:pierre",
       "heros:chamane",
       "heros:prince",
+      "objet:marteau_fer",
       "objet:gant_cuivre",
+      "objet:epee_steampunk",
       "objet:fiole_poison",
       "objet:totem_tempete",
       "objet:dent_de_golem",
@@ -505,7 +574,36 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
       "chronique:lieu_clairiere_en_creux",
       "chronique:lieu_territoire_dragon_voleur",
     ]);
-    expect(INVENTED.some((e) => e.ref === "objet:marteau_fer")).toBe(false);
+  });
+
+  it("lot « Équipes » : chaque héros dit ses points de vie et ses capacités, chaque objet exclusif dit à qui il est réservé", () => {
+    for (const hero of HEROES) {
+      mustHave(`heros:${hero.id}`, "points de vie et capacités");
+      const entry = entryOf(`heros:${hero.id}`)!;
+      expect(entry.quoi).toContain(String(hero.maxHp));
+      for (const abilityId of hero.abilities) expect(entry.quoi).toContain(`« ${content.abilities[abilityId].name} »`);
+    }
+    const exclusive = ITEMS.filter((i) => i.exclusiveTo !== undefined);
+    expect(exclusive.map((i) => [i.id, i.exclusiveTo])).toEqual([
+      ["marteau_fer", "pierre"],
+      ["gant_cuivre", "chamane"],
+      ["epee_steampunk", "prince"],
+    ]);
+    for (const item of exclusive) {
+      mustHave(`objet:${item.id}`, "objet exclusif");
+      expect(entryOf(`objet:${item.id}`)!.quoi).toMatch(/ne peut être équipée? que par/);
+      expect(entryOf(`objet:${item.id}`)!.pourquoi).toContain("objet exclusif");
+    }
+  });
+
+  it("lot « Équipes » : chaque contrat dit la taille de son équipe, ses caractéristiques et son décor", () => {
+    for (const mission of CONTRACTS) {
+      const entry = entryOf(`mission:${mission.id}`)!;
+      expect(entry.quoi).toContain("Lot « Équipes »");
+      expect(entry.quoi).toContain(`${mission.heroSlots} héros`);
+      for (const traitId of mission.traits) expect(entry.quoi).toContain(`« ${content.traits[traitId].name} »`);
+      expect(entry.quoi).toContain(`« ${content.scenes[mission.scene].name} »`);
+    }
   });
 
   // --- Complétude : ce que le jeu déduit ou décide sans que les données le marquent « invente ».

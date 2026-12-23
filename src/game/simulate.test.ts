@@ -1,4 +1,4 @@
-import { FIXTURE } from "./__fixtures__/content";
+import { FIXTURE, withRules } from "./__fixtures__/content";
 import { reconcileClock } from "./clock";
 import { collectMission, declineMission, missionDurationMs, startMission, tickMissions } from "./missions";
 import { buyConsumable } from "./consumables";
@@ -11,6 +11,8 @@ import { EQUIPMENT_SLOTS, GameState, PartyInput } from "./types";
 import { checkInvariants } from "./validate";
 
 const C = FIXTURE;
+/** Règles dures : chaque échec coûte cher aux héros comme aux bataillons, et le repos est lent. */
+const HARSH = withRules({ heroHpLossOnFailure: 0.6, heroHpRegenPerMinute: 0.1, troopLossOnFailure: 0.9, troopLossMinFactor: 1 });
 
 describe("simulation", () => {
   it("le hasard à graine est déterministe et reste dans [0, 1[", () => {
@@ -87,41 +89,56 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
     const troopTypeIds = Object.keys(C.troopTypes);
     const consumableIds = Object.keys(C.consumables);
     const longest = Math.max(...Object.values(C.missions).map(missionDurationMs));
-    /** Repos le plus long possible : de 0 PV au seuil de départ, pour le héros qui a le plus de points de vie. */
-    const longestRest = Math.max(...heroIds.map((id) => heroReadyAt(C, { ...newGame(C), heroes: { ...newGame(C).heroes, [id]: { ...newGame(C).heroes[id], hp: 0, hpAt: 0 } } }, id)));
+    /** Repos le plus long possible : de 0 PV au seuil de départ, pour le héros le plus lent à récupérer. */
+    const restOf = (content: typeof C): number => {
+      const fresh = newGame(content);
+      return Math.max(...heroIds.map((id) => heroReadyAt(content, { ...fresh, heroes: { ...fresh.heroes, [id]: { ...fresh.heroes[id], hp: 0, hpAt: 0 } } }, id)));
+    };
     const counts = { launched: 0, teams: 0, refused: 0, declined: 0, collected: 0, jumpsBack: 0, reloads: 0, storyDone: 0, parallel: 0, recruited: 0, merged: 0, capsRaised: 0, bought: 0, disbanded: 0, wounded: 0 };
 
     for (let seed = 1; seed <= 300; seed++) {
+      // Une partie sur trois se joue avec des règles dures (échecs coûteux, repos lent) : blessures et
+      // bataillons dissous y sont fréquents.
+      const G = seed % 3 === 0 ? HARSH : C;
+      const longestRest = restOf(G);
       const rng = seededRng(seed);
       const pick = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)];
       /** Un id valide, ou de temps en temps (5 %) un id qui n'existe pas. */
       const pickId = (list: readonly string[], junk: string): string => (rng() < 0.05 ? junk : pick(list));
       /** Une option de la mission (refus compris), ou de temps en temps une valeur fausse. */
       const pickOption = (missionId: string): string | null => {
-        const options = C.missions[missionId]?.choice?.options.map((o) => o.id) ?? [];
+        const options = G.missions[missionId]?.choice?.options.map((o) => o.id) ?? [];
         if (rng() < 0.05) return pick<string | null>(["zzz", null, ...options]);
         return options.length > 0 ? pick(options) : null;
       };
-      let state: GameState = newGame(C);
+      let state: GameState = newGame(G);
       let now = 1_800_000_000_000;
       let lastSeen = now;
 
       for (let step = 0; step < 150; step++) {
         const roll = rng();
         if (roll < 0.3) {
-          const missionId = pickId(missionIds, "fantome");
-          // Une fois sur deux un héros seul (forme d'avant les équipes), sinon une équipe tirée au hasard.
+          let missionId = pickId(missionIds, "fantome");
+          // Une fois sur deux un héros seul (forme d'avant les équipes), sinon une équipe : le plus souvent
+          // composée de héros libres, de bataillons au camp et de consommables en stock, parfois au hasard.
           let party: PartyInput = pickId(heroIds, "personne");
           if (rng() < 0.5) {
-            const some = (list: readonly string[], junk: string, max: number): string[] =>
-              Array.from({ length: Math.floor(rng() * (max + 1)) }, () => pickId(list, junk));
-            party = {
-              heroIds: [pickId(heroIds, "personne"), ...some(heroIds, "personne", 2)],
-              troopIds: some(state.troops.map((t) => t.id).concat("t999"), "t0", 2),
-              consumableIds: some(consumableIds, "fantome", 2),
+            const some = (list: readonly string[], junk: string, max: number): string[] => {
+              const pool = [...list];
+              const chosen: string[] = [];
+              for (let n = Math.floor(rng() * (max + 1)); n > 0 && pool.length > 0; n--) {
+                chosen.push(rng() < 0.03 ? junk : pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+              }
+              return chosen;
             };
+            const sloppy = rng() < 0.15;
+            const freeHeroes = sloppy ? heroIds : heroIds.filter((id) => !isHeroBusy(state, id));
+            const idle = state.troops.filter((t) => sloppy || !isTroopBusy(state, t.id)).map((t) => t.id);
+            const stocked = sloppy ? consumableIds : Object.keys(state.consumables);
+            party = { heroIds: some(freeHeroes, "personne", 3), troopIds: some(idle, "t999", 2), consumableIds: some(stocked, "fantome", 2) };
+            if (rng() < 0.7) missionId = "c_equipe";
           }
-          const started = startMission(C, state, missionId, party, pickOption(missionId), now, rng);
+          const started = startMission(G, state, missionId, party, pickOption(missionId), now, rng);
           if (started.ok) {
             state = started.state;
             counts.launched += 1;
@@ -135,25 +152,30 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
           const camp = rng();
           const troopIds = state.troops.map((t) => t.id);
           if (camp < 0.4) {
-            const recruited = recruitTroop(C, state, pickId(troopTypeIds, "fantome"));
+            const recruited = recruitTroop(G, state, pickId(troopTypeIds, "fantome"));
             if (recruited.ok) {
               state = recruited.state;
               counts.recruited += 1;
             }
           } else if (camp < 0.6) {
-            const merged = mergeTroops(C, state, pickId(troopIds.length > 0 ? troopIds : ["t1"], "t0"), pickId(troopIds.length > 0 ? troopIds : ["t2"], "t0"));
+            // Le plus souvent deux bataillons du même type ; parfois n'importe lesquels.
+            const a = pickId(troopIds.length > 0 ? troopIds : ["t1"], "t0");
+            const typeId = state.troops.find((t) => t.id === a)?.typeId;
+            const same = state.troops.filter((t) => t.id !== a && t.typeId === typeId).map((t) => t.id);
+            const b = same.length > 0 && rng() < 0.8 ? pick(same) : pickId(troopIds.length > 0 ? troopIds : ["t2"], "t0");
+            const merged = mergeTroops(G, state, a, b);
             if (merged.ok) {
               state = merged.state;
               counts.merged += 1;
             }
           } else if (camp < 0.75) {
-            const raised = upgradeTroopCap(C, state, pickId(troopTypeIds, "fantome"));
+            const raised = upgradeTroopCap(G, state, pickId(troopTypeIds, "fantome"));
             if (raised.ok) {
               state = raised.state;
               counts.capsRaised += 1;
             }
           } else {
-            const bought = buyConsumable(C, state, pickId(consumableIds, "fantome"));
+            const bought = buyConsumable(G, state, pickId(consumableIds, "fantome"));
             if (bought.ok) {
               state = bought.state;
               counts.bought += 1;
@@ -161,24 +183,24 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
           }
         } else if (roll < 0.42) {
           const missionId = pickId(missionIds, "fantome");
-          const declined = declineMission(C, state, missionId, pickOption(missionId) ?? "zzz", now);
+          const declined = declineMission(G, state, missionId, pickOption(missionId) ?? "zzz", now);
           if (declined.ok) {
             state = declined.state;
             counts.declined += 1;
           }
         } else if (roll < 0.62) {
           const id = state.missions.length > 0 && rng() < 0.9 ? pick(state.missions).id : "i999";
-          const collected = collectMission(C, state, id, now);
+          const collected = collectMission(G, state, id, now);
           state = collected.state;
           if (collected.result) {
             counts.collected += 1;
             counts.disbanded += collected.result.troops.filter((t) => t.disbanded).length;
-            if (collected.result.heroes.some((h) => isHeroWounded(C, state, h.heroId, now))) counts.wounded += 1;
+            if (collected.result.heroes.some((h) => isHeroWounded(G, state, h.heroId, now))) counts.wounded += 1;
           }
         } else if (roll < 0.7) {
           state =
             rng() < 0.7
-              ? equipItem(C, state, pickId(heroIds, "personne"), pickId(itemIds, "fantome"))
+              ? equipItem(G, state, pickId(heroIds, "personne"), pickId(itemIds, "fantome"))
               : unequipSlot(state, pickId(heroIds, "personne"), pick(EQUIPMENT_SLOTS));
         } else if (roll < 0.86) {
           now += Math.floor(rng() * 40_000);
@@ -186,7 +208,7 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
           now -= Math.floor(rng() * 2 * 86_400_000);
           counts.jumpsBack += 1;
         } else {
-          const loaded = loadSave(C, serializeSave(state, lastSeen), lastSeen);
+          const loaded = loadSave(G, serializeSave(state, lastSeen), lastSeen);
           expect(loaded.origin).toBe("v3");
           expect(loaded.repairs).toEqual([]);
           expect(loaded.state).toEqual(state);
@@ -198,17 +220,17 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
         state = tickMissions(reconcileClock(state, lastSeen, now), now);
         lastSeen = now;
 
-        const problems = checkInvariants(C, state);
+        const problems = checkInvariants(G, state);
         if (problems.length > 0) throw new Error(`graine ${seed}, étape ${step} : ${problems.join(" ; ")}`);
         for (const m of state.missions) {
           if (m.status !== "in_progress") continue;
           // jamais « lancée dans le futur », jamais plus d'attente que la durée de la mission
           expect(m.startTime).toBeLessThanOrEqual(now);
-          expect(m.endTime - now).toBeLessThanOrEqual(missionDurationMs(C.missions[m.missionId]));
+          expect(m.endTime - now).toBeLessThanOrEqual(missionDurationMs(G.missions[m.missionId]));
         }
         // jamais de héros blessé au-delà du repos prévu, quels que soient les sauts d'horloge
         for (const heroId of heroIds) {
-          if (!isHeroBusy(state, heroId)) expect(heroReadyAt(C, state, heroId) - now).toBeLessThanOrEqual(longestRest);
+          if (!isHeroBusy(state, heroId)) expect(heroReadyAt(G, state, heroId) - now).toBeLessThanOrEqual(longestRest);
         }
       }
 
@@ -217,18 +239,19 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
       state = tickMissions(reconcileClock(state, lastSeen, now), now);
       lastSeen = now;
       expect(state.missions.every((m) => m.status === "ready")).toBe(true);
-      for (const m of [...state.missions]) state = collectMission(C, state, m.id, now).state;
+      for (const m of [...state.missions]) state = collectMission(G, state, m.id, now).state;
       expect(state.missions).toEqual([]);
       expect(Object.keys(state.heroes).some((id) => isHeroBusy(state, id))).toBe(false);
       expect(state.troops.some((t) => isTroopBusy(state, t.id))).toBe(false);
-      expect(checkInvariants(C, state)).toEqual([]);
+      expect(checkInvariants(G, state)).toEqual([]);
       // ... et après le plus long repos, plus personne n'est blessé.
       now += longestRest;
       state = tickMissions(reconcileClock(state, lastSeen, now), now);
-      expect(heroIds.some((id) => isHeroWounded(C, state, id, now))).toBe(false);
+      expect(heroIds.some((id) => isHeroWounded(G, state, id, now))).toBe(false);
       if ((state.stats.h1?.successes ?? 0) > 0) counts.storyDone += 1;
     }
 
+    if (process.env.LMD_PRINT_COUNTS) console.log(JSON.stringify(counts));
     // Le test exerce réellement chaque branche.
     expect(counts.launched).toBeGreaterThan(MIN.launched);
     expect(counts.refused).toBeGreaterThan(MIN.refused);
@@ -245,9 +268,11 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
     expect(counts.bought).toBeGreaterThan(MIN.bought);
     expect(counts.disbanded).toBeGreaterThan(MIN.disbanded);
     expect(counts.wounded).toBeGreaterThan(MIN.wounded);
-    if (process.env.LMD_PRINT_COUNTS) console.log(JSON.stringify(counts));
   });
 });
 
 /** Seuils planchers (environ la moitié des valeurs observées) : ils échouent si une branche n'est plus exercée. */
-const MIN = { launched: 0, refused: 0, declined: 0, collected: 0, jumpsBack: 0, reloads: 0, storyDone: 0, parallel: 0, teams: 0, recruited: 0, merged: 0, capsRaised: 0, bought: 0, disbanded: 0, wounded: 0 };
+const MIN = {
+  launched: 1300, refused: 5000, declined: 50, collected: 1100, jumpsBack: 1500, reloads: 1500, storyDone: 35, parallel: 400,
+  teams: 550, recruited: 270, merged: 8, capsRaised: 60, bought: 270, disbanded: 10, wounded: 80,
+};

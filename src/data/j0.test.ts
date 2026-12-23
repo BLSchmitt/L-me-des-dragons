@@ -2,6 +2,8 @@
 // ces comportements chiffrés doivent rester vrais. Seule la forme des appels a changé (le contenu est
 // passé en paramètre, un lancement interdit renvoie une erreur au lieu de lever, une mission à choix
 // exige une option : là où le Jalon 0 lançait « sans choix », on lance avec l'option « nuit »).
+// Lot « Équipes » : l'or et l'inventaire sont devenus COMMUNS (cas 5, 6 et 12) ; les gains d'une mission
+// menée par un héros seul sont les mêmes.
 import {
   addXp,
   collectMission,
@@ -57,7 +59,7 @@ describe("Jalon 0 — équipement", () => {
 
   it("5. équipe un objet de l'inventaire et déséquipe un slot", () => {
     let state = newGame(content);
-    state = { ...state, heroes: { ...state.heroes, prince: { ...state.heroes.prince, inventory: [...state.heroes.prince.inventory, "armure_cuir"] } } };
+    state = { ...state, inventory: { ...state.inventory, armure_cuir: 1 } };
     state = equipItem(content, state, "prince", "armure_cuir");
     expect(state.heroes.prince.equipped.armor).toBe("armure_cuir");
     expect(heroPower(content, state, "prince")).toBe(14 + 5 + 2);
@@ -93,7 +95,7 @@ describe("Jalon 0 — missions", () => {
     expect(instance.endTime).toBe(now + 30_000);
     expect(instance.willSucceed).toBe(true);
     expect(isHeroBusy(next, "pierre")).toBe(true);
-    expect(eligibleHeroes(content, next, "bandits_ravin")).not.toContain("pierre");
+    expect(eligibleHeroes(content, next, "bandits_ravin", now)).not.toContain("pierre");
     expect(instance.optionId).toBe("nuit"); // le choix est porté par l'instance (plus par un drapeau)
   });
 
@@ -120,8 +122,8 @@ describe("Jalon 0 — missions", () => {
     expect(result!.goldGained).toBe(12);
     expect(result!.itemsGained).toEqual(["totem_tempete"]);
     expect(isHeroBusy(final, "prince")).toBe(false);
-    expect(final.heroes.prince.gold).toBe(15 + 12);
-    expect(final.heroes.prince.inventory).toContain("totem_tempete");
+    expect(final.gold).toBe(33 + 12); // l'or est commun : 33 au départ (18 + 0 + 15 du Jalon 0)
+    expect(final.inventory.totem_tempete).toBe(1);
     expect(final.missions).toEqual([]); // l'instance collectée est retirée (le Jalon 0 la gardait en « collected »)
   });
 
