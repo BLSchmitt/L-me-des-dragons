@@ -1,14 +1,18 @@
-// Les objets. Valeurs du Jalon 0, inchangées (emplacements, bonus, textes).
+// Les objets. Les six premiers sont ceux du Jalon 0 (emplacements et bonus inchangés) ; les trois
+// derniers arrivent au Jalon 1, chacun donné par un contrat, une seule fois par héros.
 // Les ids sont des clés de sauvegarde : ne jamais les renommer.
+// `origin` = page du livre relue pour écrire le nom et la description.
 import { ItemDef } from "../game/types";
 
 export const ITEMS: ItemDef[] = [
+  // ---------- Jalon 0 ----------
   {
     id: "marteau_fer",
-    name: "Marteau de fer",
+    // Livre p. 9 : Pierre « ramassa son fidèle marteau (un long héritage) ». L'id garde son nom du Jalon 0.
+    name: "Fidèle marteau",
     slot: "weapon",
     powerBonus: 3,
-    description: "Le fidèle marteau de charpentier de Pierre.",
+    description: "Le marteau de charpentier de Pierre. Un long héritage.",
     origin: { livre: 9 },
   },
   {
@@ -48,7 +52,35 @@ export const ITEMS: ItemDef[] = [
     name: "Totem de tempête",
     slot: "trinket",
     powerBonus: 6,
-    description: "Le totem de sa sœur, chargé d'éclairs.",
+    // Description volontairement neutre (voir le registre, src/data/invented.ts).
+    // Le nom est celui de la p. 14 ; la ficelle au cou est à la p. 15 (où il s'appelle « totem de vent »).
+    description: "Un totem de chamane. Il se porte au cou, au bout d'une ficelle.",
     origin: { livre: 14 },
+  },
+
+  // ---------- Jalon 1 ----------
+  {
+    id: "dent_de_golem",
+    name: "Dent de golem",
+    slot: "trinket",
+    powerBonus: 3,
+    description: "Un trophée, de ceux qui pendent aux murs chez le dragon guerrier.",
+    origin: { livre: 39 },
+  },
+  {
+    id: "poignard_fiole",
+    name: "Poignard à fiole",
+    slot: "weapon",
+    powerBonus: 4,
+    description: "Le poignard des assassins. Sans sa fiole, un couteau à saucisson\u00A0; avec, une arme mortelle.",
+    origin: { livre: 2 },
+  },
+  {
+    id: "relique_du_culte",
+    name: "Relique du culte",
+    slot: "trinket",
+    powerBonus: 8,
+    description: "Les sectateurs lui doivent une magie qui ne leur appartient pas.",
+    origin: { livre: 74 },
   },
 ];

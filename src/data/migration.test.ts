@@ -1,9 +1,27 @@
-// Migration v1 -> v2 sur le CONTENU RÉEL, avec une sauvegarde authentique du Jalon 0
-// (src/game/__fixtures__/save_v1_sample.json), puis des sauvegardes v1 de forme inattendue.
+// Sauvegardes d'AVANT le Jalon 1 chargées avec le contenu réel d'aujourd'hui (JALON1.md §6) :
+//  - migration v1 -> v2 d'une sauvegarde authentique du Jalon 0 (src/game/__fixtures__/save_v1_sample.json),
+//    puis des sauvegardes v1 de forme inattendue ;
+//  - une sauvegarde v2 authentique des Fondations (src/data/__fixtures__/save_v2_fondations.json), écrite par
+//    le moteur avec le contenu d'avant ce jalon : 3 contrats, 6 objets, aucune chronique.
+// Attendu : aucune perte, les fiches des contrats déjà réussis sont lisibles dès l'ouverture, et l'armure
+// de cuir (que le camp des gnolls ne donnait pas) se gagne à la prochaine réussite.
 import sample from "../game/__fixtures__/save_v1_sample.json";
-import { checkInvariants, collectMission, isHeroBusy, loadSave, serializeSave, startMission, tickMissions } from "../game/engine";
-import { GameState } from "../game/types";
-import { content } from "./index";
+import {
+  checkInvariants,
+  collectMission,
+  eligibleHeroes,
+  isChronicleRevealed,
+  isHeroBusy,
+  loadSave,
+  missionStatus,
+  revealedChronicles,
+  serializeSave,
+  startMission,
+  tickMissions,
+} from "../game/engine";
+import { GameState, SaveFile } from "../game/types";
+import v2Fondations from "./__fixtures__/save_v2_fondations.json";
+import { CONTRACTS, content } from "./index";
 
 const RAW = JSON.stringify(sample);
 /** Une heure où la mission de la Chamane (fin à …460000) est encore en cours. */
@@ -98,6 +116,8 @@ describe("sauvegarde v1 authentique", () => {
   it("la suite se joue normalement : le Prince récupère, la Chamane termine, les nouveaux ids ne heurtent pas les anciens", () => {
     const prince = collectMission(content, state, "mission_1798000000000_6", NOW);
     expect(prince.result).toMatchObject({ success: true, optionId: "front", xpGained: 20, goldGained: 5, xpBefore: 23, xpAfter: 43 });
+    // Jalon 1 : ce contrat lancé AVANT le jalon donne l'armure de cuir à la collecte (l'objet se lit dans le contenu du jour).
+    expect(prince.result).toMatchObject({ itemsGained: ["armure_cuir"], duplicateItem: null });
     expect(prince.state.heroes.prince.gold).toBe(20);
     expect(prince.state.stats.bandits_ravin.successes).toBe(2);
 
@@ -213,5 +233,182 @@ describe("sauvegardes v1 de forme inattendue : jamais d'exception, jamais de hé
         "instance mission_1798000000000_5 retirée (mission, héros ou issue invalide)",
       ])
     );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Jalon 1 — compatibilité des sauvegardes d'avant le jalon (JALON1.md §6)
+// ---------------------------------------------------------------------------------------------------
+
+const J1_CONTRACTS = ["golems_de_sable", "assassins_secte", "ogres_points_eau"];
+const J1_ITEMS = ["dent_de_golem", "poignard_fiole", "relique_du_culte"];
+const revealedIds = (state: GameState) => revealedChronicles(content, state).map((c) => c.id);
+
+describe("Jalon 1 — la sauvegarde v1 d'essai avec le nouveau contenu", () => {
+  const state = loadSave(content, RAW, NOW).state;
+
+  it("les fiches des contrats déjà réussis sont révélées dès l'ouverture (dérivé des compteurs, rien à stocker)", () => {
+    // v1 : bandits_ravin réussi 1 fois, troll_montagne 2 fois, culte_ombres raté 1 fois et refusé 1 fois.
+    expect(revealedIds(state)).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers", "lieu_rustakuchek"]);
+    expect(isChronicleRevealed(content, state, "lieu_clairiere_en_creux")).toBe(false); // un échec et un refus ne révèlent rien
+    for (const id of ["lieu_plaines", "lieu_lunasplendida", "lieu_territoire_dragon_voleur"]) expect(isChronicleRevealed(content, state, id)).toBe(false);
+  });
+
+  it("rien n'est perdu ni inventé : aucun objet du Jalon 1, aucun compteur sur les nouveaux contrats", () => {
+    for (const hero of Object.values(state.heroes)) for (const id of [...J1_ITEMS, "armure_cuir"]) expect(hero.inventory).not.toContain(id);
+    expect(Object.keys(state.stats).sort()).toEqual(["bandits_ravin", "culte_ombres", "troll_montagne"]);
+    expect(checkInvariants(content, state)).toEqual([]);
+  });
+
+  it("les six contrats sont disponibles ; Pierre, libre, peut partir sur un nouveau contrat", () => {
+    for (const mission of CONTRACTS) expect(missionStatus(content, state, mission.id)).toBe("available");
+    for (const id of J1_CONTRACTS) expect(eligibleHeroes(content, state, id)).toEqual(["pierre"]);
+  });
+
+  it("Pierre avait réussi les gnolls AVANT le jalon : il n'a pas l'armure de cuir, il la gagne à sa prochaine réussite", () => {
+    expect(state.stats.bandits_ravin.successes).toBe(1);
+    expect(state.heroes.pierre.inventory).toEqual(["marteau_fer", "totem_tempete"]);
+    const started = startMission(content, state, "bandits_ravin", "pierre", "nuit", NOW, () => 0);
+    if (!started.ok) throw new Error(started.error);
+    const end = started.instance.endTime;
+    const { state: after, result } = collectMission(content, tickMissions(started.state, end), started.instance.id, end);
+    expect(result).toMatchObject({ success: true, itemsGained: ["armure_cuir"], duplicateItem: null });
+    expect(result!.unlocked.chronicleIds).toEqual([]); // la fiche de la route était déjà acquise
+    expect(after.heroes.pierre.inventory).toEqual(["marteau_fer", "totem_tempete", "armure_cuir"]);
+    expect(after.heroes.pierre).toMatchObject({ level: 2, xp: 20, gold: 44 });
+  });
+
+  it("un nouveau contrat réussi sur cette partie migrée : objet et fiche", () => {
+    const started = startMission(content, state, "golems_de_sable", "pierre", null, NOW, () => 0);
+    if (!started.ok) throw new Error(started.error);
+    expect(started.instance.id).toBe("i1");
+    const end = started.instance.endTime;
+    const { state: after, result } = collectMission(content, tickMissions(started.state, end), "i1", end);
+    expect(result).toMatchObject({ success: true, xpGained: 30, goldGained: 8, itemsGained: ["dent_de_golem"] });
+    expect(result!.unlocked.chronicleIds).toEqual(["lieu_plaines"]);
+    expect(checkInvariants(content, after)).toEqual([]);
+  });
+});
+
+describe("Jalon 1 — une sauvegarde v2 des Fondations (avant le jalon) avec le nouveau contenu", () => {
+  const file = v2Fondations as SaveFile;
+  const RAW_V2 = JSON.stringify(v2Fondations);
+  const SAVED_AT = 1_799_000_205_000;
+
+  it("le jeu d'essai est bien une sauvegarde v2 d'avant le jalon : ni contrat, ni objet, ni fiche du Jalon 1", () => {
+    expect(file.version).toBe(2);
+    expect(file.savedAt).toBe(SAVED_AT);
+    expect(Object.keys(file.state.stats).sort()).toEqual(["bandits_ravin", "culte_ombres", "troll_montagne"]);
+    for (const word of [...J1_CONTRACTS, ...J1_ITEMS, "armure_cuir", "lieu_", "chr_"]) expect(RAW_V2).not.toContain(word);
+    // Pierre y a réussi deux fois les gnolls sans recevoir d'armure : c'était la règle d'alors.
+    expect(file.state.stats.bandits_ravin.successes).toBe(2);
+    expect(file.state.heroes.pierre.inventory).toEqual(["marteau_fer"]);
+  });
+
+  it("se charge sans réparation et SANS PERTE : l'état relu est exactement l'état écrit", () => {
+    const loaded = loadSave(content, RAW_V2, SAVED_AT);
+    expect(loaded.origin).toBe("v2");
+    expect(loaded.repairs).toEqual([]);
+    expect(loaded.state).toEqual(file.state);
+    expect(checkInvariants(content, loaded.state)).toEqual([]);
+  });
+
+  it("héros, or, XP, objets, équipement, compteurs, journal et missions en vol sont conservés", () => {
+    const { state } = loadSave(content, RAW_V2, SAVED_AT);
+    expect(state.heroes).toEqual({
+      pierre: { level: 1, xp: 40, gold: 20, inventory: ["marteau_fer"], equipped: { weapon: "marteau_fer" } },
+      chamane: { level: 1, xp: 23, gold: 8, inventory: ["gant_cuivre"], equipped: { trinket: "gant_cuivre" } },
+      prince: { level: 1, xp: 40, gold: 27, inventory: ["epee_steampunk", "totem_tempete"], equipped: { weapon: "epee_steampunk", trinket: "totem_tempete" } },
+    });
+    expect(state.stats).toEqual({
+      bandits_ravin: { successes: 2, failures: 0, declines: 0 },
+      troll_montagne: { successes: 1, failures: 0, declines: 0 },
+      culte_ombres: { successes: 0, failures: 1, declines: 1 },
+    });
+    expect(state.journal).toHaveLength(5);
+    expect(state.missions.map((m) => [m.id, m.missionId, m.heroId, m.optionId, m.status, m.willSucceed, m.endTime])).toEqual([
+      ["i5", "bandits_ravin", "prince", "front", "ready", true, 1_799_000_200_000],
+      ["i6", "troll_montagne", "pierre", null, "in_progress", true, 1_799_000_250_000],
+    ]);
+    expect(state.nextInstanceSeq).toBe(7);
+  });
+
+  it("les fiches des missions déjà réussies sont révélées dès l'ouverture ; les autres restent verrouillées", () => {
+    const { state } = loadSave(content, RAW_V2, SAVED_AT);
+    expect(revealedIds(state)).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers", "lieu_rustakuchek"]);
+    expect(isChronicleRevealed(content, state, "lieu_clairiere_en_creux")).toBe(false);
+  });
+
+  it("les trois nouveaux contrats sont disponibles tout de suite, pour le héros resté libre", () => {
+    const { state } = loadSave(content, RAW_V2, SAVED_AT);
+    for (const id of J1_CONTRACTS) {
+      expect(missionStatus(content, state, id)).toBe("available");
+      expect(eligibleHeroes(content, state, id)).toEqual(["chamane"]);
+    }
+  });
+
+  it("la mission prête du Prince (gnolls, lancée avant le jalon) donne l'armure de cuir à la collecte ; pas de fiche en double", () => {
+    const { state } = loadSave(content, RAW_V2, SAVED_AT);
+    const { state: after, result } = collectMission(content, state, "i5", SAVED_AT);
+    expect(result).toMatchObject({ success: true, optionId: "front", xpGained: 20, goldGained: 5, itemsGained: ["armure_cuir"], duplicateItem: null });
+    expect(result!.unlocked).toEqual({ missionIds: [], chronicleIds: [] });
+    expect(after.heroes.prince.inventory).toEqual(["epee_steampunk", "totem_tempete", "armure_cuir"]);
+    expect(after.stats.bandits_ravin.successes).toBe(3);
+  });
+
+  it("Pierre, deux fois vainqueur des gnolls avant le jalon, n'a pas l'armure : il la gagne à sa prochaine réussite, une seule fois", () => {
+    let { state } = loadSave(content, RAW_V2, 1_799_000_250_000); // sa mission chez le troll est finie
+    expect(state.missions.map((m) => m.status)).toEqual(["ready", "ready"]);
+    const troll = collectMission(content, state, "i6", 1_799_000_250_000);
+    expect(troll.result).toMatchObject({ success: true, itemsGained: ["totem_tempete"] });
+    expect(troll.result!.unlocked.chronicleIds).toEqual([]); // RustaKuchek était déjà révélé par la réussite du Prince
+    state = troll.state;
+    expect(state.heroes.pierre.inventory).toEqual(["marteau_fer", "totem_tempete"]);
+
+    let now = 1_799_000_300_000;
+    const gains: string[][] = [];
+    for (let round = 0; round < 2; round += 1) {
+      const started = startMission(content, state, "bandits_ravin", "pierre", "nuit", now, () => 0);
+      if (!started.ok) throw new Error(started.error);
+      now = started.instance.endTime;
+      const collected = collectMission(content, tickMissions(started.state, now), started.instance.id, now);
+      gains.push(collected.result!.itemsGained);
+      state = collected.state;
+    }
+    expect(gains).toEqual([["armure_cuir"], []]);
+    expect(state.heroes.pierre.inventory).toEqual(["marteau_fer", "totem_tempete", "armure_cuir"]);
+    expect(state.stats.bandits_ravin.successes).toBe(4);
+    expect(checkInvariants(content, state)).toEqual([]);
+  });
+
+  it("réécrite puis relue avec le nouveau contenu, la partie est inchangée", () => {
+    const { state } = loadSave(content, RAW_V2, SAVED_AT);
+    const again = loadSave(content, serializeSave(state, SAVED_AT), SAVED_AT);
+    expect(again.repairs).toEqual([]);
+    expect(again.state).toEqual(state);
+  });
+
+  it("une partie jouée APRÈS le jalon (objets et compteurs du Jalon 1) se recharge à l'identique", () => {
+    let { state } = loadSave(content, RAW_V2, SAVED_AT);
+    let now = SAVED_AT;
+    for (const id of J1_CONTRACTS) {
+      const started = startMission(content, state, id, "chamane", null, now, () => 0);
+      if (!started.ok) throw new Error(started.error);
+      now = started.instance.endTime;
+      state = collectMission(content, tickMissions(started.state, now), started.instance.id, now).state;
+    }
+    expect(state.heroes.chamane.inventory).toEqual(["gant_cuivre", ...J1_ITEMS]);
+    expect(revealedIds(state)).toEqual([
+      "chr_pays_de_pierre",
+      "lieu_route_des_messagers",
+      "lieu_plaines",
+      "lieu_rustakuchek",
+      "lieu_lunasplendida",
+      "lieu_territoire_dragon_voleur",
+    ]);
+    const again = loadSave(content, serializeSave(state, now), now);
+    expect(again.origin).toBe("v2");
+    expect(again.repairs).toEqual([]);
+    expect(again.state).toEqual(state);
   });
 });

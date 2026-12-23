@@ -7,11 +7,10 @@ import { StyleSheet, View } from "react-native";
 
 import { AppHeader, AppText, Button, EmptyState, ScreenFrame } from "../components";
 import { content } from "../data";
-import { isChronicleRevealed, lookup, splitParagraphs } from "../game/engine";
 import { useNavActions } from "../nav";
 import { markChronicleSeen, useGame } from "../state/store";
 import { border, color, size, space } from "../theme";
-import { CHRONICLE_CATEGORY_LABELS } from "./shared";
+import { readerView } from "./shared";
 
 /** Deux filets et un losange cuivre. Décoratif. */
 function Ornament(): React.JSX.Element {
@@ -39,18 +38,18 @@ export function ReaderScreen({ chronicleId }: ReaderScreenProps): React.JSX.Elem
   const game = useGame();
   const { pop } = useNavActions();
 
-  const chronicle = lookup(content.chronicles, chronicleId);
-  // Une chronique verrouillée ne se lit pas, même si une route la désigne.
-  const readable = chronicle !== undefined && isChronicleRevealed(content, game, chronicle.id);
-  const readableId = readable ? chronicle.id : undefined;
+  // null : identifiant inconnu, ou chronique encore verrouillée (elle ne se lit pas, même désignée par une route).
+  const view = readerView(content, game, chronicleId);
+  const readableId = view?.id;
 
+  // Marquée « vue » dès l'ouverture : la pastille « Nouveau » et le point de l'onglet disparaissent.
   useEffect(() => {
     if (readableId !== undefined) markChronicleSeen(readableId);
   }, [readableId]);
 
-  if (!readable) {
+  if (view === null) {
     return (
-      <ScreenFrame header={<AppHeader title="Lecture" onBack={pop} />}>
+      <ScreenFrame header={<AppHeader title="Lecture" onBack={pop} />} testID="reader-missing">
         <EmptyState
           icon="alert"
           title="Contenu introuvable"
@@ -64,17 +63,18 @@ export function ReaderScreen({ chronicleId }: ReaderScreenProps): React.JSX.Elem
 
   return (
     <ScreenFrame
-      header={<AppHeader overline={`Chronique · ${CHRONICLE_CATEGORY_LABELS[chronicle.category]}`} onBack={pop} />}
+      header={<AppHeader overline={view.overline} onBack={pop} />}
       padded={false}
       showsScrollIndicator
       contentStyle={styles.page}
+      testID="reader-screen"
     >
       <Ornament />
       <AppText variant="readingTitle" align="center" accessibilityRole="header" style={styles.title}>
-        {chronicle.title}
+        {view.title}
       </AppText>
       <View style={styles.body}>
-        {splitParagraphs(chronicle.text).map((paragraph, index) => (
+        {view.paragraphs.map((paragraph, index) => (
           // Texte fixe, jamais réordonné : l'indice du paragraphe est une clé stable.
           <AppText key={index} variant="reading">
             {paragraph}
@@ -82,7 +82,7 @@ export function ReaderScreen({ chronicleId }: ReaderScreenProps): React.JSX.Elem
         ))}
       </View>
       <Ornament />
-      <Button label="Fermer" variant="secondary" onPress={pop} style={styles.close} />
+      <Button label="Fermer" variant="secondary" onPress={pop} style={styles.close} testID="reader-close" />
     </ScreenFrame>
   );
 }

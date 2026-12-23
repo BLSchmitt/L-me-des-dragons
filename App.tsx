@@ -8,9 +8,8 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
 
 import { TabBar } from "./src/components";
-import type { ScreenScrollRef, TabBadge } from "./src/components";
+import type { ScreenScrollRef } from "./src/components";
 import { content } from "./src/data";
-import { revealedChronicles } from "./src/game/engine";
 import type { MissionInstance } from "./src/game/engine";
 import { NavProvider, routeKey, topRoute, useNav, useNavActions, useToast } from "./src/nav";
 import type { Route, Tab } from "./src/nav";
@@ -24,7 +23,7 @@ import { ReaderScreen } from "./src/screens/ReaderScreen";
 import { ResultScreen } from "./src/screens/ResultScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { StoryScreen } from "./src/screens/StoryScreen";
-import { permissionToast, readyToast } from "./src/screens/shared";
+import { permissionToast, readyToast, tabBadges } from "./src/screens/shared";
 import {
   collectMission,
   initGame,
@@ -70,10 +69,6 @@ function Gate(): React.JSX.Element {
   return hydration === "ready" ? <Shell /> : <LoadingScreen />;
 }
 
-function resultsLabel(count: number): string {
-  return count === 1 ? "1 résultat à récupérer" : `${count} résultats à récupérer`;
-}
-
 /** Le jeu : racine de l'onglet courant (gardée montée sous un écran empilé) + écran du sommet de la pile. */
 function Shell(): React.JSX.Element {
   const { nav } = useNav();
@@ -115,14 +110,9 @@ function Shell(): React.JSX.Element {
   // (la RÉPONSE, pas un changement d'état : sur Android un premier refus passe de « denied » à « denied »).
   useEffect(() => onNotificationPermissionNotice((notice) => toast.show(permissionToast(notice))), [toast]);
 
-  // Pastilles de la barre d'onglets : résultats à récupérer (Accueil), chronique révélée non lue (Histoire).
-  const readyCount = game.missions.filter((m) => m.status === "ready").length;
-  const hasUnreadChronicle = revealedChronicles(content, game).some(
-    (chronicle) => !prefs.seenChronicleIds.includes(chronicle.id),
-  );
-  const badges: Partial<Record<Tab, TabBadge>> = {};
-  if (readyCount > 0) badges.home = { count: readyCount, label: resultsLabel(readyCount) };
-  if (hasUnreadChronicle) badges.story = { dot: true, label: "du nouveau à lire" };
+  // Pastilles de la barre d'onglets : résultats à récupérer (Accueil) ; point « du nouveau » sur Histoire
+  // tant qu'une chronique révélée n'a pas été ouverte. Décision pure et testée (src/screens/shared).
+  const badges = tabBadges(content, game, prefs.seenChronicleIds);
 
   // Appui sur l'onglet déjà affiché : son défilement remonte en haut.
   const homeScroll = useRef<ScreenScrollRef>(null);

@@ -11,7 +11,7 @@ import type { HeroStatus, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
 import { useGame, useNow } from "../state/store";
 import { color, space } from "../theme";
-import { instanceRemainingMs, xpRatio } from "./shared";
+import { HEROES_SUBTITLE, instanceRemainingMs, xpRatio } from "./shared";
 
 function CountdownBadge({ instance }: { instance: MissionInstance }): React.JSX.Element {
   const now = useNow();
@@ -49,7 +49,7 @@ export function HeroesScreen({ scrollRef }: HeroesScreenProps): React.JSX.Elemen
     <ScreenFrame
       scrollRef={scrollRef}
       bottomInset={false}
-      header={<AppHeader large title="Héros" subtitle="Gère ton équipe et leur équipement" />}
+      header={<AppHeader large title="Héros" subtitle={HEROES_SUBTITLE} />}
     >
       <View style={styles.list}>
         {Object.values(content.heroes).map((def) => {

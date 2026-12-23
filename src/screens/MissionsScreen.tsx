@@ -4,6 +4,7 @@
 import React from "react";
 import type { Ref } from "react";
 import { StyleSheet, View } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 
 import { AppHeader, AppText, Badge, Card, Chip, EmptyState, Icon, ScreenFrame, SectionHeader } from "../components";
 import type { ScreenScrollRef } from "../components";
@@ -13,23 +14,26 @@ import {
   activeInstancesOfMission,
   arcSteps,
   chanceBand,
-  eligibleHeroes,
-  estimateChance,
   formatChance,
   formatCountdown,
   formatDuration,
-  launchOptions,
   lookup,
-  missionLocation,
-  missionStatus,
-  spokenDuration,
   statsOf,
 } from "../game/engine";
-import type { GameState, MissionDef, MissionInstance, OptionId } from "../game/engine";
+import type { GameState, MissionDef, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
 import { useGame, useNow } from "../state/store";
-import { border, chanceBand as chanceBandLook, color, size, space } from "../theme";
-import { describeLock, instanceRemainingMs, spokenGold } from "./shared";
+import { border, chanceBand as chanceBandLook, color, size, space, typography } from "../theme";
+import {
+  bestChance,
+  contractList,
+  contractSpokenLabel,
+  hasItemReward,
+  instanceRemainingMs,
+  lockReason,
+  lockedContractSpokenLabel,
+  missionLocationName,
+} from "./shared";
 
 const NBSP = "\u00A0";
 
@@ -37,14 +41,23 @@ export interface MissionChipsProps {
   mission: MissionDef;
   /** Ajoute « Un choix à faire » quand la mission a un choix (liste seulement). */
   showChoice?: boolean;
+  /**
+   * Libellé lu d'un bloc : les pastilles deviennent UN élément pour le lecteur d'écran (détail d'une
+   * mission). À omettre dans une carte cliquable, dont le libellé composé les dit déjà.
+   */
+  accessibilityLabel?: string;
 }
 
 /** Pastilles d'une mission : durée, XP, or, objet, choix, héros imposé. Jamais la difficulté en chiffre. */
-export function MissionChips({ mission, showChoice = false }: MissionChipsProps): React.JSX.Element {
+export function MissionChips({ mission, showChoice = false, accessibilityLabel }: MissionChipsProps): React.JSX.Element {
   const requiredHero = lookup(content.heroes, mission.requiredHeroId);
-  const hasItem = lookup(content.items, mission.itemReward) !== undefined;
+  const hasItem = hasItemReward(content, mission);
   return (
-    <View style={styles.chips}>
+    <View
+      accessible={accessibilityLabel !== undefined ? true : undefined}
+      accessibilityLabel={accessibilityLabel}
+      style={styles.chips}
+    >
       <Chip icon="clock" label={formatDuration(mission.durationSec)} />
       <Chip icon="xp" iconColor={color.verd300} label={`+${mission.xpReward}${NBSP}XP`} />
       {mission.goldReward > 0 && <Chip icon="coin" iconColor={color.brass300} label={`+${mission.goldReward}`} />}
@@ -59,24 +72,6 @@ export function MissionChips({ mission, showChoice = false }: MissionChipsProps)
 // Vue d'un contrat
 // ---------------------------------------------------------------------------------------------------
 
-/**
- * Meilleure chance de réussite parmi les héros libres (et, s'il y a un choix, parmi les approches) :
- * c'est le calcul du moteur, simplement comparé. null si aucun héros libre ne peut mener la mission.
- */
-function bestChance(state: GameState, mission: MissionDef): number | null {
-  const heroIds = eligibleHeroes(content, state, mission.id);
-  const optionIds: (OptionId | null)[] =
-    mission.choice !== undefined ? launchOptions(mission).map((option) => option.id) : [null];
-  let best: number | null = null;
-  for (const heroId of heroIds) {
-    for (const optionId of optionIds) {
-      const chance = estimateChance(content, state, mission.id, heroId, optionId);
-      if (best === null || chance > best) best = chance;
-    }
-  }
-  return best;
-}
-
 /** « En cours : Pierre · 0:24 » — seul élément de la liste redessiné chaque seconde. */
 function RunningLine({ instance, heroName }: { instance: MissionInstance; heroName: string }): React.JSX.Element {
   const now = useNow();
@@ -87,52 +82,54 @@ function RunningLine({ instance, heroName }: { instance: MissionInstance; heroNa
   );
 }
 
+export interface LocationLineProps {
+  /** Nom du lieu (titre de sa chronique), affiché dans sa graphie : jamais en capitales. */
+  name: string;
+  /** Couleur du texte et de l'épingle (défaut : `parch300`). */
+  tint?: string;
+  /**
+   * Libellé lu (« Lieu : Les plaines ») : la ligne devient UN élément pour le lecteur d'écran (détail
+   * d'une mission). À omettre dans une carte cliquable, dont le libellé composé dit déjà le lieu.
+   */
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** Ligne du lieu d'une mission : épingle + nom, sur autant de lignes qu'il faut (texte agrandi). */
+export function LocationLine({ name, tint = color.parch300, accessibilityLabel, style }: LocationLineProps): React.JSX.Element {
+  return (
+    <View
+      accessible={accessibilityLabel !== undefined ? true : undefined}
+      accessibilityLabel={accessibilityLabel}
+      style={[styles.location, style]}
+    >
+      <Icon name="pin" size={size.iconSmall} color={tint} style={styles.pin} />
+      <AppText variant="caption" color={tint} style={styles.shrink}>
+        {name}
+      </AppText>
+    </View>
+  );
+}
+
 function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: GameState; onOpen: (missionId: string) => void }): React.JSX.Element {
-  const location = missionLocation(content, mission.id);
+  const location = missionLocationName(content, mission.id);
   const instances = activeInstancesOfMission(state, mission.id);
   const hasReady = instances.some((instance) => instance.status === "ready");
   const successes = statsOf(state, mission.id).successes;
-  const best = bestChance(state, mission);
+  const best = bestChance(content, state, mission);
   const band = best !== null ? chanceBand(best) : null;
   const heroName = (heroId: string): string => lookup(content.heroes, heroId)?.name ?? "Un héros";
-
-  const spoken: string[] = [mission.name, "Contrat"];
-  if (location !== undefined) spoken.push(location.title);
-  spoken.push(`Durée${NBSP}: ${spokenDuration(mission.durationSec)}`);
-  const rewards = [`${mission.xpReward}${NBSP}XP`];
-  if (mission.goldReward > 0) rewards.push(spokenGold(mission.goldReward));
-  if (lookup(content.items, mission.itemReward) !== undefined) rewards.push("un objet");
-  spoken.push(`Récompenses${NBSP}: ${rewards.join(", ")}`);
-  if (mission.choice !== undefined) spoken.push("Un choix à faire");
-  spoken.push(
-    best !== null && band !== null
-      ? `Meilleure chance${NBSP}: ${formatChance(best)}, ${CHANCE_BAND_LABELS[band]}`
-      : "Aucun héros libre pour l'instant",
-  );
-  if (successes > 0) spoken.push(`Réussi ${successes}${NBSP}fois`);
-  for (const instance of instances) {
-    spoken.push(`${instance.status === "ready" ? "Résultat disponible" : "En cours"}${NBSP}: ${heroName(instance.heroId)}`);
-  }
 
   return (
     <Card
       onPress={() => onOpen(mission.id)}
-      accessibilityLabel={`${spoken.join(". ")}.`}
+      accessibilityLabel={contractSpokenLabel(content, state, mission)}
       accessibilityHint="Ouvre le détail du contrat"
       testID={`contract-${mission.id}`}
     >
       {(location !== undefined || instances.length > 0) && (
         <View style={styles.overlineRow}>
-          <View style={styles.location}>
-            {location !== undefined && (
-              <>
-                <Icon name="pin" size={size.iconSmall} color={color.parch300} />
-                <AppText variant="overline" color={color.parch300} numberOfLines={1} style={styles.shrink}>
-                  {location.title}
-                </AppText>
-              </>
-            )}
-          </View>
+          {location !== undefined ? <LocationLine name={location} style={styles.fill} /> : <View style={styles.fill} />}
           {instances.length > 0 && (
             <Badge label={hasReady ? "Résultat dispo" : "En cours"} tone="brass" variant={hasReady ? "solid" : "soft"} />
           )}
@@ -180,9 +177,15 @@ function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: 
 }
 
 function LockedContractCard({ mission, state }: { mission: MissionDef; state: GameState }): React.JSX.Element {
-  const reason = describeLock(content, state, mission) ?? "Ce contrat n'est pas encore disponible.";
+  const reason = lockReason(content, state, mission);
+  const location = missionLocationName(content, mission.id);
   return (
-    <Card variant="locked" accessibilityLabel={`${mission.name}. Contrat verrouillé. ${reason}`} testID={`contract-${mission.id}`}>
+    <Card variant="locked" accessibilityLabel={lockedContractSpokenLabel(content, state, mission)} testID={`contract-${mission.id}`}>
+      {location !== undefined && (
+        <View style={styles.overlineRow}>
+          <LocationLine name={location} tint={color.parch500} style={styles.fill} />
+        </View>
+      )}
       <AppText variant="h3" color={color.parch500} numberOfLines={2}>
         {mission.name}
       </AppText>
@@ -253,10 +256,8 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
   const { push, selectTab } = useNavActions();
 
   // Ordre des données ; les contrats verrouillés passent en dernier.
-  const contracts = Object.values(content.missions).filter((mission) => mission.kind === "contrat");
-  const isLocked = (mission: MissionDef): boolean => missionStatus(content, state, mission.id) === "locked";
-  const open = contracts.filter((mission) => !isLocked(mission));
-  const locked = contracts.filter(isLocked);
+  const { open, locked } = contractList(content, state);
+  const contractCount = open.length + locked.length;
 
   const openMission = (missionId: string): void => push({ name: "missionDetail", missionId });
 
@@ -268,8 +269,8 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
       testID="missions-screen"
     >
       <StoryReminder state={state} onOpenStory={() => selectTab("story")} />
-      <SectionHeader title="Contrats" count={contracts.length} />
-      {contracts.length === 0 ? (
+      <SectionHeader title="Contrats" count={contractCount} />
+      {contractCount === 0 ? (
         <EmptyState icon="missions" title="Aucun contrat" text="Aucun contrat n'est proposé pour l'instant." />
       ) : (
         <View style={styles.list}>
@@ -298,7 +299,9 @@ const styles = StyleSheet.create({
     gap: space.s8,
     marginBottom: space.s8,
   },
-  location: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.s4 },
+  // L'épingle reste sur la première ligne quand le nom du lieu passe à la ligne (texte agrandi).
+  location: { flexDirection: "row", alignItems: "flex-start", gap: space.s4 },
+  pin: { marginTop: (typography.caption.lineHeight - size.iconSmall) / 2 },
   description: { marginTop: space.s4 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.s8, marginTop: space.s12 },
   line: { marginTop: space.s12 },

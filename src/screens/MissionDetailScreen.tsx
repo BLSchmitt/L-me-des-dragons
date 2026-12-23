@@ -14,7 +14,6 @@ import {
   ChoiceGroup,
   EmptyState,
   HeroRow,
-  Icon,
   ProgressBar,
   ScreenFrame,
   SectionHeader,
@@ -35,22 +34,28 @@ import {
   isHeroBusy,
   launchOptions,
   lookup,
-  missionLocation,
   spokenDuration,
 } from "../game/engine";
 import type { ChanceBand, GameState, HeroId, MissionDef, MissionInstance, OptionId } from "../game/engine";
 import { useNavActions, useToast } from "../nav";
 import { collectMission, declineMission, launchMission, useGame, useNow } from "../state/store";
-import { border, color, size, space } from "../theme";
-import { MissionChips } from "./MissionsScreen";
+import { border, color, space } from "../theme";
+import { LocationLine, MissionChips } from "./MissionsScreen";
 import {
+  ITEM_ALREADY_OWNED_NOTE,
+  ITEM_ONCE_PER_HERO_NOTE,
   START_ERROR_TEXT,
   allowedHeroes,
+  hasItemReward as hasItemRewardOf,
   heroLabel as heroLabelOf,
+  heroOwnsReward,
   instanceRemainingMs,
   launchSummary,
   launchToast,
+  missionLocationName,
   optionHint,
+  spokenLocation,
+  spokenRewards,
 } from "./shared";
 
 const NBSP = "\u00A0";
@@ -132,8 +137,7 @@ function heroRowBase({ heroId, mission, state, optionId, awaitingOption }: HeroC
     detail: `Niv.${NBSP}${level} · Puissance${NBSP}${heroPower(content, state, heroId)}`,
     chance: chance === null ? null : chancePercent(chance),
     band: chance === null ? undefined : chanceBand(chance),
-    ownsReward:
-      mission.itemReward !== undefined && (lookup(state.heroes, heroId)?.inventory.includes(mission.itemReward) ?? false),
+    ownsReward: heroOwnsReward(content, state, mission, heroId),
   };
 }
 
@@ -185,7 +189,7 @@ function HeroChoice(props: HeroChoiceProps): React.JSX.Element {
       heroId={heroId}
       name={base.name}
       detail={base.detail}
-      note={base.ownsReward ? "Objet déjà obtenu" : undefined}
+      note={base.ownsReward ? ITEM_ALREADY_OWNED_NOTE : undefined}
       chancePercent={base.chance}
       band={base.band}
       selected={selected}
@@ -232,7 +236,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
   const leaving = useRef(false);
 
   const isStory = mission.kind === "histoire";
-  const location = missionLocation(content, mission.id);
+  const location = missionLocationName(content, mission.id);
   const options = launchOptions(mission);
   const refusal = declineOption(mission);
   const awaitingOption = mission.choice !== undefined && optionId === null;
@@ -279,7 +283,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
     if (result !== null) push({ name: "result", result, fromRoute: { name: "missionDetail", missionId: mission.id } });
   };
 
-  const hasItemReward = lookup(content.items, mission.itemReward) !== undefined;
+  const hasItemReward = hasItemRewardOf(content, mission);
 
   return (
     <ScreenFrame
@@ -304,12 +308,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
         {mission.name}
       </AppText>
       {location !== undefined && (
-        <View style={styles.location}>
-          <Icon name="pin" size={size.iconSmall} color={color.parch300} />
-          <AppText variant="caption" color={color.parch300} style={styles.fill}>
-            {location.title}
-          </AppText>
-        </View>
+        <LocationLine name={location} accessibilityLabel={spokenLocation(location)} style={styles.location} />
       )}
       <AppText variant="body" color={color.parch300} style={styles.description}>
         {mission.description}
@@ -317,13 +316,13 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
 
       <SectionHeader title="Récompenses" />
       <Card>
-        <MissionChips mission={mission} />
+        <MissionChips mission={mission} accessibilityLabel={`${spokenRewards(content, mission)}.`} />
         <AppText variant="caption" color={color.parch300} style={styles.legend}>
           {`En cas d'échec${NBSP}: un peu d'XP, ni or ni objet.`}
         </AppText>
         {hasItemReward && (
           <AppText variant="caption" color={color.parch300}>
-            {`Objet${NBSP}: une seule fois par héros.`}
+            {ITEM_ONCE_PER_HERO_NOTE}
           </AppText>
         )}
       </Card>
@@ -419,7 +418,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   tabular: { fontVariant: ["tabular-nums"] },
   title: { marginTop: space.s8 },
-  location: { flexDirection: "row", alignItems: "center", gap: space.s4, marginTop: space.s4 },
+  location: { marginTop: space.s4 },
   description: { marginTop: space.s8 },
   legend: { marginTop: space.s12 },
   prompt: { marginBottom: space.s12 },

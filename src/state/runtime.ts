@@ -197,8 +197,14 @@ export function createGameRuntime<TDate, TImportance>(deps: RuntimeDeps<TDate, T
   function onGameEvent(event: GameEvent): void {
     switch (event.type) {
       case "hydrated":
+        // Sauvegarde illisible : la partie repart de zéro sans que le joueur l'ait demandé. Les préférences
+        // suivent, comme après « Réinitialiser la partie » : sinon les chroniques « lues » de l'ancienne
+        // partie le resteraient (« Nouvelle chronique » au Résultat, mais ni pastille « Nouveau » ni point).
+        if (event.origin === "corrupt") detach(prefs.load().then(() => prefs.resetForNewGame()));
+        detach(notifications.sync({ full: true })); // heures de fin relues : tout replanifier
+        break;
       case "clock_adjusted":
-        detach(notifications.sync({ full: true })); // heures de fin relues ou recalées : tout replanifier
+        detach(notifications.sync({ full: true })); // heures de fin recalées : tout replanifier
         break;
       case "reset":
         detach(notifications.cancelAll()); // tout annuler, puis resynchroniser sur la partie neuve

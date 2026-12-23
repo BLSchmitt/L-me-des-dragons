@@ -4,6 +4,7 @@
 import { content as realContent } from "../data";
 import { FIXTURE } from "../game/__fixtures__/content";
 import { GameContent, GameState } from "../game/types";
+import { chronicleList, tabBadges, unlockLines } from "../screens/shared";
 import { createFakeExpoNotifications } from "../services/__fixtures__/fakeExpoNotifications";
 import { GameEvent, KeyValueStorage, PREFS_KEY, SAVE_KEY } from "./createGameStore";
 import { PermissionNotice, createGameRuntime } from "./runtime";
@@ -738,6 +739,51 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     expect([t.fake.presented.size, t.fake.scheduled.size]).toEqual([0, 0]);
     expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
     expect(t.timers.size).toBe(0);
+  });
+
+  it("sauvegarde illisible : la partie neuve automatique remet aussi les chroniques « lues » à zéro (contenu réel)", async () => {
+    // L'ancienne partie avait lu deux fiches ; sa sauvegarde est devenue illisible, pas ses préférences.
+    const t = setup({ content: realContent });
+    t.data.set(SAVE_KEY, "{pas du json");
+    t.data.set(PREFS_KEY, JSON.stringify({ seenChronicleIds: ["chr_pays_de_pierre", "lieu_route_des_messagers"], notifPermissionAsked: true, notifBannerDismissed: true }));
+    await t.runtime.init();
+    await t.runtime.idle();
+    expect(t.runtime.store.getLastLoad()?.origin).toBe("corrupt");
+    // Comme après « Réinitialiser la partie » : tout repart de zéro, sauf la mémoire de la demande de permission.
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    const seen = () => t.runtime.prefs.get().seenChronicleIds;
+    const rows = () => chronicleList(realContent, t.runtime.store.getState(), seen()).groups[0].rows;
+    expect(rows()[0]).toMatchObject({ id: "chr_pays_de_pierre", isNew: true });
+    expect(tabBadges(realContent, t.runtime.store.getState(), seen()).story).toEqual({ dot: true, label: "du nouveau à lire" });
+
+    // Le parcours officiel rejoué sur cette partie neuve : la fiche annoncée au Résultat porte bien « Nouveau ».
+    const launched = t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
+    if (!launched.ok) throw new Error(launched.error);
+    t.clock.now += 30_000;
+    t.runtime.store.tick();
+    const result = t.runtime.collectMission(launched.instance.id)!;
+    await t.runtime.idle();
+    expect(unlockLines(realContent, result.unlocked).map((line) => line.text)).toEqual(["Nouvelle chronique\u00A0: La route des Messagers"]);
+    expect(rows().slice(0, 2).map((row) => [row.id, row.isNew])).toEqual([
+      ["chr_pays_de_pierre", true],
+      ["lieu_route_des_messagers", true],
+    ]);
+  });
+
+  it("sauvegarde lisible : les chroniques lues le restent au redémarrage (aucune remise à zéro des préférences)", async () => {
+    const t = setup({ content: realContent });
+    await t.runtime.init();
+    t.runtime.prefs.markChronicleSeen("chr_pays_de_pierre");
+    t.runtime.prefs.update({ notifBannerDismissed: true });
+    t.runtime.launchMission("bandits_ravin", "pierre", "nuit"); // une sauvegarde v2 existe désormais
+    await t.runtime.store.flush();
+    await t.runtime.idle();
+    const again = t.boot();
+    await again.init();
+    await again.idle();
+    expect(again.store.getLastLoad()?.origin).toBe("v2");
+    expect(again.prefs.get()).toMatchObject({ seenChronicleIds: ["chr_pays_de_pierre"], notifBannerDismissed: true });
+    expect(t.savedPrefs()).toMatchObject({ seenChronicleIds: ["chr_pays_de_pierre"], notifBannerDismissed: true });
   });
 
   it("après une remise à zéro, la première mission (même identifiant i1, même heure de fin) a SA notification", async () => {

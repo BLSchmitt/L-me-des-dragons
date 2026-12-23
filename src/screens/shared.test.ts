@@ -1,5 +1,6 @@
-// Aides pures des écrans : testées sur le contenu d'essai du moteur (verrous, arc, niveaux) et,
-// pour les libellés, sur le contenu réel. Aucun import de React Native.
+// Aides pures des écrans : testées sur le contenu d'essai du moteur (verrous, arc, niveaux), sur le
+// contenu d'essai des écrans du Jalon 1 (chroniques, lieux, objets : ./__fixtures__/storyContent) et,
+// pour quelques libellés gelés du Jalon 0, sur le contenu réel. Aucun import de React Native.
 import appConfig from "../../app.json";
 import { content as realContent } from "../data";
 import { FIXTURE } from "../game/__fixtures__/content";
@@ -8,32 +9,67 @@ import {
   EQUIPMENT_SLOTS,
   checkStart,
   collectMission,
+  diffUnlocks,
+  equipItem,
+  estimateChance,
   launchOptions,
   missionStatus,
   newGame,
   startMission,
   tickMissions,
+  unlockSnapshot,
+  validateContent,
 } from "../game/engine";
-import { GameState, MissionInstance, MissionResult } from "../game/types";
+import { GameContent, GameState, MissionInstance, MissionResult } from "../game/types";
+import { STORY_FIXTURE } from "./__fixtures__/storyContent";
 import {
   CHRONICLE_CATEGORY_LABELS,
   GAME_TITLE,
+  HEROES_SUBTITLE,
+  ITEM_ALREADY_OWNED_NOTE,
+  ITEM_ONCE_PER_HERO_NOTE,
+  LOCKED_CHRONICLE_TITLE,
+  NEW_BADGE_LABEL,
   SLOT_LABELS,
   START_ERROR_TEXT,
+  STORY_EMPTY_TEXT,
+  STORY_TAB_NEW_LABEL,
   allowedHeroes,
+  bestChance,
+  chronicleExcerpt,
+  chronicleHintLine,
+  chronicleList,
+  contractList,
+  contractSpokenLabel,
+  countLabel,
   describeLock,
+  duplicateItemLine,
+  gainedItemView,
+  hasItemReward,
+  hasUnreadChronicle,
   heroLabel,
+  heroOwnsReward,
   instanceRemainingMs,
   launchSummary,
   launchToast,
+  lockReason,
+  lockedContractSpokenLabel,
+  missionLocationName,
   missionOverline,
   notificationStatusText,
   optionHint,
   permissionToast,
   piecesLabel,
+  readerView,
   readyToast,
   resultOffersRetry,
+  resultsLabel,
   spokenGold,
+  spokenLocation,
+  spokenRewards,
+  storySubtitle,
+  tabBadges,
+  unlockLines,
   xpRatio,
 } from "./shared";
 
@@ -47,6 +83,20 @@ describe("libellés", () => {
   it("le nom affiché est celui d'app.json", () => {
     expect(GAME_TITLE).toBe("L'Âme des Dragons");
     expect(appConfig.expo.name).toBe(GAME_TITLE);
+  });
+
+  it("sous-titre de l'onglet Héros : « leur » renvoie à un pluriel", () => {
+    expect(HEROES_SUBTITLE).toBe("Gère tes héros et leur équipement");
+  });
+
+  it("sous-titre de l'onglet Histoire : des chapitres seulement s'il y a un récit ; au Jalon 1, des fiches", () => {
+    expect(FIXTURE.arcs.length).toBeGreaterThan(0);
+    expect(storySubtitle(FIXTURE)).toBe("Le livre, chapitre après chapitre");
+    expect(storySubtitle({ ...FIXTURE, arcs: [] })).toBe("Le livre, fiche après fiche");
+    // Contenu réel du Jalon 1 : aucun arc, donc aucune promesse de chapitre.
+    expect(realContent.arcs).toEqual([]);
+    expect(storySubtitle(realContent)).toBe("Le livre, fiche après fiche");
+    expect(storySubtitle(realContent)).not.toMatch(/chapitre/i);
   });
 
   it("chaque emplacement et chaque catégorie de chronique a son libellé", () => {
@@ -390,5 +440,483 @@ describe("resultOffersRetry — pied de l'écran Résultat", () => {
     expect(resultOffersRetry(FIXTURE, chapter.state, chapter.result)).toBe(false);
     const failed = played("h1", "h_a", null, 0.999);
     expect(resultOffersRetry(FIXTURE, failed.state, { ...failed.result, missionId: "disparue" })).toBe(false);
+  });
+});
+
+// ===================================================================================================
+// Jalon 1 — Histoire (chroniques), lieux et objets des contrats, section « Débloqué »
+// Contenu d'essai LOCAL (./__fixtures__/storyContent) : aucune attente ne dépend du contenu réel.
+// ===================================================================================================
+
+const S = STORY_FIXTURE;
+
+/** Joue une mission du contenu d'essai des écrans jusqu'à la collecte (hasard 0 = réussite, 0,999 = échec). */
+function playStory(
+  state: GameState,
+  missionId: string,
+  heroId: string,
+  optionId: string | null,
+  rng: number,
+  now = T0,
+): { before: GameState; state: GameState; result: MissionResult } {
+  const started = startMission(S, state, missionId, heroId, optionId, now, () => rng);
+  if (!started.ok) throw new Error(`lancement refusé : ${started.error}`);
+  const end = started.instance.endTime;
+  const ready = tickMissions(started.state, end);
+  const collected = collectMission(S, ready, started.instance.id, end);
+  if (collected.result === null) throw new Error("collecte refusée");
+  return { before: ready, state: collected.state, result: collected.result };
+}
+
+describe("contenu d'essai des écrans", () => {
+  it("est un contenu valide pour le moteur", () => {
+    expect(validateContent(S)).toEqual([]);
+  });
+
+  it("couvre les cas du Jalon 1 : six contrats, le premier sans verrou, un verrouillé, un sans lieu, deux à objet", () => {
+    const contracts = Object.values(S.missions);
+    expect(contracts.map((m) => m.id)).toEqual(["c_premier", "c_plaine", "c_verrou", "c_tour", "c_gue", "c_sans_lieu"]);
+    expect(contracts.filter((m) => m.locationId === undefined).map((m) => m.id)).toEqual(["c_sans_lieu"]);
+    expect(contracts.filter((m) => m.itemReward !== undefined).map((m) => m.id)).toEqual(["c_plaine", "c_tour"]);
+    expect(contracts.filter((m) => m.requires !== undefined).map((m) => m.id)).toEqual(["c_verrou"]);
+  });
+});
+
+describe("chronicleList — bloc « Chroniques » de l'onglet Histoire", () => {
+  const fresh = newGame(S);
+
+  it("compteur général « n / total », insécable, et sa version lue", () => {
+    const list = chronicleList(S, fresh, []);
+    expect([list.revealedCount, list.total]).toEqual([2, 6]);
+    expect(list.counter).toBe(`2${NBSP}/${NBSP}6`);
+    expect(list.spokenCounter).toBe("Chroniques, 2 sur 6");
+    expect(countLabel(0, 7)).toBe(`0${NBSP}/${NBSP}7`);
+  });
+
+  it("un groupe par catégorie dans l'ordre du moteur ; une catégorie sans chronique est masquée", () => {
+    const list = chronicleList(S, fresh, []);
+    expect(list.groups.map((group) => group.category)).toEqual(["lieu", "personnage", "magie"]); // pas de « culte »
+    expect(list.groups.map((group) => group.heading)).toEqual([
+      `Lieux · 1${NBSP}/${NBSP}4`,
+      `Personnages et créatures · 1${NBSP}/${NBSP}1`,
+      `Magie et dragons · 0${NBSP}/${NBSP}1`,
+    ]);
+    expect(list.groups.map((group) => group.spokenHeading)).toEqual([
+      "Lieux, 1 sur 4",
+      "Personnages et créatures, 1 sur 1",
+      "Magie et dragons, 0 sur 1",
+    ]);
+    expect(list.groups.map((group) => [group.revealedCount, group.total])).toEqual([[1, 4], [1, 1], [0, 1]]);
+  });
+
+  it("lignes révélées d'abord (même déclarées après une verrouillée), puis verrouillées dans l'ordre des données", () => {
+    const places = chronicleList(S, fresh, []).groups[0];
+    expect(Object.keys(S.chronicles).slice(0, 2)).toEqual(["lieu_plaine", "lieu_depart"]); // la verrouillée est déclarée avant
+    expect(places.rows.map((row) => [row.id, row.revealed])).toEqual([
+      ["lieu_depart", true],
+      ["lieu_plaine", false],
+      ["lieu_tour", false],
+      ["lieu_gue", false],
+    ]);
+  });
+
+  it("ligne révélée : titre, première ligne du texte, pastille « Nouveau » tant qu'elle n'a pas été ouverte", () => {
+    const row = chronicleList(S, fresh, []).groups[0].rows[0];
+    expect(row).toEqual({
+      id: "lieu_depart",
+      revealed: true,
+      title: "Le lieu de départ",
+      detail: "Premier paragraphe du lieu de départ.",
+      isNew: true,
+      spoken: "Le lieu de départ, nouveau",
+    });
+    const seen = chronicleList(S, fresh, ["lieu_depart"]).groups[0].rows[0];
+    expect([seen.isNew, seen.spoken]).toEqual([false, "Le lieu de départ"]);
+    // l'autre chronique visible n'est pas concernée ; un identifiant inconnu des préférences est sans effet
+    expect(chronicleList(S, fresh, ["lieu_depart", "disparue"]).groups[1].rows[0].isNew).toBe(true);
+    expect(NEW_BADGE_LABEL).toBe("Nouveau");
+  });
+
+  it("ligne verrouillée : « ??? » et « Indice : … », jamais le titre ni le texte, jamais « Nouveau »", () => {
+    const list = chronicleList(S, fresh, []);
+    const locked = list.groups.flatMap((group) => group.rows).filter((row) => !row.revealed);
+    expect(locked.map((row) => row.id)).toEqual(["lieu_plaine", "lieu_tour", "lieu_gue", "magie_secret"]);
+    expect(locked[0]).toEqual({
+      id: "lieu_plaine",
+      revealed: false,
+      title: "???",
+      detail: `Indice${NBSP}: Réussis «${NBSP}Le contrat des plaines${NBSP}».`,
+      isNew: false,
+      spoken: `Chronique verrouillée. Indice${NBSP}: Réussis «${NBSP}Le contrat des plaines${NBSP}».`,
+    });
+    expect(LOCKED_CHRONICLE_TITLE).toBe("???");
+    for (const row of locked) {
+      const chronicle = S.chronicles[row.id];
+      expect(row.title).toBe("???");
+      expect(row.isNew).toBe(false);
+      const shown = JSON.stringify({ ...row, id: "" });
+      expect(shown).not.toContain(chronicle.title);
+      expect(shown).not.toContain(chronicle.text.slice(0, 12));
+    }
+  });
+
+  it("chronique verrouillée sans indice : « ??? » seul", () => {
+    const row = chronicleList(S, fresh, []).groups[0].rows[3];
+    expect(row).toMatchObject({ id: "lieu_gue", title: "???", isNew: false, spoken: "Chronique verrouillée." });
+    expect(row.detail).toBeUndefined();
+    expect(chronicleHintLine(S.chronicles.lieu_gue)).toBeUndefined();
+    expect(chronicleHintLine({ ...S.chronicles.lieu_gue, hint: "   " })).toBeUndefined();
+    expect(chronicleHintLine(S.chronicles.lieu_tour)).toBe(`Indice${NBSP}: Réussis «${NBSP}Le contrat de la tour${NBSP}».`);
+  });
+
+  it("première ligne : le premier paragraphe ; rien si le texte est vide", () => {
+    expect(chronicleExcerpt(S.chronicles.lieu_plaine)).toBe("La plaine s'étend à perte de vue.");
+    expect(chronicleExcerpt({ ...S.chronicles.lieu_plaine, text: "\n\n  " })).toBeUndefined();
+  });
+
+  it("une réussite révèle la fiche du lieu : elle passe en tête, « Nouveau », et les compteurs montent", () => {
+    const won = playStory(fresh, "c_plaine", "h_a", null, 0).state;
+    const list = chronicleList(S, won, ["lieu_depart"]);
+    expect(list.counter).toBe(`3${NBSP}/${NBSP}6`);
+    const places = list.groups[0];
+    expect(places.heading).toBe(`Lieux · 2${NBSP}/${NBSP}4`);
+    // révélées dans l'ordre des données (la plaine est déclarée avant le lieu de départ), puis verrouillées
+    expect(places.rows.map((row) => [row.id, row.revealed, row.isNew])).toEqual([
+      ["lieu_plaine", true, true],
+      ["lieu_depart", true, false],
+      ["lieu_tour", false, false],
+      ["lieu_gue", false, false],
+    ]);
+    expect(places.rows[0]).toMatchObject({ title: "La plaine d'essai", detail: "La plaine s'étend à perte de vue.", spoken: "La plaine d'essai, nouveau" });
+  });
+
+  it("un échec ne révèle rien", () => {
+    const lost = playStory(fresh, "c_plaine", "h_a", null, 0.999);
+    expect(lost.result.success).toBe(false);
+    expect(chronicleList(S, lost.state, []).counter).toBe(`2${NBSP}/${NBSP}6`);
+  });
+
+  it("contenu sans chronique : aucun groupe (état vide) ; aucune chronique révélée : la phrase d'attente", () => {
+    const none: GameContent = { ...S, chronicles: {}, missions: { c_sans_lieu: S.missions.c_sans_lieu } };
+    expect(chronicleList(none, newGame(none), [])).toEqual({ revealedCount: 0, total: 0, counter: `0${NBSP}/${NBSP}0`, spokenCounter: "Chroniques, 0 sur 0", groups: [] });
+    const { lieu_depart: _a, perso_guide: _b, ...lockedOnly } = S.chronicles;
+    const allLocked: GameContent = { ...S, chronicles: lockedOnly, missions: { ...S.missions, c_premier: { ...S.missions.c_premier, locationId: undefined } } };
+    const list = chronicleList(allLocked, newGame(allLocked), []);
+    expect([list.revealedCount, list.total]).toEqual([0, 4]);
+    expect(list.groups.flatMap((group) => group.rows).every((row) => !row.revealed)).toBe(true);
+    expect(STORY_EMPTY_TEXT).toBe(`Rien à lire pour l'instant. Envoie un héros${NBSP}: il reviendra avec des histoires.`);
+  });
+});
+
+describe("point « du nouveau » de l'onglet Histoire et pastilles des onglets", () => {
+  const fresh = newGame(S);
+
+  it("vrai tant qu'une chronique révélée n'a pas été ouverte", () => {
+    expect(hasUnreadChronicle(S, fresh, [])).toBe(true);
+    expect(hasUnreadChronicle(S, fresh, ["lieu_depart"])).toBe(true); // il reste « Le guide d'essai »
+    expect(hasUnreadChronicle(S, fresh, ["lieu_depart", "perso_guide"])).toBe(false);
+  });
+
+  it("une chronique verrouillée ne compte pas ; révélée par une réussite, elle rallume le point jusqu'à sa lecture", () => {
+    const seen = ["lieu_depart", "perso_guide"];
+    expect(hasUnreadChronicle(S, fresh, seen)).toBe(false); // quatre chroniques verrouillées, jamais vues : pas de point
+    const won = playStory(fresh, "c_plaine", "h_b", null, 0).state;
+    expect(hasUnreadChronicle(S, won, seen)).toBe(true);
+    expect(hasUnreadChronicle(S, won, [...seen, "lieu_plaine"])).toBe(false);
+    const lost = playStory(fresh, "c_plaine", "h_b", null, 0.999).state;
+    expect(hasUnreadChronicle(S, lost, seen)).toBe(false);
+  });
+
+  it("le point suit exactement les pastilles « Nouveau » de la liste", () => {
+    const won = playStory(fresh, "c_tour", "h_c", null, 0).state;
+    for (const state of [fresh, won]) {
+      for (const seen of [[], ["lieu_depart"], ["lieu_depart", "perso_guide"], ["lieu_depart", "perso_guide", "lieu_tour"]]) {
+        const anyNew = chronicleList(S, state, seen).groups.some((group) => group.rows.some((row) => row.isNew));
+        expect(hasUnreadChronicle(S, state, seen)).toBe(anyNew);
+      }
+    }
+  });
+
+  it("tabBadges : point et libellé lu sur Histoire, nombre de résultats sur l'Accueil, rien sinon", () => {
+    expect(tabBadges(S, fresh, [])).toEqual({ story: { dot: true, label: "du nouveau à lire" } });
+    expect(STORY_TAB_NEW_LABEL).toBe("du nouveau à lire");
+    expect(tabBadges(S, fresh, ["lieu_depart", "perso_guide"])).toEqual({});
+    const one = startMission(S, fresh, "c_sans_lieu", "h_a", null, T0, () => 0);
+    const two = one.ok ? startMission(S, one.state, "c_sans_lieu", "h_b", null, T0, () => 0) : one;
+    if (!two.ok) throw new Error("lancement refusé");
+    expect(tabBadges(S, two.state, ["lieu_depart", "perso_guide"])).toEqual({}); // en cours : pas de pastille
+    const ready = tickMissions(two.state, T0 + 15_000);
+    expect(tabBadges(S, ready, ["lieu_depart", "perso_guide"])).toEqual({ home: { count: 2, label: `2${NBSP}résultats à récupérer` } });
+    expect(tabBadges(S, ready, [])).toEqual({
+      home: { count: 2, label: `2${NBSP}résultats à récupérer` },
+      story: { dot: true, label: "du nouveau à lire" },
+    });
+    expect(resultsLabel(1)).toBe(`1${NBSP}résultat à récupérer`);
+  });
+});
+
+describe("readerView — lecteur d'une chronique", () => {
+  const fresh = newGame(S);
+
+  it("chronique révélée : sur-titre « Chronique · {catégorie} », titre, un paragraphe par ligne vide", () => {
+    expect(readerView(S, fresh, "lieu_depart")).toEqual({
+      id: "lieu_depart",
+      overline: "Chronique · Lieux",
+      title: "Le lieu de départ",
+      paragraphs: ["Premier paragraphe du lieu de départ.", "Second paragraphe du lieu de départ."],
+    });
+    expect(readerView(S, fresh, "perso_guide")?.overline).toBe("Chronique · Personnages et créatures");
+  });
+
+  it("chronique verrouillée, inconnue ou absente : rien à lire (même si une route la désigne)", () => {
+    expect(readerView(S, fresh, "lieu_plaine")).toBeNull();
+    expect(readerView(S, fresh, "inconnue")).toBeNull();
+    expect(readerView(S, fresh, "constructor")).toBeNull();
+    expect(readerView(S, fresh, undefined)).toBeNull();
+    const won = playStory(fresh, "c_plaine", "h_a", null, 0).state;
+    expect(readerView(S, won, "lieu_plaine")).toMatchObject({ title: "La plaine d'essai", overline: "Chronique · Lieux" });
+  });
+});
+
+describe("contrats — lieu, objet, libellés lus", () => {
+  const fresh = newGame(S);
+
+  it("le nom du lieu s'affiche dès le départ, même si sa fiche est encore verrouillée", () => {
+    expect(missionLocationName(S, "c_plaine")).toBe("La plaine d'essai");
+    expect(chronicleList(S, fresh, []).groups[0].rows.find((row) => row.id === "lieu_plaine")?.title).toBe("???");
+    expect(missionLocationName(S, "c_premier")).toBe("Le lieu de départ");
+    expect(missionLocationName(S, "c_sans_lieu")).toBeUndefined();
+    expect(missionLocationName(S, "inconnue")).toBeUndefined();
+    expect(spokenLocation("La plaine d'essai")).toBe(`Lieu${NBSP}: La plaine d'essai`);
+  });
+
+  it("pastille « Objet » : seulement si la récompense existe dans le contenu", () => {
+    expect(hasItemReward(S, S.missions.c_plaine)).toBe(true);
+    expect(hasItemReward(S, S.missions.c_gue)).toBe(false);
+    expect(hasItemReward(S, { ...S.missions.c_gue, itemReward: "disparu" })).toBe(false);
+  });
+
+  it("légende « Objet déjà obtenu » : par héros, après sa première réussite seulement", () => {
+    expect(ITEM_ALREADY_OWNED_NOTE).toBe("Objet déjà obtenu");
+    expect(ITEM_ONCE_PER_HERO_NOTE).toBe(`Objet${NBSP}: une fois par héros.`); // ux_ui.md §2.7, glossaire n° 30
+    const plaine = S.missions.c_plaine;
+    expect(Object.keys(S.heroes).map((id) => heroOwnsReward(S, fresh, plaine, id))).toEqual([false, false, false]);
+    const won = playStory(fresh, "c_plaine", "h_b", null, 0).state;
+    expect(Object.keys(S.heroes).map((id) => heroOwnsReward(S, won, plaine, id))).toEqual([false, true, false]);
+    const lost = playStory(fresh, "c_plaine", "h_b", null, 0.999).state;
+    expect(heroOwnsReward(S, lost, plaine, "h_b")).toBe(false);
+    // contrat sans objet, héros inconnu : jamais de légende
+    expect(heroOwnsReward(S, won, S.missions.c_gue, "h_b")).toBe(false);
+    expect(heroOwnsReward(S, won, plaine, "inconnu")).toBe(false);
+    // un objet de départ compte aussi (le héros ne le recevrait pas une seconde fois)
+    expect(heroOwnsReward(S, fresh, { ...plaine, itemReward: "arme_a" }, "h_a")).toBe(true);
+  });
+
+  it("meilleure chance : le meilleur héros libre et la meilleure approche, d'après le moteur", () => {
+    // sans choix : Le Héros C (puissance 20) contre la difficulté 5
+    expect(bestChance(S, fresh, S.missions.c_plaine)).toBe(estimateChance(S, fresh, "c_plaine", "h_c", null));
+    // avec choix : la meilleure approche (« En douceur ») ; le refus n'est pas une approche
+    expect(bestChance(S, fresh, S.missions.c_premier)).toBe(estimateChance(S, fresh, "c_premier", "h_c", "doux"));
+    // Le Héros C parti : le meilleur des héros restants (Héros A, 10 + 2)
+    const away = startMission(S, fresh, "c_sans_lieu", "h_c", null, T0, () => 0);
+    if (!away.ok) throw new Error(away.error);
+    expect(bestChance(S, away.state, S.missions.c_plaine)).toBe(estimateChance(S, away.state, "c_plaine", "h_a", null));
+    // personne de libre
+    let busy = away.state;
+    for (const heroId of ["h_a", "h_b"]) {
+      const next = startMission(S, busy, "c_sans_lieu", heroId, null, T0, () => 0);
+      if (!next.ok) throw new Error(next.error);
+      busy = next.state;
+    }
+    expect(bestChance(S, busy, S.missions.c_plaine)).toBeNull();
+  });
+
+  it("durée et récompenses lues : XP, or (singulier, pluriel, absent), objet", () => {
+    expect(spokenRewards(S, S.missions.c_plaine)).toBe(
+      `Durée${NBSP}: 45${NBSP}secondes. Récompenses${NBSP}: 30${NBSP}XP, 8${NBSP}pièces d'or, un objet`,
+    );
+    expect(spokenRewards(S, S.missions.c_tour)).toBe(
+      `Durée${NBSP}: 1${NBSP}minute 30${NBSP}secondes. Récompenses${NBSP}: 60${NBSP}XP, 1${NBSP}pièce d'or, un objet`,
+    );
+    expect(spokenRewards(S, S.missions.c_gue)).toBe(`Durée${NBSP}: 1${NBSP}minute. Récompenses${NBSP}: 25${NBSP}XP`);
+  });
+
+  it("libellé lu d'une carte : nom, « Contrat », lieu, durée, récompenses, choix, meilleure chance", () => {
+    // 20 / (20 + 5) = 80 %
+    expect(contractSpokenLabel(S, fresh, S.missions.c_plaine)).toBe(
+      `Le contrat des plaines. Contrat. Lieu${NBSP}: La plaine d'essai. Durée${NBSP}: 45${NBSP}secondes. ` +
+        `Récompenses${NBSP}: 30${NBSP}XP, 8${NBSP}pièces d'or, un objet. Meilleure chance${NBSP}: 80${NBSP}%, Favorable.`,
+    );
+    // 20 / (20 + 8 − 5) = 87 %
+    expect(contractSpokenLabel(S, fresh, S.missions.c_premier)).toBe(
+      `Le premier contrat. Contrat. Lieu${NBSP}: Le lieu de départ. Durée${NBSP}: 30${NBSP}secondes. ` +
+        `Récompenses${NBSP}: 20${NBSP}XP, 5${NBSP}pièces d'or. Un choix à faire. Meilleure chance${NBSP}: 87${NBSP}%, Favorable.`,
+    );
+    // sans lieu : pas de mention de lieu ; 20 / (20 + 4) = 83 %
+    expect(contractSpokenLabel(S, fresh, S.missions.c_sans_lieu)).toBe(
+      `Le contrat sans lieu. Contrat. Durée${NBSP}: 15${NBSP}secondes. Récompenses${NBSP}: 10${NBSP}XP, 3${NBSP}pièces d'or. ` +
+        `Meilleure chance${NBSP}: 83${NBSP}%, Favorable.`,
+    );
+  });
+
+  it("libellé lu d'une carte : réussites, instance en cours puis prête, aucun héros libre", () => {
+    const won = playStory(fresh, "c_plaine", "h_a", null, 0).state;
+    expect(contractSpokenLabel(S, won, S.missions.c_plaine)).toContain(`Favorable. Réussi 1${NBSP}fois.`);
+    const flying = startMission(S, won, "c_plaine", "h_c", null, T0 + 100_000, () => 0);
+    if (!flying.ok) throw new Error(flying.error);
+    // Le Héros C est parti : meilleure chance = Héros A, 12 / (12 + 5) = 71 %
+    expect(contractSpokenLabel(S, flying.state, S.missions.c_plaine)).toMatch(
+      new RegExp(`Meilleure chance${NBSP}: 71${NBSP}%, Favorable\\. Réussi 1${NBSP}fois\\. En cours${NBSP}: Le Héros C\\.$`),
+    );
+    const ready = tickMissions(flying.state, T0 + 200_000);
+    expect(contractSpokenLabel(S, ready, S.missions.c_plaine)).toMatch(new RegExp(`Résultat disponible${NBSP}: Le Héros C\\.$`));
+    let busy = ready;
+    for (const heroId of ["h_a", "h_b"]) {
+      const next = startMission(S, busy, "c_sans_lieu", heroId, null, T0 + 200_000, () => 0);
+      if (!next.ok) throw new Error(next.error);
+      busy = next.state;
+    }
+    expect(contractSpokenLabel(S, busy, S.missions.c_gue)).toBe(
+      `Le contrat du gué. Contrat. Lieu${NBSP}: Le gué d'essai. Durée${NBSP}: 1${NBSP}minute. Récompenses${NBSP}: 25${NBSP}XP. ` +
+        "Aucun héros libre pour l'instant.",
+    );
+  });
+
+  it("contrat verrouillé : nom, lieu, condition écrite en clair", () => {
+    expect(lockReason(S, fresh, S.missions.c_verrou)).toBe(`Pour débloquer${NBSP}: réussir «${NBSP}Le contrat de la tour${NBSP}».`);
+    expect(lockedContractSpokenLabel(S, fresh, S.missions.c_verrou)).toBe(
+      `Le contrat verrouillé. Contrat verrouillé. Lieu${NBSP}: La tour d'essai. ` +
+        `Pour débloquer${NBSP}: réussir «${NBSP}Le contrat de la tour${NBSP}».`,
+    );
+    // phrase de repli si le moteur ne donne pas de condition (cas limite)
+    expect(lockReason(S, fresh, S.missions.c_sans_lieu)).toBe("Ce contrat n'est pas encore disponible.");
+  });
+
+  it("liste : ordre des données, le premier contrat reste en tête, les verrouillés passent en dernier", () => {
+    const list = contractList(S, fresh);
+    expect(list.open.map((m) => m.id)).toEqual(["c_premier", "c_plaine", "c_tour", "c_gue", "c_sans_lieu"]);
+    expect(list.locked.map((m) => m.id)).toEqual(["c_verrou"]);
+    // débloqué : il reprend sa place dans l'ordre des données
+    const won = playStory(fresh, "c_tour", "h_c", null, 0).state;
+    const after = contractList(S, won);
+    expect(after.open.map((m) => m.id)).toEqual(["c_premier", "c_plaine", "c_verrou", "c_tour", "c_gue", "c_sans_lieu"]);
+    expect(after.locked).toEqual([]);
+    // mission en vol : un contrat reste dans la liste ouverte
+    const flying = startMission(S, fresh, "c_premier", "h_a", "doux", T0, () => 0);
+    expect(flying.ok && contractList(S, flying.state).open[0].id).toBe("c_premier");
+  });
+});
+
+describe("résultat — objet gagné, objet déjà obtenu, section « Débloqué »", () => {
+  const fresh = newGame(S);
+
+  it("première réussite : l'objet est gagné, « Équiper » puis « Équipé », et la fiche du lieu est annoncée", () => {
+    const first = playStory(fresh, "c_plaine", "h_a", null, 0);
+    expect(first.result.success).toBe(true);
+    expect(first.result.itemsGained).toEqual(["bijou_plaine"]);
+    expect(duplicateItemLine(S, first.result)).toBeNull();
+    expect(unlockLines(S, first.result.unlocked)).toEqual([
+      { key: "chronicle:lieu_plaine", kind: "chronicle", text: `Nouvelle chronique${NBSP}: La plaine d'essai` },
+    ]);
+    expect(gainedItemView(S, first.state, "h_a", "bijou_plaine")).toEqual({
+      itemId: "bijou_plaine",
+      name: "Bijou des plaines",
+      slot: "trinket",
+      detail: `Bijou · +3${NBSP}Puissance`,
+      spoken: `Objet gagné${NBSP}: Bijou des plaines, Bijou · +3${NBSP}Puissance`,
+      canEquip: true,
+      equipped: false,
+      buttonLabel: "Équiper",
+      buttonSpoken: "Équiper Bijou des plaines",
+    });
+    const equipped = equipItem(S, first.state, "h_a", "bijou_plaine");
+    expect(gainedItemView(S, equipped, "h_a", "bijou_plaine")).toMatchObject({
+      canEquip: true,
+      equipped: true,
+      buttonLabel: "Équipé",
+      buttonSpoken: "Bijou des plaines, objet équipé",
+    });
+  });
+
+  it("le calcul avant / après du moteur donne la même annonce que le résultat de la collecte", () => {
+    const first = playStory(fresh, "c_plaine", "h_a", null, 0);
+    const diff = diffUnlocks(unlockSnapshot(S, first.before), unlockSnapshot(S, first.state));
+    expect(diff).toEqual(first.result.unlocked);
+    expect(diff).toEqual({ missionIds: [], chronicleIds: ["lieu_plaine"] });
+    expect(unlockLines(S, diff).map((line) => line.text)).toEqual([`Nouvelle chronique${NBSP}: La plaine d'essai`]);
+  });
+
+  it("libellés d'objet neutres en genre : justes avec les noms féminins du contenu réel", () => {
+    // « Armure », « Dent », « Fiole », « Relique », « Épée » sont féminins : ni « …, équipé », ni « … : déjà obtenu ».
+    const result = (duplicateItem: string): MissionResult => ({ ...playStory(fresh, "c_plaine", "h_a", null, 0).result, duplicateItem });
+    expect(duplicateItemLine(realContent, result("armure_cuir"))).toBe(`Objet déjà obtenu${NBSP}: Armure de cuir.`);
+    expect(duplicateItemLine(realContent, result("dent_de_golem"))).toBe(`Objet déjà obtenu${NBSP}: Dent de golem.`);
+    expect(duplicateItemLine(realContent, result("relique_du_culte"))).toBe(`Objet déjà obtenu${NBSP}: Relique du culte.`);
+    const armored = equipItem(realContent, { ...newGame(realContent), heroes: { ...newGame(realContent).heroes, pierre: { ...newGame(realContent).heroes.pierre, inventory: ["marteau_fer", "armure_cuir"] } } }, "pierre", "armure_cuir");
+    expect(gainedItemView(realContent, armored, "pierre", "armure_cuir")).toMatchObject({ equipped: true, buttonLabel: "Équipé", buttonSpoken: "Armure de cuir, objet équipé" });
+    for (const item of Object.values(realContent.items)) {
+      const line = duplicateItemLine(realContent, result(item.id))!;
+      expect(line.startsWith(`${ITEM_ALREADY_OWNED_NOTE}${NBSP}: `)).toBe(true);
+      expect(line.endsWith(`${item.name}.`)).toBe(true);
+    }
+  });
+
+  it("deuxième réussite du même héros : « déjà obtenu », pas d'objet, plus d'annonce de chronique", () => {
+    const first = playStory(fresh, "c_plaine", "h_a", null, 0);
+    const second = playStory(first.state, "c_plaine", "h_a", null, 0, T0 + 100_000);
+    expect(second.result.success).toBe(true);
+    expect(second.result.itemsGained).toEqual([]);
+    expect(duplicateItemLine(S, second.result)).toBe(`Objet déjà obtenu${NBSP}: Bijou des plaines.`);
+    expect(unlockLines(S, second.result.unlocked)).toEqual([]);
+  });
+
+  it("réussite d'un autre héros : il gagne l'objet à son tour, mais la fiche est déjà révélée", () => {
+    const first = playStory(fresh, "c_plaine", "h_a", null, 0);
+    const other = playStory(first.state, "c_plaine", "h_b", null, 0, T0 + 100_000);
+    expect(other.result.itemsGained).toEqual(["bijou_plaine"]);
+    expect(duplicateItemLine(S, other.result)).toBeNull();
+    expect(unlockLines(S, other.result.unlocked)).toEqual([]);
+  });
+
+  it("échec : ni objet, ni « déjà obtenu », ni chronique", () => {
+    const failed = playStory(fresh, "c_plaine", "h_a", null, 0.999);
+    expect(failed.result.success).toBe(false);
+    expect(failed.result.itemsGained).toEqual([]);
+    expect(duplicateItemLine(S, failed.result)).toBeNull();
+    expect(unlockLines(S, failed.result.unlocked)).toEqual([]);
+    // l'échec ne consomme pas la révélation : la réussite suivante l'annonce
+    const retry = playStory(failed.state, "c_plaine", "h_a", null, 0, T0 + 100_000);
+    expect(unlockLines(S, retry.result.unlocked).map((line) => line.text)).toEqual([`Nouvelle chronique${NBSP}: La plaine d'essai`]);
+  });
+
+  it("contrat débloqué et chronique révélée par la même collecte : le contrat d'abord, la chronique ensuite", () => {
+    const tower = playStory(fresh, "c_tour", "h_c", null, 0);
+    expect(unlockLines(S, tower.result.unlocked)).toEqual([
+      { key: "mission:c_verrou", kind: "contract", text: `Débloqué${NBSP}: contrat «${NBSP}Le contrat verrouillé${NBSP}»` },
+      { key: "chronicle:lieu_tour", kind: "chronicle", text: `Nouvelle chronique${NBSP}: La tour d'essai` },
+    ]);
+  });
+
+  it("contrat sans lieu ni objet : aucune section « Débloqué »", () => {
+    const plain = playStory(fresh, "c_sans_lieu", "h_a", null, 0);
+    expect(plain.result.success).toBe(true);
+    expect(unlockLines(S, plain.result.unlocked)).toEqual([]);
+    expect(duplicateItemLine(S, plain.result)).toBeNull();
+  });
+
+  it("chapitre débloqué (contenu d'essai du moteur), identifiants disparus du contenu ignorés", () => {
+    expect(unlockLines(FIXTURE, { missionIds: ["h2", "inconnue"], chronicleIds: ["inconnue", "lieu_cache"] })).toEqual([
+      { key: "mission:h2", kind: "chapter", text: `Débloqué${NBSP}: chapitre${NBSP}2 — Étape 2` },
+      { key: "chronicle:lieu_cache", kind: "chronicle", text: `Nouvelle chronique${NBSP}: Lieu caché` },
+    ]);
+    expect(unlockLines(S, { missionIds: [], chronicleIds: [] })).toEqual([]);
+  });
+
+  it("objet disparu du contenu, héros inconnu : pas de ligne, pas de bouton", () => {
+    const first = playStory(fresh, "c_plaine", "h_a", null, 0);
+    expect(gainedItemView(S, first.state, "h_a", "disparu")).toBeNull();
+    expect(gainedItemView(S, first.state, "inconnu", "bijou_plaine")).toMatchObject({ canEquip: false, equipped: false });
+    expect(gainedItemView(S, fresh, "h_b", "bijou_plaine")).toMatchObject({ canEquip: false }); // pas dans son inventaire
+    expect(duplicateItemLine(S, { ...first.result, duplicateItem: "disparu" })).toBeNull();
   });
 });

@@ -2,42 +2,61 @@
 // Aucun import de React Native ni de src/data (le contenu est toujours passé en paramètre) : ce fichier
 // est testé sous node (shared.test.ts). Aucune règle de jeu ici : tout calcul vient de src/game.
 import {
+  CHANCE_BAND_LABELS,
+  CHRONICLE_CATEGORIES,
   accessCondition,
   activeInstanceOfMission,
+  activeInstancesOfMission,
   arcOf,
+  chanceBand,
   checkStart,
+  chroniclesOfCategory,
   eligibleHeroes,
   estimateChance,
   evalCondition,
   formatChance,
   formatDuration,
   heroNameInSentence,
+  isChronicleRevealed,
   isMaxLevel,
+  launchOptions,
   lookup,
+  missionLocation,
   missionStatus,
+  spokenDuration,
+  splitParagraphs,
+  statsOf,
   xpForLevel,
 } from "../game/engine";
 import type {
   ChoiceOptionDef,
   ChronicleCategory,
+  ChronicleDef,
+  ChronicleId,
   Condition,
   EquipmentSlot,
   GameContent,
   GameState,
   HeroId,
+  ItemId,
   MissionDef,
   MissionId,
   MissionInstance,
   MissionResult,
   OptionId,
   StartError,
+  Unlocks,
 } from "../game/engine";
+import type { Tab } from "../nav/nav";
 import type { NotificationPermission } from "../services/missionNotifications";
 
 const NBSP = "\u00A0";
 
 /** Nom du jeu tel qu'il est affiché (le même que `expo.name` dans app.json). */
 export const GAME_TITLE = "L'Âme des Dragons";
+
+/** Sous-titre de l'onglet Héros (antécédent pluriel : « tes héros … leur équipement »). */
+export const HEROES_SUBTITLE = "Gère tes héros et leur équipement";
 
 /** Libellés des emplacements d'équipement. */
 export const SLOT_LABELS: Record<EquipmentSlot, string> = { weapon: "Arme", armor: "Armure", trinket: "Bijou" };
@@ -133,6 +152,401 @@ export function describeLock(content: GameContent, state: GameState, mission: Mi
   if (unmet === null) return null;
   const prefix = mission.kind === "histoire" ? "Pour continuer" : "Pour débloquer";
   return `${prefix}${NBSP}: ${describeCondition(content, unmet)}.`;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Histoire : chroniques groupées par catégorie, pastille « Nouveau », lecteur, points des onglets
+// ---------------------------------------------------------------------------------------------------
+
+/**
+ * Sous-titre de l'onglet Histoire. Il ne promet que ce que le contenu contient : des chapitres s'il y a
+ * un récit (au moins un arc), sinon des fiches (au Jalon 1, l'onglet ne montre que des chroniques).
+ */
+export function storySubtitle(content: GameContent): string {
+  return content.arcs.length > 0 ? "Le livre, chapitre après chapitre" : "Le livre, fiche après fiche";
+}
+
+/** Ce qui s'affiche à la place du titre d'une chronique verrouillée (son vrai titre n'est jamais montré). */
+export const LOCKED_CHRONICLE_TITLE = "???";
+
+/** Texte de la pastille d'une chronique révélée et jamais ouverte. */
+export const NEW_BADGE_LABEL = "Nouveau";
+
+/** Phrase affichée tant qu'aucune chronique n'est révélée. */
+export const STORY_EMPTY_TEXT = `Rien à lire pour l'instant. Envoie un héros${NBSP}: il reviendra avec des histoires.`;
+
+/** Complément lu après « Histoire » sur l'onglet tant qu'une chronique révélée n'a pas été ouverte. */
+export const STORY_TAB_NEW_LABEL = "du nouveau à lire";
+
+/** Compteur « 3 / 7 » (insécable : il ne se coupe jamais en fin de ligne). */
+export function countLabel(done: number, total: number): string {
+  return `${done}${NBSP}/${NBSP}${total}`;
+}
+
+/** Première ligne du texte d'une chronique (son premier paragraphe) ; undefined si le texte est vide. */
+export function chronicleExcerpt(chronicle: ChronicleDef): string | undefined {
+  return splitParagraphs(chronicle.text)[0];
+}
+
+/** « Indice : … » d'une chronique verrouillée ; undefined si les données ne donnent pas d'indice. */
+export function chronicleHintLine(chronicle: ChronicleDef): string | undefined {
+  const hint = chronicle.hint?.trim() ?? "";
+  return hint === "" ? undefined : `Indice${NBSP}: ${hint}`;
+}
+
+/** Une ligne de l'onglet Histoire. Verrouillée : ni son titre ni son texte ne figurent ici. */
+export interface ChronicleRow {
+  id: ChronicleId;
+  revealed: boolean;
+  /** Titre de la chronique, ou « ??? » tant qu'elle est verrouillée. */
+  title: string;
+  /** Révélée : première ligne du texte. Verrouillée : « Indice : … » (absent sans indice). */
+  detail?: string;
+  /** Révélée et jamais ouverte : pastille « Nouveau ». Toujours faux pour une chronique verrouillée. */
+  isNew: boolean;
+  /** Libellé lu par le lecteur d'écran (la pastille et le cadenas y sont dits en mots). */
+  spoken: string;
+}
+
+export interface ChronicleGroup {
+  category: ChronicleCategory;
+  revealedCount: number;
+  total: number;
+  /** « Lieux · 3 / 7 » (affiché en capitales par le style de sur-titre). */
+  heading: string;
+  /** « Lieux, 3 sur 7 » */
+  spokenHeading: string;
+  /** Lignes révélées d'abord, verrouillées ensuite ; ordre des données dans chaque partie. */
+  rows: ChronicleRow[];
+}
+
+export interface ChronicleList {
+  revealedCount: number;
+  total: number;
+  /** « 3 / 7 » */
+  counter: string;
+  /** « Chroniques, 3 sur 7 » */
+  spokenCounter: string;
+  /** Une catégorie sans aucune chronique n'a pas de groupe. */
+  groups: ChronicleGroup[];
+}
+
+function chronicleRow(chronicle: ChronicleDef, revealed: boolean, seen: readonly string[]): ChronicleRow {
+  if (!revealed) {
+    const detail = chronicleHintLine(chronicle);
+    return {
+      id: chronicle.id,
+      revealed: false,
+      title: LOCKED_CHRONICLE_TITLE,
+      detail,
+      isNew: false,
+      spoken: detail !== undefined ? `Chronique verrouillée. ${detail}` : "Chronique verrouillée.",
+    };
+  }
+  const isNew = !seen.includes(chronicle.id);
+  return {
+    id: chronicle.id,
+    revealed: true,
+    title: chronicle.title,
+    detail: chronicleExcerpt(chronicle),
+    isNew,
+    spoken: isNew ? `${chronicle.title}, nouveau` : chronicle.title,
+  };
+}
+
+/**
+ * Bloc « Chroniques » de l'onglet Histoire : un groupe par catégorie (ordre du moteur, catégories vides
+ * masquées), les chroniques révélées d'abord. La révélation vient du moteur (`isChronicleRevealed`) ;
+ * `seenChronicleIds` vient des préférences (chroniques déjà ouvertes dans le lecteur).
+ */
+export function chronicleList(content: GameContent, state: GameState, seenChronicleIds: readonly string[]): ChronicleList {
+  const groups: ChronicleGroup[] = [];
+  for (const category of CHRONICLE_CATEGORIES) {
+    const all = chroniclesOfCategory(content, category);
+    if (all.length === 0) continue;
+    const revealed = all.filter((chronicle) => isChronicleRevealed(content, state, chronicle.id));
+    const locked = all.filter((chronicle) => !revealed.includes(chronicle));
+    const label = CHRONICLE_CATEGORY_LABELS[category];
+    groups.push({
+      category,
+      revealedCount: revealed.length,
+      total: all.length,
+      heading: `${label} · ${countLabel(revealed.length, all.length)}`,
+      spokenHeading: `${label}, ${revealed.length} sur ${all.length}`,
+      rows: [
+        ...revealed.map((chronicle) => chronicleRow(chronicle, true, seenChronicleIds)),
+        ...locked.map((chronicle) => chronicleRow(chronicle, false, seenChronicleIds)),
+      ],
+    });
+  }
+  const total = groups.reduce((sum, group) => sum + group.total, 0);
+  const revealedCount = groups.reduce((sum, group) => sum + group.revealedCount, 0);
+  return {
+    revealedCount,
+    total,
+    counter: countLabel(revealedCount, total),
+    spokenCounter: `Chroniques, ${revealedCount} sur ${total}`,
+    groups,
+  };
+}
+
+/** Vrai tant qu'une chronique révélée n'a jamais été ouverte (point « du nouveau » de l'onglet Histoire). */
+export function hasUnreadChronicle(content: GameContent, state: GameState, seenChronicleIds: readonly string[]): boolean {
+  return Object.keys(content.chronicles).some(
+    (id) => !seenChronicleIds.includes(id) && isChronicleRevealed(content, state, id),
+  );
+}
+
+/** Ce que le lecteur affiche pour une chronique. */
+export interface ReaderView {
+  id: ChronicleId;
+  /** « Chronique · Lieux » (affiché en capitales par le style de sur-titre). */
+  overline: string;
+  title: string;
+  paragraphs: string[];
+}
+
+/**
+ * Lecture d'une chronique. null si l'identifiant est absent, inconnu, ou si la chronique est encore
+ * verrouillée : une chronique verrouillée ne se lit pas, même si une route la désigne.
+ */
+export function readerView(content: GameContent, state: GameState, chronicleId: string | undefined): ReaderView | null {
+  const chronicle = lookup(content.chronicles, chronicleId);
+  if (chronicle === undefined || !isChronicleRevealed(content, state, chronicle.id)) return null;
+  return {
+    id: chronicle.id,
+    overline: `Chronique · ${CHRONICLE_CATEGORY_LABELS[chronicle.category]}`,
+    title: chronicle.title,
+    paragraphs: splitParagraphs(chronicle.text),
+  };
+}
+
+/** Pastille d'un onglet (même forme que `TabBadge` du kit, sans dépendre de React Native). */
+export interface TabBadgeView {
+  count?: number;
+  dot?: boolean;
+  label: string;
+}
+
+/** « 1 résultat à récupérer », « 3 résultats à récupérer ». */
+export function resultsLabel(count: number): string {
+  return count === 1 ? `1${NBSP}résultat à récupérer` : `${count}${NBSP}résultats à récupérer`;
+}
+
+/**
+ * Pastilles de la barre d'onglets : nombre de résultats à récupérer sur l'Accueil ; point « du nouveau »
+ * sur Histoire tant qu'une chronique révélée n'a pas été ouverte. Un onglet sans nouveauté est absent.
+ */
+export function tabBadges(
+  content: GameContent,
+  state: GameState,
+  seenChronicleIds: readonly string[],
+): Partial<Record<Tab, TabBadgeView>> {
+  const badges: Partial<Record<Tab, TabBadgeView>> = {};
+  const readyCount = state.missions.filter((instance) => instance.status === "ready").length;
+  if (readyCount > 0) badges.home = { count: readyCount, label: resultsLabel(readyCount) };
+  if (hasUnreadChronicle(content, state, seenChronicleIds)) badges.story = { dot: true, label: STORY_TAB_NEW_LABEL };
+  return badges;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Contrats : lieu, objet, libellés lus (liste et détail)
+// ---------------------------------------------------------------------------------------------------
+
+/** Légende d'un héros qui possède déjà l'objet du contrat (il ne le recevra pas une seconde fois). */
+export const ITEM_ALREADY_OWNED_NOTE = "Objet déjà obtenu";
+
+/** Légende du détail d'un contrat à objet (ux_ui.md §2.7, glossaire n° 30). */
+export const ITEM_ONCE_PER_HERO_NOTE = `Objet${NBSP}: une fois par héros.`;
+
+/**
+ * Nom du lieu d'une mission (titre de sa chronique de catégorie « lieu »), affiché dès le départ : c'est
+ * le nom de la destination, pas la fiche. undefined si la mission ne déclare pas de lieu.
+ */
+export function missionLocationName(content: GameContent, missionId: MissionId): string | undefined {
+  return missionLocation(content, missionId)?.title;
+}
+
+/** « Lieu : Les plaines » (lecteur d'écran : le pictogramme d'épingle n'est pas lu). */
+export function spokenLocation(locationName: string): string {
+  return `Lieu${NBSP}: ${locationName}`;
+}
+
+/** Vrai si la mission déclare une récompense d'objet connue du contenu (pastille « Objet »). */
+export function hasItemReward(content: GameContent, mission: MissionDef): boolean {
+  return lookup(content.items, mission.itemReward) !== undefined;
+}
+
+/** Vrai si ce héros possède déjà l'objet de la mission (légende « Objet déjà obtenu »). */
+export function heroOwnsReward(content: GameContent, state: GameState, mission: MissionDef, heroId: HeroId): boolean {
+  if (mission.itemReward === undefined || !hasItemReward(content, mission)) return false;
+  return lookup(state.heroes, heroId)?.inventory.includes(mission.itemReward) ?? false;
+}
+
+/**
+ * Meilleure chance de réussite parmi les héros libres (et, s'il y a un choix, parmi les approches) :
+ * c'est le calcul du moteur, simplement comparé. null si aucun héros libre ne peut mener la mission.
+ */
+export function bestChance(content: GameContent, state: GameState, mission: MissionDef): number | null {
+  const optionIds: (OptionId | null)[] =
+    mission.choice !== undefined ? launchOptions(mission).map((option) => option.id) : [null];
+  let best: number | null = null;
+  for (const heroId of eligibleHeroes(content, state, mission.id)) {
+    for (const optionId of optionIds) {
+      const chance = estimateChance(content, state, mission.id, heroId, optionId);
+      if (best === null || chance > best) best = chance;
+    }
+  }
+  return best;
+}
+
+/** « Durée : 45 secondes. Récompenses : 30 XP, 8 pièces d'or, un objet » (sans point final). */
+export function spokenRewards(content: GameContent, mission: MissionDef): string {
+  const rewards = [`${mission.xpReward}${NBSP}XP`];
+  if (mission.goldReward > 0) rewards.push(spokenGold(mission.goldReward));
+  if (hasItemReward(content, mission)) rewards.push("un objet");
+  return `Durée${NBSP}: ${spokenDuration(mission.durationSec)}. Récompenses${NBSP}: ${rewards.join(", ")}`;
+}
+
+/**
+ * Libellé lu d'une carte de contrat ouverte : nom, « Contrat », lieu, durée, récompenses, choix,
+ * meilleure chance, réussites, instances en vol. Une carte = un seul élément pour le lecteur d'écran.
+ */
+export function contractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef): string {
+  const spoken: string[] = [mission.name, "Contrat"];
+  const location = missionLocationName(content, mission.id);
+  if (location !== undefined) spoken.push(spokenLocation(location));
+  spoken.push(spokenRewards(content, mission));
+  if (mission.choice !== undefined) spoken.push("Un choix à faire");
+  const best = bestChance(content, state, mission);
+  spoken.push(
+    best !== null
+      ? `Meilleure chance${NBSP}: ${formatChance(best)}, ${CHANCE_BAND_LABELS[chanceBand(best)]}`
+      : "Aucun héros libre pour l'instant",
+  );
+  const successes = statsOf(state, mission.id).successes;
+  if (successes > 0) spoken.push(`Réussi ${successes}${NBSP}fois`);
+  for (const instance of activeInstancesOfMission(state, mission.id)) {
+    const heroName = lookup(content.heroes, instance.heroId)?.name ?? "Un héros";
+    spoken.push(`${instance.status === "ready" ? "Résultat disponible" : "En cours"}${NBSP}: ${heroName}`);
+  }
+  return `${spoken.join(". ")}.`;
+}
+
+/** Libellé lu d'une carte de contrat verrouillée : nom, lieu, condition écrite en clair. */
+export function lockedContractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef): string {
+  const spoken: string[] = [mission.name, "Contrat verrouillé"];
+  const location = missionLocationName(content, mission.id);
+  if (location !== undefined) spoken.push(spokenLocation(location));
+  return `${spoken.join(". ")}. ${lockReason(content, state, mission)}`;
+}
+
+/** Condition d'un contrat verrouillé, écrite en clair (phrase de repli si le moteur n'en donne pas). */
+export function lockReason(content: GameContent, state: GameState, mission: MissionDef): string {
+  return describeLock(content, state, mission) ?? "Ce contrat n'est pas encore disponible.";
+}
+
+/** Contrats de l'onglet Missions : ordre des données, les contrats verrouillés en dernier. */
+export function contractList(content: GameContent, state: GameState): { open: MissionDef[]; locked: MissionDef[] } {
+  const contracts = Object.values(content.missions).filter((mission) => mission.kind === "contrat");
+  const isLocked = (mission: MissionDef): boolean => missionStatus(content, state, mission.id) === "locked";
+  return { open: contracts.filter((mission) => !isLocked(mission)), locked: contracts.filter(isLocked) };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Résultat : objets gagnés, objet déjà possédé, section « Débloqué »
+// ---------------------------------------------------------------------------------------------------
+
+/** Ce que l'écran Résultat affiche pour un objet gagné. */
+export interface GainedItemView {
+  itemId: ItemId;
+  name: string;
+  slot: EquipmentSlot;
+  /** « Bijou · +3 Puissance » */
+  detail: string;
+  /** « Objet gagné : Dent de golem, Bijou · +3 Puissance » */
+  spoken: string;
+  /** Le héros a bien l'objet dans son inventaire : le bouton « Équiper » est proposé. */
+  canEquip: boolean;
+  /** L'objet occupe déjà son emplacement : le bouton devient « Équipé », désactivé. */
+  equipped: boolean;
+  /** « Équiper » ou « Équipé ». */
+  buttonLabel: string;
+  /** « Équiper Dent de golem » ou « Dent de golem, objet équipé » (formule neutre : le nom peut être féminin). */
+  buttonSpoken: string;
+}
+
+/** Ligne d'un objet gagné ; null si l'objet n'existe plus dans le contenu. */
+export function gainedItemView(content: GameContent, state: GameState, heroId: HeroId, itemId: ItemId): GainedItemView | null {
+  const item = lookup(content.items, itemId);
+  if (item === undefined) return null;
+  const hero = lookup(state.heroes, heroId);
+  const canEquip = hero !== undefined && hero.inventory.includes(itemId);
+  const equipped = hero !== undefined && hero.equipped[item.slot] === itemId;
+  const detail = `${SLOT_LABELS[item.slot]} · +${item.powerBonus}${NBSP}Puissance`;
+  return {
+    itemId,
+    name: item.name,
+    slot: item.slot,
+    detail,
+    spoken: `Objet gagné${NBSP}: ${item.name}, ${detail}`,
+    canEquip,
+    equipped,
+    buttonLabel: equipped ? "Équipé" : "Équiper",
+    buttonSpoken: equipped ? `${item.name}, objet équipé` : `Équiper ${item.name}`,
+  };
+}
+
+/**
+ * « Objet déjà obtenu : Dent de golem. » quand la récompense d'objet n'a pas été redonnée ; null sinon.
+ * Formule neutre en genre (« Dent », « Armure », « Relique » sont féminins) : elle reprend la légende du détail.
+ */
+export function duplicateItemLine(content: GameContent, result: MissionResult): string | null {
+  const item = lookup(content.items, result.duplicateItem);
+  return item === undefined ? null : `${ITEM_ALREADY_OWNED_NOTE}${NBSP}: ${item.name}.`;
+}
+
+/** « contrat « Le troll des ruines » », ou « chapitre 3 — Titre » pour une mission d'histoire. */
+function unlockedMissionLabel(content: GameContent, mission: MissionDef): string {
+  if (mission.kind === "contrat") return `contrat «${NBSP}${mission.name}${NBSP}»`;
+  const arc = arcOf(content, mission.id);
+  if (arc === undefined) return `«${NBSP}${mission.name}${NBSP}»`;
+  return `chapitre${NBSP}${arc.missionIds.indexOf(mission.id) + 1} — ${mission.name}`;
+}
+
+export type UnlockLineKind = "chapter" | "contract" | "chronicle";
+
+/** Une ligne de la section « Débloqué » de l'écran Résultat. */
+export interface UnlockLine {
+  /** Clé stable (« mission:… », « chronicle:… »). */
+  key: string;
+  kind: UnlockLineKind;
+  /** « Débloqué : contrat « … » » ou « Nouvelle chronique : … » */
+  text: string;
+}
+
+/**
+ * Section « Débloqué » : ce que la collecte vient d'ouvrir, d'après la différence avant / après calculée
+ * par le moteur (`MissionResult.unlocked`, ou `diffUnlocks(unlockSnapshot(avant), unlockSnapshot(après))`).
+ * Missions d'abord, chroniques ensuite ; un identifiant disparu du contenu est ignoré. Vide = pas de section.
+ */
+export function unlockLines(content: GameContent, unlocked: Unlocks): UnlockLine[] {
+  const lines: UnlockLine[] = [];
+  for (const id of unlocked.missionIds) {
+    const mission = lookup(content.missions, id);
+    if (mission === undefined) continue;
+    lines.push({
+      key: `mission:${mission.id}`,
+      kind: mission.kind === "histoire" ? "chapter" : "contract",
+      text: `Débloqué${NBSP}: ${unlockedMissionLabel(content, mission)}`,
+    });
+  }
+  for (const id of unlocked.chronicleIds) {
+    const chronicle = lookup(content.chronicles, id);
+    if (chronicle === undefined) continue;
+    lines.push({ key: `chronicle:${chronicle.id}`, kind: "chronicle", text: `Nouvelle chronique${NBSP}: ${chronicle.title}` });
+  }
+  return lines;
 }
 
 // ---------------------------------------------------------------------------------------------------

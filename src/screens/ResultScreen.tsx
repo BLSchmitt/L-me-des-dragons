@@ -4,6 +4,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import type { IconName } from "../components";
 import {
   AppText,
   Badge,
@@ -19,26 +20,22 @@ import {
   useReduceMotion,
 } from "../components";
 import { content } from "../data";
-import { arcOf, findOption, isMaxLevel, lookup, splitParagraphs, xpForLevel } from "../game/engine";
-import type { ChronicleDef, GameState, ItemId, MissionDef, MissionResult } from "../game/engine";
+import { findOption, isMaxLevel, lookup, splitParagraphs, xpForLevel } from "../game/engine";
+import type { GameState, ItemId, MissionResult } from "../game/engine";
 import { useNav } from "../nav";
 import type { Route } from "../nav";
 import { equip, useGame } from "../state/store";
 import { border, color, motion, space } from "../theme";
-import { SLOT_LABELS, missionOverline, piecesLabel, resultOffersRetry } from "./shared";
+import { duplicateItemLine, gainedItemView, missionOverline, piecesLabel, resultOffersRetry, unlockLines } from "./shared";
+import type { UnlockLineKind } from "./shared";
 
 const NBSP = "\u00A0";
 
 /** Taille des pictogrammes de ligne (celle des lignes `StatRow` du kit). */
 const ROW_ICON = 20;
 
-/** « contrat « Le troll des ruines » », ou « chapitre 3 — Titre » pour une mission d'histoire. */
-function unlockedMissionLabel(mission: MissionDef): string {
-  if (mission.kind === "contrat") return `contrat «${NBSP}${mission.name}${NBSP}»`;
-  const arc = arcOf(content, mission.id);
-  if (arc === undefined) return `«${NBSP}${mission.name}${NBSP}»`;
-  return `chapitre${NBSP}${arc.missionIds.indexOf(mission.id) + 1} — ${mission.name}`;
-}
+/** Pictogramme d'une ligne « Débloqué » : livre pour un chapitre ou une chronique, fanion pour un contrat. */
+const UNLOCK_ICON: Record<UnlockLineKind, IconName> = { chapter: "story", chronicle: "story", contract: "missions" };
 
 // ---------------------------------------------------------------------------------------------------
 // Expérience : barre animée de l'état d'avant vers l'état d'après (valeurs fournies par le moteur)
@@ -117,29 +114,33 @@ function XpGain({ result, heroName }: { result: MissionResult; heroName: string 
   // La phrase de montée de niveau finit déjà par « ! » : pas de point final après elle.
   const spokenLabel = leveled ? `${spoken.join(". ")}. ${levelUpText}` : `${spoken.join(". ")}.`;
 
+  // Un seul élément lu : le bloc porte le libellé complet, et son contenu (ligne « Expérience » et barre,
+  // eux-mêmes accessibles ailleurs) est retiré de l'arbre d'accessibilité pour ne pas être lu une seconde fois.
   return (
-    <View accessible accessibilityLabel={spokenLabel} style={styles.xp}>
-      <StatRow
-        label="Expérience"
-        value={maxedBefore ? "Niveau maximum" : `+${result.xpGained}${NBSP}XP`}
-        valueStyle={maxedBefore ? "strong" : "stat"}
-        icon="xp"
-        iconColor={color.verd300}
-      />
-      <ProgressBar tone="xp" value={barValue} animated={phase !== "emptied"} testID="result-xp-bar" />
-      <View style={styles.xpLegend}>
-        <AppText variant="caption" color={color.parch300}>
-          {`Niveau${NBSP}${level}`}
-        </AppText>
-        <AppText variant="caption" color={color.parch300} style={styles.tabular}>
-          {progressText}
-        </AppText>
+    <View accessible accessibilityLabel={spokenLabel} testID="result-xp">
+      <View importantForAccessibility="no-hide-descendants" style={styles.xp}>
+        <StatRow
+          label="Expérience"
+          value={maxedBefore ? "Niveau maximum" : `+${result.xpGained}${NBSP}XP`}
+          valueStyle={maxedBefore ? "strong" : "stat"}
+          icon="xp"
+          iconColor={color.verd300}
+        />
+        <ProgressBar tone="xp" value={barValue} animated={phase !== "emptied"} testID="result-xp-bar" />
+        <View style={styles.xpLegend}>
+          <AppText variant="caption" color={color.parch300}>
+            {`Niveau${NBSP}${level}`}
+          </AppText>
+          <AppText variant="caption" color={color.parch300} style={styles.tabular}>
+            {progressText}
+          </AppText>
+        </View>
+        {leveled && showAfter && (
+          <AppText variant="bodyStrong" color={color.brass300} testID="result-level-up">
+            {levelUpText}
+          </AppText>
+        )}
       </View>
-      {leveled && showAfter && (
-        <AppText variant="bodyStrong" color={color.brass300} testID="result-level-up">
-          {levelUpText}
-        </AppText>
-      )}
     </View>
   );
 }
@@ -149,29 +150,25 @@ function XpGain({ result, heroName }: { result: MissionResult; heroName: string 
 // ---------------------------------------------------------------------------------------------------
 
 function GainedItem({ itemId, heroId, state }: { itemId: ItemId; heroId: string; state: GameState }): React.JSX.Element | null {
-  const item = lookup(content.items, itemId);
-  if (item === undefined) return null;
-  const hero = lookup(state.heroes, heroId);
-  const equipped = hero?.equipped[item.slot] === itemId;
-  const canEquip = hero !== undefined && hero.inventory.includes(itemId);
-  const detail = `${SLOT_LABELS[item.slot]} · +${item.powerBonus}${NBSP}Puissance`;
+  const view = gainedItemView(content, state, heroId, itemId);
+  if (view === null) return null;
   return (
-    <View style={[styles.item, styles.divider]}>
-      <Icon name={item.slot} size={ROW_ICON} color={color.parch300} />
-      <View accessible accessibilityLabel={`Objet gagné${NBSP}: ${item.name}, ${detail}`} style={styles.fill}>
-        <AppText variant="bodyStrong">{item.name}</AppText>
+    <View style={[styles.item, styles.divider]} testID={`result-item-${itemId}`}>
+      <Icon name={view.slot} size={ROW_ICON} color={color.parch300} />
+      <View accessible accessibilityLabel={view.spoken} style={styles.fill}>
+        <AppText variant="bodyStrong">{view.name}</AppText>
         <AppText variant="caption" color={color.parch300}>
-          {detail}
+          {view.detail}
         </AppText>
       </View>
-      {canEquip && (
+      {view.canEquip && (
         <TextButton
-          label={equipped ? "Équipé" : "Équiper"}
+          label={view.buttonLabel}
           onPress={() => {
             equip(heroId, itemId);
           }}
-          disabled={equipped}
-          accessibilityLabel={equipped ? `${item.name}, équipé` : `Équiper ${item.name}`}
+          disabled={view.equipped}
+          accessibilityLabel={view.buttonSpoken}
           testID={`result-equip-${itemId}`}
         />
       )}
@@ -221,13 +218,9 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
     else replace({ name: "missionDetail", missionId: result.missionId });
   };
 
-  const unlockedMissions = result.unlocked.missionIds
-    .map((id) => lookup(content.missions, id))
-    .filter((def): def is MissionDef => def !== undefined);
-  const unlockedChronicles = result.unlocked.chronicleIds
-    .map((id) => lookup(content.chronicles, id))
-    .filter((def): def is ChronicleDef => def !== undefined);
-  const duplicate = lookup(content.items, result.duplicateItem);
+  // « Débloqué » : la différence avant / après calculée par le moteur à la collecte, mise en phrases.
+  const unlocked = unlockLines(content, result.unlocked);
+  const duplicateLine = duplicateItemLine(content, result);
 
   const plateSpoken = [outcomeLabel, overline, missionName, `${heroName} est de retour`];
   if (option !== undefined) plateSpoken.push(`Ton choix${NBSP}: ${option.label}`);
@@ -298,9 +291,9 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
         {result.itemsGained.map((itemId) => (
           <GainedItem key={itemId} itemId={itemId} heroId={result.heroId} state={state} />
         ))}
-        {duplicate !== undefined && (
-          <AppText variant="caption" color={color.parch300} style={[styles.note, styles.divider]}>
-            {`${duplicate.name}${NBSP}: déjà obtenu.`}
+        {duplicateLine !== null && (
+          <AppText variant="caption" color={color.parch300} style={[styles.note, styles.divider]} testID="result-duplicate">
+            {duplicateLine}
           </AppText>
         )}
         {!result.success && (
@@ -310,24 +303,16 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
         )}
       </Card>
 
-      {(unlockedMissions.length > 0 || unlockedChronicles.length > 0) && (
+      {unlocked.length > 0 && (
         <>
           <SectionHeader title="Débloqué" />
-          <Card>
+          <Card testID="result-unlocked">
             <View style={styles.unlocked}>
-              {unlockedMissions.map((def) => (
-                <View key={`mission:${def.id}`} style={styles.unlockedRow}>
-                  <Icon name={def.kind === "histoire" ? "story" : "missions"} size={ROW_ICON} color={color.copper300} />
+              {unlocked.map((line) => (
+                <View key={line.key} accessible accessibilityLabel={line.text} style={styles.unlockedRow}>
+                  <Icon name={UNLOCK_ICON[line.kind]} size={ROW_ICON} color={color.copper300} />
                   <AppText variant="body" style={styles.fill}>
-                    {`Débloqué${NBSP}: ${unlockedMissionLabel(def)}`}
-                  </AppText>
-                </View>
-              ))}
-              {unlockedChronicles.map((def) => (
-                <View key={`chronicle:${def.id}`} style={styles.unlockedRow}>
-                  <Icon name="story" size={ROW_ICON} color={color.copper300} />
-                  <AppText variant="body" style={styles.fill}>
-                    {`Nouvelle chronique${NBSP}: ${def.title}`}
+                    {line.text}
                   </AppText>
                 </View>
               ))}

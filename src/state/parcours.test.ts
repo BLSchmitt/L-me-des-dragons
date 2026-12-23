@@ -2,6 +2,8 @@
 // horloge et hasard simulés (aucun import de React Native ni d'expo-*).
 //   Missions → « Le camp des gnolls » → « Attaquer de nuit » → Pierre → Lancer (30 s) → fermer →
 //   rouvrir → résultat disponible → récupérer → XP et or visibles.
+// Depuis le Jalon 1, la réussite de ce contrat donne aussi l'armure de cuir (une fois par héros) et
+// révèle la fiche « La route des Messagers » : la suite du Jalon 1 est dans parcours_jalon1.test.ts.
 // Un « redémarrage » = un nouveau store sur le même stockage (même téléphone, mémoire neuve).
 import { content } from "../data";
 import {
@@ -112,7 +114,7 @@ describe("parcours officiel de bout en bout (contenu réel, store pur)", () => {
     expect(events.map((e) => e.type)).toEqual(["hydrated", "launched", "ready"]);
     expect(store.getState().heroes[HERO]).toEqual(before);
 
-    // Collecte : réussite, + 20 XP, + 5 pièces.
+    // Collecte : réussite, + 20 XP, + 5 pièces ; Jalon 1 : l'armure de cuir et la fiche du lieu.
     t.clock.now = T0 + 31_000;
     const result = store.collectMission(instance.id);
     expect(result).toMatchObject({
@@ -122,16 +124,20 @@ describe("parcours officiel de bout en bout (contenu réel, store pur)", () => {
       success: true,
       xpGained: 20,
       goldGained: 5,
-      itemsGained: [],
+      itemsGained: ["armure_cuir"],
       duplicateItem: null,
       leveledUp: false,
       levelBefore: 1,
       xpBefore: 0,
       levelAfter: 1,
       xpAfter: 20,
+      unlocked: { missionIds: [], chronicleIds: ["lieu_route_des_messagers"] },
     });
     const after = store.getState();
     expect(after.heroes[HERO]).toMatchObject({ level: 1, xp: 20, gold: 15 });
+    // L'armure est dans l'inventaire de Pierre, pas encore équipée (c'est au joueur de l'équiper).
+    expect(after.heroes[HERO].inventory).toEqual(["marteau_fer", "armure_cuir"]);
+    expect(after.heroes[HERO].equipped).toEqual({ weapon: "marteau_fer" });
     expect(after.missions).toEqual([]);
     expect(after.stats[MISSION]).toEqual({ successes: 1, failures: 0, declines: 0 });
     expect(after.journal).toEqual([{ at: T0 + 31_000, missionId: MISSION, heroId: HERO, optionId: OPTION, outcome: "success" }]);
@@ -227,8 +233,15 @@ describe("parcours officiel de bout en bout (contenu réel, store pur)", () => {
     const second = await t.boot();
     expect(second.store.getState().missions[0]).toEqual({ ...instance, status: "ready" });
     const result = second.store.collectMission(instance.id);
-    expect(result).toMatchObject({ success: false, xpGained: 6, goldGained: 0, itemsGained: [] });
-    expect(second.store.getState().heroes[HERO]).toMatchObject({ level: 1, xp: 6, gold: 10 });
+    expect(result).toMatchObject({
+      success: false,
+      xpGained: 6,
+      goldGained: 0,
+      itemsGained: [],
+      duplicateItem: null,
+      unlocked: { missionIds: [], chronicleIds: [] },
+    });
+    expect(second.store.getState().heroes[HERO]).toMatchObject({ level: 1, xp: 6, gold: 10, inventory: ["marteau_fer"] });
     expect(second.store.getState().stats[MISSION]).toEqual({ successes: 0, failures: 1, declines: 0 });
     // Un contrat échoué se retente tout de suite.
     expect(checkStart(content, second.store.getState(), MISSION, HERO, OPTION)).toBeNull();

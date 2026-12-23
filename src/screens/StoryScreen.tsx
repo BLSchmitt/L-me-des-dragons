@@ -1,7 +1,7 @@
-// Onglet Histoire : les chroniques, groupées par catégorie, avec compteur n / m. Une chronique
-// verrouillée ne montre jamais son titre (« ??? » + indice) ; une chronique révélée et jamais ouverte
-// porte la pastille « Nouveau ». Tout est dérivé du contenu et de l'état : aux Fondations la liste
-// est vide et l'écran affiche son état vide.
+// Onglet Histoire (Jalon 1) : le bloc « Chroniques », groupé par catégorie, avec compteur n / total.
+// Dans un groupe, les chroniques révélées d'abord ; une chronique verrouillée ne montre jamais son titre
+// (« ??? » + indice) ; une chronique révélée et jamais ouverte porte la pastille « Nouveau ».
+// Tout est dérivé du contenu et de l'état. Pas de récit, pas de segments, pas de cartes « À venir ».
 import React from "react";
 import type { Ref } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -9,37 +9,37 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { AppHeader, AppText, Badge, Card, EmptyState, Icon, ScreenFrame, SectionHeader } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
-import { CHRONICLE_CATEGORIES, chroniclesOfCategory, isChronicleRevealed, splitParagraphs } from "../game/engine";
-import type { ChronicleDef } from "../game/engine";
 import { useNavActions } from "../nav";
 import { useGame, usePrefs } from "../state/store";
 import { border, color, size, space } from "../theme";
-import { CHRONICLE_CATEGORY_LABELS } from "./shared";
+import { NEW_BADGE_LABEL, STORY_EMPTY_TEXT, chronicleList, storySubtitle } from "./shared";
+import type { ChronicleRow } from "./shared";
 
-interface RevealedRowProps {
-  chronicle: ChronicleDef;
-  isNew: boolean;
+// Les lignes (titre ou « ??? », première ligne ou indice, pastille, libellé lu) sont calculées par
+// `chronicleList` (./shared, pur et testé) : ce fichier ne fait que les dessiner.
+
+interface RowProps {
+  row: ChronicleRow;
   divider: boolean;
-  onOpen: (chronicleId: string) => void;
 }
 
-function RevealedRow({ chronicle, isNew, divider, onOpen }: RevealedRowProps): React.JSX.Element {
-  const excerpt = splitParagraphs(chronicle.text)[0];
+function RevealedRow({ row, divider, onOpen }: RowProps & { onOpen: (chronicleId: string) => void }): React.JSX.Element {
   return (
     <Pressable
-      onPress={() => onOpen(chronicle.id)}
+      onPress={() => onOpen(row.id)}
       accessibilityRole="button"
-      accessibilityLabel={isNew ? `${chronicle.title}, nouveau` : chronicle.title}
+      accessibilityLabel={row.spoken}
       accessibilityHint="Ouvre la chronique"
       android_ripple={{ color: color.ripple }}
+      testID={`chronicle-${row.id}`}
       style={[styles.row, divider && styles.divider]}
     >
       <View style={styles.rowTexts}>
-        {isNew && <Badge tone="copper" variant="solid" label="Nouveau" />}
-        <AppText variant="bodyStrong">{chronicle.title}</AppText>
-        {excerpt !== undefined && (
+        {row.isNew && <Badge tone="copper" variant="solid" label={NEW_BADGE_LABEL} />}
+        <AppText variant="bodyStrong">{row.title}</AppText>
+        {row.detail !== undefined && (
           <AppText variant="caption" color={color.parch300} numberOfLines={1}>
-            {excerpt}
+            {row.detail}
           </AppText>
         )}
       </View>
@@ -48,22 +48,23 @@ function RevealedRow({ chronicle, isNew, divider, onOpen }: RevealedRowProps): R
   );
 }
 
-function LockedRow({ chronicle, divider }: { chronicle: ChronicleDef; divider: boolean }): React.JSX.Element {
-  const hint = chronicle.hint !== undefined && chronicle.hint !== "" ? `Indice\u00A0: ${chronicle.hint}` : undefined;
+/** Chronique verrouillée : cadenas, « ??? », indice. Jamais le titre ; pas d'appui. */
+function LockedRow({ row, divider }: RowProps): React.JSX.Element {
   return (
     <View
       accessible
-      accessibilityLabel={hint !== undefined ? `Chronique verrouillée. ${hint}` : "Chronique verrouillée."}
+      accessibilityLabel={row.spoken}
+      testID={`chronicle-locked-${row.id}`}
       style={[styles.row, styles.rowStatic, divider && styles.divider]}
     >
       <Icon name="lock" size={size.iconSmall} color={color.parch500} />
       <View style={styles.rowTexts}>
         <AppText variant="bodyStrong" color={color.parch500}>
-          ???
+          {row.title}
         </AppText>
-        {hint !== undefined && (
+        {row.detail !== undefined && (
           <AppText variant="caption" color={color.parch500}>
-            {hint}
+            {row.detail}
           </AppText>
         )}
       </View>
@@ -81,25 +82,17 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
   const prefs = usePrefs();
   const { push } = useNavActions();
 
-  // Un groupe par catégorie, dans l'ordre du moteur ; dans un groupe, les chroniques révélées d'abord.
-  const groups = CHRONICLE_CATEGORIES.map((category) => {
-    const all = chroniclesOfCategory(content, category);
-    const revealed = all.filter((chronicle) => isChronicleRevealed(content, game, chronicle.id));
-    const locked = all.filter((chronicle) => !revealed.includes(chronicle));
-    return { category, total: all.length, revealed, locked };
-  }).filter((group) => group.total > 0);
-
-  const total = groups.reduce((sum, group) => sum + group.total, 0);
-  const revealedCount = groups.reduce((sum, group) => sum + group.revealed.length, 0);
+  const list = chronicleList(content, game, prefs.seenChronicleIds);
   const open = (chronicleId: string): void => push({ name: "reader", chronicleId });
 
   return (
     <ScreenFrame
       scrollRef={scrollRef}
       bottomInset={false}
-      header={<AppHeader large title="Histoire" subtitle="Le livre, chapitre après chapitre" />}
+      header={<AppHeader large title="Histoire" subtitle={storySubtitle(content)} />}
+      testID="story-screen"
     >
-      {total === 0 ? (
+      {list.total === 0 ? (
         <EmptyState
           icon="story"
           title="Rien à lire pour l'instant"
@@ -108,45 +101,32 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
         />
       ) : (
         <>
-          <SectionHeader
-            title="Chroniques"
-            count={`${revealedCount} / ${total}`}
-            accessibilityLabel={`Chroniques, ${revealedCount} sur ${total}`}
-          />
-          {revealedCount === 0 && (
+          <SectionHeader title="Chroniques" count={list.counter} accessibilityLabel={list.spokenCounter} />
+          {list.revealedCount === 0 && (
             <AppText variant="caption" color={color.parch300} style={styles.note}>
-              {"Rien à lire pour l'instant. Envoie un héros\u00A0: il reviendra avec des histoires."}
+              {STORY_EMPTY_TEXT}
             </AppText>
           )}
           <View style={styles.groups}>
-            {groups.map((group) => (
+            {list.groups.map((group) => (
               <View key={group.category}>
                 <AppText
                   variant="overline"
                   color={color.copper300}
                   accessibilityRole="header"
-                  accessibilityLabel={`${CHRONICLE_CATEGORY_LABELS[group.category]}, ${group.revealed.length} sur ${group.total}`}
+                  accessibilityLabel={group.spokenHeading}
                   style={styles.groupTitle}
                 >
-                  {`${CHRONICLE_CATEGORY_LABELS[group.category]} · ${group.revealed.length} / ${group.total}`}
+                  {group.heading}
                 </AppText>
                 <Card style={styles.groupCard}>
-                  {group.revealed.map((chronicle, index) => (
-                    <RevealedRow
-                      key={chronicle.id}
-                      chronicle={chronicle}
-                      isNew={!prefs.seenChronicleIds.includes(chronicle.id)}
-                      divider={index > 0}
-                      onOpen={open}
-                    />
-                  ))}
-                  {group.locked.map((chronicle, index) => (
-                    <LockedRow
-                      key={chronicle.id}
-                      chronicle={chronicle}
-                      divider={index + group.revealed.length > 0}
-                    />
-                  ))}
+                  {group.rows.map((row, index) =>
+                    row.revealed ? (
+                      <RevealedRow key={row.id} row={row} divider={index > 0} onOpen={open} />
+                    ) : (
+                      <LockedRow key={row.id} row={row} divider={index > 0} />
+                    ),
+                  )}
                 </Card>
               </View>
             ))}

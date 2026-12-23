@@ -32,7 +32,10 @@ export interface ScreenFrameProps {
    * Faux si une barre d'onglets est dessinée sous le cadre par le parent.
    */
   bottomInset?: boolean;
-  /** Barre de défilement visible (défaut : faux ; vrai sur les écrans de lecture). */
+  /**
+   * Barre de défilement visible et permanente quand le contenu dépasse l'écran
+   * (défaut : faux ; vrai sur les écrans de lecture).
+   */
   showsScrollIndicator?: boolean;
   /** Accès au `ScrollView` (remonter en haut quand l'onglet actif est rechoisi). */
   scrollRef?: Ref<ScreenScrollRef>;
@@ -81,6 +84,8 @@ export function ScreenFrame({
               style={styles.fill}
               contentContainerStyle={[styles.scrollContent, { paddingBottom: space.s24 + ownBottomInset }]}
               showsVerticalScrollIndicator={showsScrollIndicator}
+              // Android : la barre ne s'efface pas après le défilement (écrans de lecture).
+              persistentScrollbar={showsScrollIndicator}
               keyboardShouldPersistTaps="handled"
             >
               <View style={[styles.column, padded && styles.padded, contentStyle]}>{children}</View>
