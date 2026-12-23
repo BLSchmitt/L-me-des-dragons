@@ -4,13 +4,14 @@
 // d'écriture du moteur (les fonctions de lecture du moteur, elles, s'utilisent librement avec `content`).
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { content } from "../data";
 import type { LoadResult } from "../game/save";
 import type { EquipmentSlot, GameState, HeroId, ItemId, MissionId, MissionResult, OptionId } from "../game/types";
 import { expoNotifications, isAppActive, openSystemSettings } from "../services/notifications";
 import type { NotificationPermission } from "../services/missionNotifications";
+import { PREFS_KEY, SAVE_KEY } from "./createGameStore";
 import type { GameEvent, Hydration, LaunchResult } from "./createGameStore";
 import type { Prefs } from "./prefs";
 import { createGameRuntime } from "./runtime";
@@ -44,6 +45,18 @@ const { store, prefs, ticker, notifications } = runtime;
 let appStateWired = false;
 
 /**
+ * Version web : le jeu ouvert dans DEUX onglets partage une seule sauvegarde. Dès qu'un autre onglet
+ * l'écrit, celui-ci est périmé : il se recharge pour relire la partie, au lieu de réécrire plus tard son
+ * ancien état par-dessus. (L'événement « storage » n'est émis que dans les AUTRES onglets.)
+ */
+function wireOtherTabs(): void {
+  if (Platform.OS !== "web" || typeof window === "undefined") return;
+  window.addEventListener("storage", (event) => {
+    if (event.key === SAVE_KEY || event.key === PREFS_KEY || event.key === null) window.location.reload();
+  });
+}
+
+/**
  * À appeler une fois par App.tsx (idempotent, ne rejette jamais) : gestionnaire de notifications et canal
  * Android, écoute d'AppState (premier plan : battement + replanification ; arrière-plan : écriture),
  * lecture des préférences et de la sauvegarde. Ne demande aucune permission.
@@ -53,6 +66,7 @@ export function initGame(): Promise<void> {
   if (!appStateWired) {
     appStateWired = true;
     AppState.addEventListener("change", (state) => runtime.setForeground(state === "active"));
+    wireOtherTabs();
   }
   return runtime.init();
 }

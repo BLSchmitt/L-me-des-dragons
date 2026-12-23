@@ -2,9 +2,9 @@
 // téléphone n'a pas pu lire (ou mettre à l'abri) la sauvegarde. Rien n'est écrit tant que le joueur
 // n'a pas choisi : « Réessayer » relit, « Recommencer une partie » repart de zéro après confirmation.
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
-import { AppText, Button, Icon, ScreenFrame } from "../components";
+import { AppText, Button, Icon, ScreenFrame, confirmDestructive } from "../components";
 import { resetGame, retryLoad, useHydration } from "../state/store";
 import { color, space } from "../theme";
 import { GAME_TITLE } from "./shared";
@@ -71,15 +71,12 @@ function LoadError(): React.JSX.Element {
   };
 
   const confirmRestart = (): void => {
-    Alert.alert(
-      "Recommencer une partie\u00A0?",
-      "L'ancienne partie sera effacée. Cette action est définitive.",
-      [
-        { text: "Annuler", style: "cancel" },
-        { text: "Recommencer", style: "destructive", onPress: restart },
-      ],
-      { cancelable: true },
-    );
+    confirmDestructive({
+      title: "Recommencer une partie\u00A0?",
+      message: "L'ancienne partie sera effacée. Cette action est définitive.",
+      confirmLabel: "Recommencer",
+      onConfirm: restart,
+    });
   };
 
   return (

@@ -148,3 +148,8 @@ export function back(nav: Nav): BackResult {
   if (nav.tab !== "home") return { nav: { tab: "home", stack: [] }, handled: true };
   return { nav, handled: false };
 }
+
+/** Nombre de Retours que `back` saurait traiter depuis cet état (0 à la racine de l'Accueil). */
+export function backDepth(nav: Nav): number {
+  return nav.stack.length + (nav.tab !== "home" ? 1 : 0);
+}

@@ -17,6 +17,8 @@ export { Chip } from "./Chip";
 export type { ChipProps } from "./Chip";
 export { ChoiceCard, ChoiceGroup } from "./ChoiceCard";
 export type { ChoiceCardProps, ChoiceGroupProps, ChoiceHintTone } from "./ChoiceCard";
+export { confirmDestructive } from "./confirm";
+export type { DestructiveConfirmOptions } from "./confirm";
 export { EmptyState } from "./EmptyState";
 export type { EmptyStateProps } from "./EmptyState";
 export { HeroAvatar } from "./HeroAvatar";

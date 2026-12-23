@@ -76,8 +76,13 @@ export interface ExpoNotificationsLike<TDate = unknown, TImportance = unknown> {
  * ATTENTION, Android 13 et plus : tant que la permission n'a jamais été demandée, le système répond
  * « denied » avec `canAskAgain: true` (l'état « undetermined » n'y existe pas). Pour l'AFFICHAGE, passer
  * par `effectivePermission`, qui distingue « pas encore demandée » de « refusée ».
+ * unsupported = la plateforme ne sait pas programmer une notification locale (version web) : rien n'est
+ * demandé au joueur, rien n'est annoncé, et l'écran Réglages le dit.
  */
-export type NotificationPermissionStatus = "unknown" | "granted" | "denied" | "undetermined";
+export type NotificationPermissionStatus = "unknown" | "granted" | "denied" | "undetermined" | "unsupported";
+
+/** Valeur de `PermissionLike.status` par laquelle un adaptateur déclare la plateforme incapable de notifier. */
+export const PERMISSION_STATUS_UNSUPPORTED = "unsupported";
 
 export interface NotificationPermission {
   status: NotificationPermissionStatus;
@@ -86,6 +91,8 @@ export interface NotificationPermission {
 }
 
 export const PERMISSION_UNKNOWN: NotificationPermission = Object.freeze({ status: "unknown", canAskAgain: true });
+/** Plateforme sans notification locale (version web) : jamais de demande, jamais d'annonce. */
+export const PERMISSION_UNSUPPORTED: NotificationPermission = Object.freeze({ status: "unsupported", canAskAgain: false });
 /** Permission que le jeu n'a pas encore demandée (voir `effectivePermission`). */
 export const PERMISSION_NOT_ASKED: NotificationPermission = Object.freeze({ status: "undetermined", canAskAgain: true });
 
@@ -163,6 +170,7 @@ export interface MissionNotifications {
 }
 
 function normalizePermission(p: PermissionLike): NotificationPermission {
+  if (p.status === PERMISSION_STATUS_UNSUPPORTED) return PERMISSION_UNSUPPORTED;
   const status: NotificationPermissionStatus = p.granted
     ? "granted"
     : p.status === "denied"

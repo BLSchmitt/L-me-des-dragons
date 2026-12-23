@@ -4,7 +4,8 @@ Jeu mobile de gestion de héros, adapté d'un livre en cours d'écriture. On env
 en mission ; la mission dure un temps réel et continue application fermée ; une notification locale
 prévient du retour ; le héros revient avec de l'expérience, de l'or et parfois un objet.
 
-Portrait, hors ligne, **Android uniquement** pour l'instant. Expo SDK 58, React Native, TypeScript strict.
+Portrait. Cible : **Android**, hors ligne ; une version web de démonstration existe (voir plus bas).
+Expo SDK 58, React Native, TypeScript strict.
 
 ## Ce que contient le jeu après le Jalon 1
 
@@ -48,8 +49,46 @@ Le projet est en Expo SDK 58 : il faut une version d'Expo Go qui ouvre les proje
 vérifié sur un téléphone Android). Si Expo Go refuse le projet, passer par un build EAS du profil
 `preview` (APK, profil déclaré dans `eas.json`).
 
+### Construire un APK sur l'ordinateur
+
+Sans compte Expo, avec un JDK 17 et le SDK Android installés :
+
+```
+npx expo prebuild --platform android --no-install
+cd android
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+```
+
+L'APK sort dans `android/app/build/outputs/apk/release/app-release.apk` (environ 22 Mo). Le dossier
+`android/` est généré : `.gitignore` l'écarte du dépôt. Cet APK est signé avec la clé de test du gabarit
+Android, la même pour tout le monde : il sert à essayer le jeu, pas à le publier. Un APK signé avec
+une autre clé (build EAS, Play Store) ne s'installe pas par-dessus : il faut d'abord désinstaller,
+ce qui efface la partie.
+
 **Rien n'a encore été exécuté sur un appareil Android.** Le jeu est vérifié par les contrôles
-ci-dessous (types, tests automatiques, export du bundle Android), pas encore sur un vrai téléphone.
+ci-dessous (types, tests automatiques, export du bundle Android, construction de l'APK), pas encore
+sur un vrai téléphone.
+
+## Version web
+
+Le même code s'exporte en site statique, publié sur Netlify : <https://ame-des-dragons.netlify.app>.
+C'est une démonstration dans un navigateur ; la cible du jeu reste Android.
+
+```
+npx expo export --platform web
+```
+
+Le site sort dans `dist/` ; `netlify.toml` donne à Netlify cette commande et ce dossier.
+
+Ce qui change par rapport à l'application Android :
+
+- **pas de notification à la fin d'une mission** : un navigateur ne sait pas en programmer une pour
+  plus tard. Les missions se terminent quand même page fermée ; l'écran Réglages le dit ;
+- la partie est enregistrée dans le navigateur, séparément de celle de l'application ; effacer les
+  données de navigation l'efface ;
+- il faut du réseau pour ouvrir la page ;
+- le bouton Retour du navigateur recule d'un écran, comme le bouton Retour d'Android ;
+- sur un écran d'ordinateur, le jeu reste une colonne de la largeur d'un téléphone.
 
 ## Parcours de test
 
@@ -57,7 +96,8 @@ ci-dessous (types, tests automatiques, export du bundle Android), pas encore sur
 
 1. Onglet **Missions** → « Le camp des gnolls ».
 2. Approche « Attaquer de nuit, pendant la tempête » → héros **Pierre** (83 % de réussite) →
-   « Lancer la mission » (30 s). Au premier lancement, le jeu demande la permission de notification.
+   « Lancer la mission » (30 s). Au premier lancement, le jeu demande la permission de notification
+   (Android seulement).
 3. Fermer l'application, attendre la fin des 30 s, la rouvrir (avec Expo Go : rouvrir le projet
    depuis Expo Go, le serveur `npx expo start` tournant toujours ; manipulation non vérifiée sur
    téléphone).
@@ -92,10 +132,12 @@ npx tsc --noEmit
 npx jest
 npx expo-doctor@latest
 CI=1 npx expo export --platform android --output-dir /tmp/lmd-export-check
+CI=1 npx expo export --platform web
 ```
 
-Au 23/12/2026 : aucune erreur de type, 872 tests réussis (24 fichiers), expo-doctor 20/20, export
-Android réussi. Le dossier d'export se met hors du dépôt : pas de `dist/` ici.
+Au 23/12/2026 : aucune erreur de type, 884 tests réussis (26 fichiers), expo-doctor 20/20,
+exports Android et web réussis, APK construit. L'export Android se met hors du dépôt ; `dist/`
+(export web) est ignoré par git.
 
 ## Organisation du code
 

@@ -37,6 +37,16 @@
           "imageWidth": 200
         }
       ]
-    ]
+    ],
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png",
+      "name": "L'Âme des Dragons",
+      "shortName": "Âme des Dragons",
+      "lang": "fr",
+      "backgroundColor": "#0B0E13",
+      "themeColor": "#0B0E13"
+    }
   }
 }

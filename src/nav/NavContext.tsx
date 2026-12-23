@@ -5,10 +5,12 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, BackHandler } from "react-native";
+import { AccessibilityInfo, BackHandler, Platform } from "react-native";
 
 import { toastDuration } from "../theme";
-import { INITIAL_NAV, back as navBack, pop as navPop, push as navPush, replace as navReplace, resetTo as navResetTo, selectTab as navSelectTab } from "./nav";
+import { attachBrowserBack } from "./browserBack";
+import type { BrowserBack } from "./browserBack";
+import { INITIAL_NAV, back as navBack, backDepth, pop as navPop, push as navPush, replace as navReplace, resetTo as navResetTo, selectTab as navSelectTab } from "./nav";
 import type { Nav, Route, Tab } from "./nav";
 
 // ---------- Navigation ----------
@@ -97,6 +99,21 @@ export function NavProvider({ children, initialNav = INITIAL_NAV }: NavProviderP
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => actions.back());
     return () => subscription.remove();
   }, [actions]);
+
+  // Version web : le bouton Retour du navigateur suit la même table (./browserBack, testé).
+  const browserBack = useRef<BrowserBack | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return undefined;
+    const handle = attachBrowserBack(window, { back: () => actions.back(), depth: () => backDepth(navRef.current) });
+    browserBack.current = handle;
+    return () => {
+      handle.detach();
+      browserBack.current = null;
+    };
+  }, [actions]);
+  useEffect(() => {
+    browserBack.current?.sync();
+  }, [nav]);
 
   // ----- Toast -----
   const [toast, setToast] = useState<ToastState | null>(null);

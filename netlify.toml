@@ -1,0 +1,19 @@
+# Version web du jeu (démonstration dans un navigateur ; la cible principale reste Android).
+# Netlify construit le site statique avec Expo et publie le dossier dist/.
+[build]
+  command = "npx expo export --platform web"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Les fichiers du bundle portent une empreinte dans leur nom : cache long. La page, elle, est toujours relue.
+[[headers]]
+  for = "/_expo/static/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

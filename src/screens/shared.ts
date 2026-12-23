@@ -674,6 +674,13 @@ export interface NotificationStatusText {
   settingsOnly: boolean;
 }
 
+/** Ligne « À propos » des Réglages : où vit la partie. Dans un navigateur, ni « hors ligne » ni « téléphone ». */
+export function aboutStorageText(platform: string): string {
+  return platform === "web"
+    ? `Sans compte. Ta partie est enregistrée dans ce navigateur${NBSP}: effacer ses données efface la partie.`
+    : "Jeu hors ligne, sans compte. Ta partie est enregistrée sur ton téléphone.";
+}
+
 /** Carte « Notifications » des Réglages, d'après l'état AFFICHÉ de la permission (`useNotificationPermission`). */
 export function notificationStatusText(permission: NotificationPermission): NotificationStatusText {
   switch (permission.status) {
@@ -692,6 +699,13 @@ export function notificationStatusText(permission: NotificationPermission): Noti
       };
     case "unknown":
       return { title: "Vérification…", text: "Lecture de l'état des notifications.", canAsk: false, settingsOnly: false };
+    case "unsupported":
+      return {
+        title: "Indisponibles dans le navigateur",
+        text: `Tes héros reviennent quand même${NBSP}: rouvre la page pour récupérer les résultats. L'application Android, elle, te prévient.`,
+        canAsk: false,
+        settingsOnly: false,
+      };
     default: {
       const unreachable: never = permission.status;
       return unreachable;

@@ -3,7 +3,7 @@
 // Aucune logique de jeu ici : l'état vient de src/state/store, les calculs de src/game.
 import React, { useEffect, useRef } from "react";
 import type { RefObject } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
 
@@ -46,10 +46,12 @@ export default function App(): React.JSX.Element {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="light" />
-      <View style={styles.root}>
-        <NavProvider>
-          <Gate />
-        </NavProvider>
+      <View style={styles.page}>
+        <View style={[styles.root, Platform.OS === "web" && styles.webColumn]}>
+          <NavProvider>
+            <Gate />
+          </NavProvider>
+        </View>
       </View>
     </SafeAreaProvider>
   );
@@ -191,7 +193,10 @@ function Shell(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: color.ink950 },
   root: { flex: 1, backgroundColor: color.ink900 },
+  // Navigateur d'ordinateur : le jeu reste une colonne de la largeur d'un téléphone, centrée.
+  webColumn: { width: "100%", maxWidth: 520, alignSelf: "center" },
   fill: { flex: 1 },
   hidden: { display: "none" },
 });

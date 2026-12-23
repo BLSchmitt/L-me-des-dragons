@@ -1,10 +1,20 @@
 // Réglages : état des notifications (et accès aux réglages du téléphone), remise à zéro de la partie
 // avec confirmation native, à propos (version).
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Constants from "expo-constants";
 
-import { AppHeader, AppText, Button, Card, Icon, ScreenFrame, SectionHeader, TextButton } from "../components";
+import {
+  AppHeader,
+  AppText,
+  Button,
+  Card,
+  Icon,
+  ScreenFrame,
+  SectionHeader,
+  TextButton,
+  confirmDestructive,
+} from "../components";
 import { useNavActions, useToast } from "../nav";
 import {
   openNotificationSettings,
@@ -15,7 +25,7 @@ import {
 } from "../state/store";
 import type { NotificationPermissionStatus } from "../state/store";
 import { color, space } from "../theme";
-import { GAME_TITLE, notificationStatusText } from "./shared";
+import { GAME_TITLE, aboutStorageText, notificationStatusText } from "./shared";
 
 /** Couleur du titre et de la cloche selon l'état AFFICHÉ de la permission (textes : ./shared, testés). */
 const STATUS_TONE: Record<NotificationPermissionStatus, string> = {
@@ -23,6 +33,7 @@ const STATUS_TONE: Record<NotificationPermissionStatus, string> = {
   denied: color.rust300,
   undetermined: color.brass300,
   unknown: color.parch300,
+  unsupported: color.parch300,
 };
 
 export function SettingsScreen(): React.JSX.Element {
@@ -59,15 +70,13 @@ export function SettingsScreen(): React.JSX.Element {
   };
 
   const confirmReset = (): void => {
-    Alert.alert(
-      "Réinitialiser la partie\u00A0?",
-      "Toute ta progression sera effacée\u00A0: héros, objets, missions en cours et histoire. Cette action est définitive.",
-      [
-        { text: "Annuler", style: "cancel" },
-        { text: "Tout effacer", style: "destructive", onPress: doReset },
-      ],
-      { cancelable: true },
-    );
+    confirmDestructive({
+      title: "Réinitialiser la partie\u00A0?",
+      message:
+        "Toute ta progression sera effacée\u00A0: héros, objets, missions en cours et histoire. Cette action est définitive.",
+      confirmLabel: "Tout effacer",
+      onConfirm: doReset,
+    });
   };
 
   return (
@@ -104,7 +113,8 @@ export function SettingsScreen(): React.JSX.Element {
             style={styles.action}
           />
         ) : (
-          permission.status !== "unknown" && (
+          permission.status !== "unknown" &&
+          permission.status !== "unsupported" && (
             <TextButton
               label="Ouvrir les réglages du téléphone"
               onPress={() => void openNotificationSettings()}
@@ -137,7 +147,7 @@ export function SettingsScreen(): React.JSX.Element {
           </AppText>
         )}
         <AppText variant="caption" color={color.parch300} style={styles.aboutLine}>
-          Jeu hors ligne, sans compte. Ta partie est enregistrée sur ton téléphone.
+          {aboutStorageText(Platform.OS)}
         </AppText>
       </Card>
     </ScreenFrame>
