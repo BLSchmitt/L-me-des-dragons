@@ -3,3 +3,6 @@ node_modules/
 dist/
 *.log
 .DS_Store
+
+# Manuscrit non publié : ne doit JAMAIS entrer dans ce dépôt public (un « git add -A » suffirait).
+/doc/
