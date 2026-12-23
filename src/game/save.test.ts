@@ -285,6 +285,14 @@ describe("migration v2 -> v3", () => {
     expect(loadSave(C, v2Save(v2), now).state.inventory).toEqual({ arme_a: 1, bijou_b: 1, bijou_y: 2, arme_z: 1 });
   });
 
+  it("un héros inconnu du contenu est retiré AVEC son or et ses objets : le pot commun ne reçoit que ceux des vrais héros", () => {
+    const v2 = v2State();
+    const heroes = { ...v2.heroes, intrus: { ...v2.heroes.h_a, gold: 500 } };
+    const result = loadSave(C, v2Save({ ...v2, heroes }), now);
+    expect(result.repairs).toEqual(["héros inconnu intrus retiré"]);
+    expect(result.state).toEqual(state);
+  });
+
   it("une v2 abîmée est migrée au mieux puis réparée : les objets de départ ne se perdent pas", () => {
     const v2 = { heroes: { h_a: { level: 3, xp: 5, gold: 4, inventory: [], equipped: { weapon: "arme_a", armor: "armure_x" } }, h_b: null } };
     const result = loadSave(C, v2Save(v2), now);

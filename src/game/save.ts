@@ -213,7 +213,8 @@ export function migrateV1(content: GameContent, v1: Record<string, unknown>): un
 /**
  * v2 -> forme v3 (conversion de FORME seulement ; la validation est faite ensuite par sanitizeState).
  *  - or commun = somme de l'or des héros ; inventaire commun = somme de leurs inventaires
- *    (objets connus du contenu ; un héros ne comptait jamais deux fois le même objet) ;
+ *    (objets connus du contenu ; un héros ne comptait jamais deux fois le même objet). Un héros inconnu
+ *    du contenu est retiré ensuite par sanitizeState : ce qu'il portait part avec lui, comme en v2 ;
  *  - héros : niveau, XP et équipement conservés, pleins points de vie ;
  *  - instances : l'équipe est le héros seul (`heroIds = [heroId]`), sans bataillon ni consommable ;
  *  - aucun bataillon, aucun consommable, limites de départ.
@@ -227,9 +228,10 @@ export function migrateV2(content: GameContent, v2: unknown): unknown {
   if (isDict(src.heroes)) {
     for (const [id, h] of Object.entries(src.heroes)) {
       if (!isDict(h)) continue;
-      gold += toCount(h.gold);
+      const known = lookup(content.heroes, id) !== undefined;
+      if (known) gold += toCount(h.gold);
       const seen = new Set<string>();
-      for (const itemId of Array.isArray(h.inventory) ? h.inventory : []) {
+      for (const itemId of known && Array.isArray(h.inventory) ? h.inventory : []) {
         if (typeof itemId !== "string" || seen.has(itemId) || !lookup(content.items, itemId)) continue;
         seen.add(itemId);
         owned.set(itemId, (owned.get(itemId) ?? 0) + 1);

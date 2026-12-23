@@ -1,9 +1,11 @@
-// Détail d'une mission : description, récompenses, approche (sans présélection), héros à envoyer,
-// pied fixe avec le résumé et « Lancer la mission ». Le bouton suit `checkStart` du moteur : tant
-// qu'il renvoie une raison, il reste désactivé et la raison est écrite au-dessus.
-// L'état local (approche, héros) appartient à UNE mission : il repart de zéro quand `missionId` change.
-import React, { useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+// Détail d'une mission. En haut, fixe : le décor et les emplacements ronds de l'équipe. Au milieu, défilant :
+// approche, caractéristiques, détail de la puissance, récompenses. En bas, fixe : la réserve et « Lancer la
+// mission ». Emplacements et réserve restent ainsi visibles ensemble pendant qu'on glisse un jeton.
+// Poser : glisser, ou appuyer (première place libre). Retirer : appuyer sur le jeton posé, ou le glisser dehors.
+// L'écran ne calcule rien : chance, durée et refus viennent de `teamBreakdown` (moteur).
+// L'état local (approche, équipe) appartient à UNE mission : il repart de zéro quand `missionId` change.
+import React, { useEffect, useRef, useState } from "react";
+import { Platform, ScrollView, StyleSheet, Vibration, View } from "react-native";
 
 import {
   AppHeader,
@@ -12,69 +14,102 @@ import {
   Card,
   ChoiceCard,
   ChoiceGroup,
+  Chip,
+  DragBoard,
+  Draggable,
+  DropZone,
   EmptyState,
-  HeroRow,
+  HpBar,
+  IconButton,
   ProgressBar,
+  SceneBanner,
   ScreenFrame,
   SectionHeader,
+  Slot,
   TextButton,
+  Token,
+  isSceneName,
+  useDragActive,
 } from "../components";
+import type { IconName } from "../components";
 import { content } from "../data";
 import {
-  activeInstanceOfHero,
   activeInstancesOfMission,
   chanceBand,
-  chancePercent,
   checkDecline,
-  checkStart,
   declineOption,
-  estimateChance,
+  formatChance,
   formatCountdown,
-  heroPower,
-  isHeroBusy,
+  formatDuration,
   launchOptions,
   lookup,
+  partyOfInstance,
   spokenDuration,
+  teamBreakdown,
 } from "../game/engine";
-import type { ChanceBand, GameState, HeroId, MissionDef, MissionInstance, OptionId } from "../game/engine";
+import type { FullParty, GameState, MissionDef, MissionInstance, OptionId, TeamBreakdown } from "../game/engine";
 import { useNavActions, useToast } from "../nav";
 import { collectMission, declineMission, launchMission, useGame, useNow } from "../state/store";
-import { border, color, space } from "../theme";
+import { border, chanceBand as chanceBandLook, color, heroPalette, space } from "../theme";
+import { playLaunchFx } from "./LaunchFxHost";
 import { LocationLine, MissionChips } from "./MissionsScreen";
 import {
-  ITEM_ALREADY_OWNED_NOTE,
   ITEM_ONCE_NOTE,
   START_ERROR_TEXT,
-  allowedHeroes,
   hasItemReward as hasItemRewardOf,
-  heroLabel as heroLabelOf,
-  rewardAlreadyOwned,
   instanceRemainingMs,
-  launchSummary,
-  launchToast,
   missionLocationName,
   optionHint,
   spokenLocation,
   spokenRewards,
 } from "./shared";
+import {
+  acceptsMember,
+  addMember,
+  asMember,
+  initialParty,
+  launchFxOf,
+  membersOf,
+  partyLabel,
+  placeMember,
+  powerLines,
+  removeMember,
+  reserveTokens,
+  slotCount,
+  slotsOpen,
+  teamLaunchToast,
+  teamSummary,
+  tokenOf,
+} from "./teamView";
+import type { Family, Member, TokenView } from "./teamView";
 
 const NBSP = "\u00A0";
 
-// Les textes et décisions de cet écran (raisons de refus, indice d'approche, résumé du pied, toast de
-// lancement) sont des fonctions pures de ./shared, testées sous node.
-function heroLabel(heroId: HeroId): string {
-  return heroLabelOf(content, heroId);
+const SLOT_SIZE = { hero: 60, small: 42 } as const;
+const TOKEN_SIZE = { hero: 54, small: 38, reserve: 48 } as const;
+const SCENE_HEIGHT = 224;
+
+const SLOT_LOOK: Record<Family, { label: string; icon: IconName }> = {
+  hero: { label: "Héros", icon: "plus" },
+  troop: { label: "Bataillon", icon: "troop" },
+  consumable: { label: "Consommable", icon: "scroll" },
+};
+
+/** Couleur d'un jeton : celle du héros ; cuivre pour un bataillon, vert-de-gris pour un consommable. */
+function toneOf(member: Member): string {
+  if (member.family === "hero") return heroPalette(member.id).accent;
+  return member.family === "troop" ? color.copper300 : color.verd300;
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Instances en vol de cette mission
 // ---------------------------------------------------------------------------------------------------
 
-/** « En cours : Pierre · retour dans 0:24 » + barre ; s'abonne au battement d'une seconde. */
+/** « En cours : Pierre et son équipe · retour dans 0:24 » + barre ; s'abonne au battement d'une seconde. */
 function RunningInstance({ instance }: { instance: MissionInstance }): React.JSX.Element {
   const now = useNow();
   const remaining = instanceRemainingMs(instance, now);
-  const name = heroLabel(instance.heroId);
+  const name = partyLabel(content, partyOfInstance(instance));
   return (
     <View
       accessible
@@ -90,7 +125,7 @@ function RunningInstance({ instance }: { instance: MissionInstance }): React.JSX
 }
 
 function ReadyInstance({ instance, onCollect }: { instance: MissionInstance; onCollect: (instanceId: string) => void }): React.JSX.Element {
-  const name = heroLabel(instance.heroId);
+  const name = partyLabel(content, partyOfInstance(instance));
   return (
     <View style={styles.readyRow}>
       <AppText variant="bodyStrong" color={color.brass300} style={styles.fill}>
@@ -107,100 +142,168 @@ function ReadyInstance({ instance, onCollect }: { instance: MissionInstance; onC
 }
 
 // ---------------------------------------------------------------------------------------------------
-// « Qui envoyer ? »
+// Emplacements (sur le décor)
 // ---------------------------------------------------------------------------------------------------
 
-interface HeroChoiceProps {
-  heroId: HeroId;
+interface TeamProps {
   mission: MissionDef;
   state: GameState;
-  optionId: OptionId | null;
-  /** La mission a un choix et aucune approche n'est encore choisie : la chance n'est pas connue. */
-  awaitingOption: boolean;
-  selected: boolean;
-  /** Absent : héros imposé, ligne non sélectionnable. */
-  onSelect?: (heroId: HeroId) => void;
+  party: FullParty;
+  now: number;
+  onChange: (next: FullParty) => void;
 }
 
-/** Ce qui s'affiche pour un héros, hors statut d'occupation. */
-function heroRowBase({ heroId, mission, state, optionId, awaitingOption }: HeroChoiceProps): {
-  name: string;
-  detail: string;
-  chance: number | null;
-  band: ChanceBand | undefined;
-  ownsReward: boolean;
-} {
-  const level = lookup(state.heroes, heroId)?.level ?? 1;
-  const chance = awaitingOption ? null : estimateChance(content, state, mission.id, heroId, optionId);
-  return {
-    name: heroLabel(heroId),
-    detail: `Niv.${NBSP}${level} · Puissance${NBSP}${heroPower(content, state, heroId)}`,
-    chance: chance === null ? null : chancePercent(chance),
-    band: chance === null ? undefined : chanceBand(chance),
-    ownsReward: rewardAlreadyOwned(content, state, mission),
-  };
-}
-
-/** Héros en mission : ligne désactivée avec son retour ; seule ligne redessinée chaque seconde. */
-function AwayHeroRow(props: HeroChoiceProps & { instance: MissionInstance }): React.JSX.Element {
-  const now = useNow();
-  const base = heroRowBase(props);
-  const remaining = instanceRemainingMs(props.instance, now);
+function TeamSlot({ family, index, mission, state, party, now, onChange }: TeamProps & { family: Family; index: number }): React.JSX.Element {
+  const look = SLOT_LOOK[family];
+  const big = family === "hero";
+  const id: string | undefined = membersOf(party, family)[index];
+  const view = id !== undefined ? tokenOf(content, state, { family, id }, now) : null;
+  const open = slotsOpen(party, family);
   return (
-    <HeroRow
-      heroId={props.heroId}
-      name={base.name}
-      detail={base.detail}
-      note={`En mission · retour dans ${formatCountdown(remaining)}`}
-      chancePercent={base.chance}
-      band={base.band}
-      onPress={noop}
-      disabled
-      busy
-      accessibilityLabel={`${base.name}, ${base.detail}, en mission, retour dans ${spokenDuration(Math.ceil(remaining / 1000))}`}
-      testID={`hero-${props.heroId}`}
-    />
+    <DropZone
+      id={`${family}-${index}`}
+      accepts={(payload) => acceptsMember(content, state, mission, party, family, payload, now)}
+      onDrop={(payload) => {
+        const member = asMember(payload);
+        if (member !== null) onChange(placeMember(mission, party, member, index));
+      }}
+      testID={`slot-${family}-${index}`}
+    >
+      {({ active, over }) => (
+        <Slot
+          size={big ? SLOT_SIZE.hero : SLOT_SIZE.small}
+          state={over ? "over" : active ? "active" : view !== null ? "filled" : open ? "empty" : "locked"}
+          label={view?.name ?? (open ? look.label : `${look.label}, pose d'abord un héros`)}
+          icon={look.icon}
+          hideLabel
+        >
+          {view !== null && (
+            <Draggable
+              id={`placed-${family}-${view.member.id}`}
+              payload={view.member}
+              scrollAxis="none"
+              onTap={() => onChange(removeMember(party, view.member))}
+              accessibilityLabel={`${view.spoken}, dans l'équipe`}
+              accessibilityHint="Appuie pour retirer"
+              testID={`placed-${view.member.id}`}
+            >
+              {({ dragging }) => (
+                <Token
+                  emblem={view.emblem}
+                  tone={toneOf(view.member)}
+                  size={big ? TOKEN_SIZE.hero : TOKEN_SIZE.small}
+                  lifted={dragging}
+                />
+              )}
+            </Draggable>
+          )}
+        </Slot>
+      )}
+    </DropZone>
   );
 }
 
-function HeroChoice(props: HeroChoiceProps): React.JSX.Element {
-  const { heroId, state, selected, onSelect } = props;
-  const instance = activeInstanceOfHero(state, heroId);
-  if (instance !== undefined && instance.status === "in_progress") return <AwayHeroRow {...props} instance={instance} />;
-  const base = heroRowBase(props);
-  if (instance !== undefined) {
+function SlotRow({ family, ...team }: TeamProps & { family: Family }): React.JSX.Element | null {
+  const count = slotCount(team.mission, family);
+  if (count <= 0) return null;
+  return (
+    <View style={styles.slotRow}>
+      {Array.from({ length: count }, (_, index) => (
+        <TeamSlot key={index} family={family} index={index} {...team} />
+      ))}
+    </View>
+  );
+}
+
+/** La chance en grand, à droite des héros. Un tiret tant qu'elle n'a pas de sens (pas de héros, pas d'approche). */
+function ChanceGauge({ breakdown, known }: { breakdown: TeamBreakdown; known: boolean }): React.JSX.Element {
+  const look = chanceBandLook[chanceBand(breakdown.chance)];
+  return (
+    <View
+      accessible
+      accessibilityLabel={known ? `${formatChance(breakdown.chance)} de réussite, ${look.label}` : "Chance de réussite inconnue"}
+      style={styles.gauge}
+      testID="mission-chance"
+    >
+      <AppText variant="h1" color={known ? look.color : color.parch500} style={styles.tabular}>
+        {known ? formatChance(breakdown.chance) : "—"}
+      </AppText>
+      <AppText variant="small" color={known ? look.color : color.parch300}>
+        {known ? look.label : "Réussite"}
+      </AppText>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Réserve (pied)
+// ---------------------------------------------------------------------------------------------------
+
+function ReserveToken({ view, onTap }: { view: TokenView; onTap: () => void }): React.JSX.Element {
+  return (
+    <Draggable
+      id={`reserve-${view.member.family}-${view.member.id}`}
+      payload={view.member}
+      scrollAxis="horizontal"
+      disabled={!view.available}
+      onTap={onTap}
+      accessibilityLabel={view.spoken}
+      accessibilityHint="Appuie pour l'ajouter à l'équipe, ou glisse-le sur un emplacement"
+      testID={`reserve-${view.member.id}`}
+    >
+      {({ dragging }) => (
+        <View style={styles.reserveItem}>
+          <Token
+            emblem={view.emblem}
+            tone={toneOf(view.member)}
+            size={TOKEN_SIZE.reserve}
+            badge={view.badge}
+            dimmed={!view.available}
+            lifted={dragging}
+          />
+          {!dragging && (
+            <>
+              {view.hp !== null && <HpBar value={view.hp.value} max={view.hp.max} style={styles.reserveHp} />}
+              <AppText variant="small" color={view.available ? color.parch100 : color.parch500} align="center" numberOfLines={2}>
+                {view.note ?? view.name}
+              </AppText>
+            </>
+          )}
+        </View>
+      )}
+    </Draggable>
+  );
+}
+
+function Reserve({ mission, state, party, now, onChange }: TeamProps): React.JSX.Element {
+  const dragActive = useDragActive();
+  const reserve = reserveTokens(content, state, mission, party, now);
+  const families = (["hero", "troop", "consumable"] as const).filter((family) => reserve[family].length > 0);
+  if (families.length === 0) {
     return (
-      <HeroRow
-        heroId={heroId}
-        name={base.name}
-        detail={base.detail}
-        note="De retour · résultat à récupérer"
-        chancePercent={base.chance}
-        band={base.band}
-        onPress={noop}
-        disabled
-        busy
-        testID={`hero-${heroId}`}
-      />
+      <AppText variant="caption" color={color.parch500} align="center">
+        Toute ta réserve est dans l'équipe.
+      </AppText>
     );
   }
   return (
-    <HeroRow
-      heroId={heroId}
-      name={base.name}
-      detail={base.detail}
-      note={base.ownsReward ? ITEM_ALREADY_OWNED_NOTE : undefined}
-      chancePercent={base.chance}
-      band={base.band}
-      selected={selected}
-      onPress={onSelect !== undefined ? () => onSelect(heroId) : undefined}
-      testID={`hero-${heroId}`}
-    />
+    <ScrollView
+      horizontal
+      scrollEnabled={!dragActive}
+      showsHorizontalScrollIndicator={false}
+      style={styles.reserve}
+      contentContainerStyle={styles.reserveContent}
+      testID="reserve"
+    >
+      {families.map((family, index) => (
+        <View key={family} style={[styles.reserveFamily, index > 0 && styles.reserveDivider]}>
+          {reserve[family].map((view) => (
+            <ReserveToken key={view.member.id} view={view} onTap={() => onChange(addMember(mission, party, view.member))} />
+          ))}
+        </View>
+      ))}
+    </ScrollView>
   );
-}
-
-function noop(): void {
-  // Ligne désactivée : garde le rôle « radio » et son état pour le lecteur d'écran.
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -222,18 +325,36 @@ export function MissionDetailScreen({ missionId }: MissionDetailScreenProps): Re
       </ScreenFrame>
     );
   }
-  // La clé remonte le corps quand la mission change : approche et héros choisis repartent de zéro.
-  return <MissionDetailBody key={mission.id} mission={mission} />;
+  // La clé remonte le corps quand la mission change : approche et équipe repartent de zéro.
+  return (
+    <DragBoard onDragStart={onGrab}>
+      <MissionDetailBody key={mission.id} mission={mission} />
+    </DragBoard>
+  );
+}
+
+/** Saisir un jeton se sent : une vibration brève (Android ; un navigateur n'en a pas besoin). */
+function onGrab(): void {
+  if (Platform.OS === "android") Vibration.vibrate(12);
 }
 
 function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Element {
   const state = useGame();
+  // Un héros blessé redevient disponible avec le temps : la réserve et le pied dépendent de l'heure.
+  const now = useNow();
   const { pop, push } = useNavActions();
   const toast = useToast();
   const [optionId, setOptionId] = useState<OptionId | null>(null); // jamais présélectionnée
-  const [pickedHeroId, setPickedHeroId] = useState<HeroId | null>(null);
+  const [party, setParty] = useState<FullParty>(() => initialParty(content, state, mission, now));
   /** Vrai dès que l'écran est en train de se fermer (lancement ou refus) : un double appui ne refait rien. */
   const leaving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const isStory = mission.kind === "histoire";
   const location = missionLocationName(content, mission.id);
@@ -241,31 +362,28 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
   const refusal = declineOption(mission);
   const awaitingOption = mission.choice !== undefined && optionId === null;
   const instances = activeInstancesOfMission(state, mission.id);
+  const hasItemReward = hasItemRewardOf(content, mission);
 
-  // Tous les héros autorisés (un héros non autorisé est masqué), libres d'abord, ordre des données.
-  const allowed = allowedHeroes(content, state, mission);
-  const heroIds = [...allowed.filter((id) => !isHeroBusy(state, id)), ...allowed.filter((id) => isHeroBusy(state, id))];
-  // Héros imposé : sélectionné d'office.
-  const imposed = mission.requiredHeroId !== undefined;
-  const heroId: HeroId | null = imposed ? (allowed[0] ?? null) : pickedHeroId;
-
-  // ----- Pied : résumé + raison (le bouton suit `checkStart`) -----
-  // Un héros blessé ne part pas tant qu'il n'a pas récupéré : le pied dépend de l'heure.
-  const now = useNow();
-  const { summary, canLaunch } = launchSummary(content, state, mission, heroId, optionId, now);
+  const breakdown = teamBreakdown(content, state, mission.id, party, optionId, now);
+  const { summary, canLaunch } = teamSummary(content, mission, party, breakdown, awaitingOption);
+  const lines = powerLines(content, breakdown);
+  const team: TeamProps = { mission, state, party, now, onChange: setParty };
 
   const onLaunch = (): void => {
-    if (leaving.current || heroId === null) return;
-    if (checkStart(content, state, mission.id, heroId, optionId, now) !== null) return;
-    // La permission de notification est demandée par l'état applicatif à la première mission lancée.
-    const launched = launchMission(mission.id, heroId, optionId);
-    if (!launched.ok) {
-      toast.show(`Lancement impossible. ${launched.notHydrated === true ? "Ta partie n'est pas encore chargée." : START_ERROR_TEXT[launched.error]}`);
-      return;
-    }
+    if (leaving.current || !canLaunch) return;
     leaving.current = true;
-    pop();
-    toast.show(launchToast(content, heroId, mission));
+    // L'effet du chef couvre l'écran ; au plus fort, la mission part et l'écran se ferme dessous.
+    playLaunchFx(launchFxOf(party.heroIds[0]), () => {
+      // La permission de notification est demandée par l'état applicatif à la première mission lancée.
+      const launched = launchMission(mission.id, party, optionId);
+      if (!launched.ok) {
+        leaving.current = false;
+        toast.show(`Lancement impossible. ${launched.notHydrated === true ? "Ta partie n'est pas encore chargée." : START_ERROR_TEXT[launched.error]}`);
+        return;
+      }
+      if (mounted.current) pop(); // sinon le joueur est déjà sorti avec le bouton Retour
+      toast.show(teamLaunchToast(content, party, breakdown.durationMs));
+    });
   };
 
   const canDecline = refusal !== undefined && checkDecline(content, state, mission.id, refusal.id) === null;
@@ -285,13 +403,40 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
     if (result !== null) push({ name: "result", result, fromRoute: { name: "missionDetail", missionId: mission.id } });
   };
 
-  const hasItemReward = hasItemRewardOf(content, mission);
-
   return (
     <ScreenFrame
-      header={<AppHeader title={isStory ? "Chapitre" : "Contrat"} onBack={pop} />}
+      header={
+        <SceneBanner
+          scene={isSceneName(mission.scene) ? mission.scene : "ravin"}
+          height={SCENE_HEIGHT}
+          accessibilityLabel={`Décor${NBSP}: ${lookup(content.scenes, mission.scene)?.name ?? mission.name}`}
+        >
+          <View style={styles.sceneBody}>
+            <View style={styles.sceneTitle}>
+              <IconButton icon="back" onPress={pop} accessibilityLabel="Retour" testID="mission-back" />
+              <View style={styles.fill}>
+                <AppText variant="overline" color={color.brass300}>
+                  {isStory ? "Chapitre" : "Contrat"}
+                </AppText>
+                <AppText variant="h3" accessibilityRole="header" numberOfLines={2}>
+                  {mission.name}
+                </AppText>
+              </View>
+            </View>
+            <View style={styles.teamRow}>
+              <SlotRow family="hero" {...team} />
+              <ChanceGauge breakdown={breakdown} known={party.heroIds.length > 0 && !awaitingOption} />
+            </View>
+            <View style={styles.supportRow}>
+              <SlotRow family="troop" {...team} />
+              <SlotRow family="consumable" {...team} />
+            </View>
+          </View>
+        </SceneBanner>
+      }
       footer={
         <>
+          <Reserve {...team} />
           <AppText
             variant="caption"
             color={canLaunch ? color.parch100 : color.parch300}
@@ -306,45 +451,42 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
       }
       testID="mission-detail-screen"
     >
-      <AppText variant="h1" accessibilityRole="header" style={styles.title}>
-        {mission.name}
+      {instances.length > 0 && (
+        <Card style={styles.first}>
+          {instances.map((instance, index) => (
+            <View key={instance.id} style={index > 0 ? styles.instanceDivider : undefined}>
+              {instance.status === "ready" ? (
+                <ReadyInstance instance={instance} onCollect={onCollect} />
+              ) : (
+                <RunningInstance instance={instance} />
+              )}
+            </View>
+          ))}
+        </Card>
+      )}
+
+      <AppText variant="body" color={color.parch300} style={styles.description}>
+        {mission.description}
       </AppText>
       {location !== undefined && (
         <LocationLine name={location} accessibilityLabel={spokenLocation(location)} style={styles.location} />
       )}
-      <AppText variant="body" color={color.parch300} style={styles.description}>
-        {mission.description}
-      </AppText>
-
-      <SectionHeader title="Récompenses" />
-      <Card>
-        <MissionChips mission={mission} accessibilityLabel={`${spokenRewards(content, mission)}.`} />
-        <AppText variant="caption" color={color.parch300} style={styles.legend}>
-          {`En cas d'échec${NBSP}: un peu d'XP, ni or ni objet.`}
-        </AppText>
-        {hasItemReward && (
-          <AppText variant="caption" color={color.parch300}>
-            {ITEM_ONCE_NOTE}
-          </AppText>
-        )}
-      </Card>
-
-      {instances.length > 0 && (
-        <>
-          <SectionHeader title="En ce moment" />
-          <Card>
-            {instances.map((instance, index) => (
-              <View key={instance.id} style={index > 0 ? styles.instanceDivider : undefined}>
-                {instance.status === "ready" ? (
-                  <ReadyInstance instance={instance} onCollect={onCollect} />
-                ) : (
-                  <RunningInstance instance={instance} />
-                )}
-              </View>
-            ))}
-          </Card>
-        </>
-      )}
+      <View style={styles.traits}>
+        {mission.traits.map((traitId) => {
+          const trait = lookup(content.traits, traitId);
+          if (trait === undefined) return null;
+          return (
+            <Chip
+              key={traitId}
+              icon="alert"
+              iconColor={color.rust300}
+              color={color.parch100}
+              label={trait.name}
+              accessibilityLabel={`${trait.name}. ${trait.description}`}
+            />
+          );
+        })}
+      </View>
 
       {mission.choice !== undefined && (
         <>
@@ -386,32 +528,68 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
         </>
       )}
 
-      <SectionHeader title={`Qui envoyer${NBSP}?`} />
-      {heroIds.length === 0 ? (
-        <AppText variant="caption" color={color.parch300}>
-          Aucun héros ne peut mener cette mission.
+      <SectionHeader title="Puissance de l'équipe" />
+      <Card>
+        {lines.length === 0 ? (
+          <AppText variant="caption" color={color.parch300}>
+            Glisse un héros de la réserve vers un emplacement, ou appuie dessus.
+          </AppText>
+        ) : (
+          <>
+            {lines.map((line) => (
+              <View key={line.key} style={styles.powerLine}>
+                <View style={styles.fill}>
+                  <AppText variant="bodyStrong" color={line.kind === "ability" ? color.brass300 : color.parch100}>
+                    {line.label}
+                  </AppText>
+                  {line.detail !== undefined && (
+                    <AppText variant="caption" color={color.parch300}>
+                      {line.detail}
+                    </AppText>
+                  )}
+                </View>
+                {line.amount !== null && (
+                  <AppText variant="bodyStrong" style={styles.tabular}>
+                    {line.amount}
+                  </AppText>
+                )}
+              </View>
+            ))}
+            <View style={[styles.powerLine, styles.powerTotal]}>
+              <AppText variant="bodyStrong" style={styles.fill}>
+                Puissance totale
+              </AppText>
+              <AppText variant="stat" color={color.brass300} testID="mission-power">
+                {breakdown.power}
+              </AppText>
+            </View>
+          </>
+        )}
+        {mission.troopSlots > 0 && state.troops.length === 0 && (
+          <AppText variant="caption" color={color.parch500} style={styles.legend}>
+            Pas encore de bataillon. Recrutes-en au Camp, avec ton or.
+          </AppText>
+        )}
+      </Card>
+
+      <SectionHeader title="Récompenses" />
+      <Card>
+        <MissionChips mission={mission} accessibilityLabel={`${spokenRewards(content, mission)}.`} />
+        {breakdown.durationMs < mission.durationSec * 1000 && (
+          <AppText variant="caption" color={color.verd300} style={styles.legend}>
+            {`Durée raccourcie${NBSP}: ${formatDuration(breakdown.durationMs / 1000)}.`}
+          </AppText>
+        )}
+        <AppText variant="caption" color={color.parch300} style={styles.legend}>
+          {mission.heroSlots > 1 ? "L'XP est partagée entre les héros. " : ""}
+          {`En cas d'échec${NBSP}: un peu d'XP, ni or ni objet, et des blessés.`}
         </AppText>
-      ) : (
-        <ChoiceGroup accessibilityLabel={`Qui envoyer${NBSP}?`}>
-          {heroIds.map((id) => (
-            <HeroChoice
-              key={id}
-              heroId={id}
-              mission={mission}
-              state={state}
-              optionId={optionId}
-              awaitingOption={awaitingOption}
-              selected={heroId === id}
-              onSelect={imposed ? undefined : setPickedHeroId}
-            />
-          ))}
-        </ChoiceGroup>
-      )}
-      {awaitingOption && heroIds.length > 0 && (
-        <AppText variant="caption" color={color.parch500} style={styles.legend}>
-          Choisis une approche pour voir les chances de réussite.
-        </AppText>
-      )}
+        {hasItemReward && (
+          <AppText variant="caption" color={color.parch300}>
+            {ITEM_ONCE_NOTE}
+          </AppText>
+        )}
+      </Card>
     </ScreenFrame>
   );
 }
@@ -419,9 +597,37 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   tabular: { fontVariant: ["tabular-nums"] },
-  title: { marginTop: space.s8 },
-  location: { marginTop: space.s4 },
-  description: { marginTop: space.s8 },
+  // ----- Décor et emplacements -----
+  // Toute la hauteur du décor : `SceneBanner` aligne ses enfants en bas, avec 12 dp de marge.
+  sceneBody: { height: SCENE_HEIGHT - space.s4, marginHorizontal: -space.s12, marginBottom: -space.s8 },
+  sceneTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.s4,
+    marginHorizontal: -space.s4,
+    paddingRight: space.s12,
+    paddingVertical: space.s4,
+    backgroundColor: color.scrim,
+  },
+  teamRow: { flex: 1, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
+  supportRow: { flexDirection: "row", justifyContent: "space-between" },
+  slotRow: { flexDirection: "row" },
+  gauge: {
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 84,
+    marginBottom: space.s8,
+    marginRight: space.s8,
+    paddingVertical: space.s4,
+    paddingHorizontal: space.s8,
+    borderRadius: 12,
+    backgroundColor: color.scrim,
+  },
+  // ----- Contenu -----
+  first: { marginTop: space.s12 },
+  description: { marginTop: space.s12 },
+  location: { marginTop: space.s8 },
+  traits: { flexDirection: "row", flexWrap: "wrap", gap: space.s8, marginTop: space.s12 },
   legend: { marginTop: space.s12 },
   prompt: { marginBottom: space.s12 },
   refusal: { marginTop: space.s8, gap: space.s4 },
@@ -433,4 +639,13 @@ const styles = StyleSheet.create({
     borderTopColor: color.ink600,
   },
   readyRow: { flexDirection: "row", alignItems: "center", gap: space.s8 },
+  powerLine: { flexDirection: "row", alignItems: "center", gap: space.s12, paddingVertical: space.s4 },
+  powerTotal: { marginTop: space.s8, paddingTop: space.s8, borderTopWidth: border.thin, borderTopColor: color.ink600 },
+  // ----- Réserve -----
+  reserve: { flexGrow: 0, marginHorizontal: -space.s16 },
+  reserveContent: { paddingHorizontal: space.s12, flexGrow: 1 },
+  reserveFamily: { flexDirection: "row" },
+  reserveDivider: { marginLeft: space.s8, paddingLeft: space.s8, borderLeftWidth: border.thin, borderLeftColor: color.ink600 },
+  reserveItem: { width: 82, alignItems: "center", gap: space.s4 },
+  reserveHp: { alignSelf: "stretch", marginHorizontal: space.s8 },
 });

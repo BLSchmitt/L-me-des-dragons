@@ -775,13 +775,13 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.init();
     t.runtime.prefs.markChronicleSeen("chr_pays_de_pierre");
     t.runtime.prefs.update({ notifBannerDismissed: true });
-    t.runtime.launchMission("bandits_ravin", "pierre", "nuit"); // une sauvegarde v2 existe désormais
+    t.runtime.launchMission("bandits_ravin", "pierre", "nuit"); // une sauvegarde v3 existe désormais
     await t.runtime.store.flush();
     await t.runtime.idle();
     const again = t.boot();
     await again.init();
     await again.idle();
-    expect(again.store.getLastLoad()?.origin).toBe("v2");
+    expect(again.store.getLastLoad()?.origin).toBe("v3");
     expect(again.prefs.get()).toMatchObject({ seenChronicleIds: ["chr_pays_de_pierre"], notifBannerDismissed: true });
     expect(t.savedPrefs()).toMatchObject({ seenChronicleIds: ["chr_pays_de_pierre"], notifBannerDismissed: true });
   });

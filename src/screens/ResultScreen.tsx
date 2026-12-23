@@ -11,16 +11,18 @@ import {
   Button,
   Card,
   HeroAvatar,
+  HpBar,
   Icon,
   ProgressBar,
   ScreenFrame,
   SectionHeader,
   StatRow,
   TextButton,
+  Token,
   useReduceMotion,
 } from "../components";
 import { content } from "../data";
-import { findOption, isMaxLevel, lookup, splitParagraphs, xpForLevel } from "../game/engine";
+import { findOption, heroMaxHp, isMaxLevel, lookup, splitParagraphs, xpForLevel } from "../game/engine";
 import type { GameState, ItemId, MissionResult } from "../game/engine";
 import { useNav } from "../nav";
 import type { Route } from "../nav";
@@ -28,6 +30,7 @@ import { equip, useGame } from "../state/store";
 import { border, color, motion, space } from "../theme";
 import { duplicateItemLine, gainedItemView, missionOverline, piecesLabel, resultOffersRetry, unlockLines } from "./shared";
 import type { UnlockLineKind } from "./shared";
+import { emblemOf, hasTeamReport, partyLabel, troopReportLine } from "./teamView";
 
 const NBSP = "\u00A0";
 
@@ -177,6 +180,74 @@ function GainedItem({ itemId, heroId, state }: { itemId: ItemId; heroId: string;
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Bilan de l'équipe : une ligne par héros, une par bataillon, les consommables utilisés
+// ---------------------------------------------------------------------------------------------------
+
+const REPORT_TOKEN = 40;
+
+function TeamReport({ result }: { result: MissionResult }): React.JSX.Element {
+  const used = result.consumableIds.flatMap((id) => lookup(content.consumables, id)?.name ?? []);
+  return (
+    <Card testID="result-team">
+      {result.heroes.map((hero, index) => {
+        const name = lookup(content.heroes, hero.heroId)?.name ?? "Un héros";
+        const maxHp = heroMaxHp(content, hero.heroId);
+        const line = [`+${hero.xpGained}${NBSP}XP`];
+        if (hero.leveledUp) line.push(`niveau${NBSP}${hero.levelAfter}${NBSP}!`);
+        line.push(hero.hpLost > 0 ? `−${hero.hpLost} points de vie` : "indemne");
+        return (
+          <View key={hero.heroId} style={[styles.member, index > 0 && styles.divider]}>
+            <HeroAvatar heroId={hero.heroId} name={name} size={REPORT_TOKEN} decorative />
+            <View style={styles.fill}>
+              <AppText variant="bodyStrong">{name}</AppText>
+              <AppText variant="caption" color={hero.hpLost > 0 ? color.rust300 : color.parch300}>
+                {line.join(" · ")}
+              </AppText>
+              <HpBar value={hero.hpAfter} max={maxHp} showValue accessibilityLabel={`Points de vie, ${name}`} style={styles.memberHp} />
+            </View>
+          </View>
+        );
+      })}
+      {result.troops.map((troop) => {
+        const type = lookup(content.troopTypes, troop.typeId);
+        const name = type?.name ?? "Bataillon";
+        const line = [`+${troop.xpGained}${NBSP}XP`];
+        if (troop.levelAfter > troop.levelBefore && !troop.disbanded) line.push(`niveau${NBSP}${troop.levelAfter}${NBSP}!`);
+        line.push(troopReportLine(content, troop));
+        return (
+          <View key={troop.troopId} style={[styles.member, styles.divider]}>
+            <Token
+              emblem={emblemOf({ family: "troop", id: troop.typeId })}
+              tone={color.copper300}
+              size={REPORT_TOKEN}
+              dimmed={troop.disbanded}
+            />
+            <View style={styles.fill}>
+              <AppText variant="bodyStrong">{name}</AppText>
+              <AppText variant="caption" color={troop.losses > 0 ? color.rust300 : color.parch300}>
+                {line.join(" · ")}
+              </AppText>
+              <HpBar
+                value={troop.countAfter}
+                max={type?.size ?? troop.countBefore}
+                showValue
+                accessibilityLabel={`Effectif, ${name}`}
+                style={styles.memberHp}
+              />
+            </View>
+          </View>
+        );
+      })}
+      {used.length > 0 && (
+        <AppText variant="caption" color={color.parch300} style={[styles.note, styles.divider]}>
+          {`Utilisé${NBSP}: ${used.join(", ")}.`}
+        </AppText>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Écran
 // ---------------------------------------------------------------------------------------------------
 
@@ -222,7 +293,10 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
   const unlocked = unlockLines(content, result.unlocked);
   const duplicateLine = duplicateItemLine(content, result);
 
-  const plateSpoken = [outcomeLabel, overline, missionName, `${heroName} est de retour`];
+  const party = { heroIds: result.heroes.map((hero) => hero.heroId), troopIds: result.troops.map((troop) => troop.troopId) };
+  const alone = party.heroIds.length + party.troopIds.length <= 1;
+  const backLine = alone ? `${heroName} est de retour` : `${partyLabel(content, party)} sont de retour`;
+  const plateSpoken = [outcomeLabel, overline, missionName, backLine];
   if (option !== undefined) plateSpoken.push(`Ton choix${NBSP}: ${option.label}`);
 
   return (
@@ -252,7 +326,7 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
             <AppText variant="h2">{missionName}</AppText>
           </View>
         </View>
-        <AppText variant="body">{`${heroName} est de retour.`}</AppText>
+        <AppText variant="body">{`${backLine}.`}</AppText>
         {option !== undefined && (
           <AppText variant="caption" color={color.parch300}>
             {`Ton choix${NBSP}: ${option.label}`}
@@ -303,6 +377,13 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
         )}
       </Card>
 
+      {hasTeamReport(result) && (
+        <>
+          <SectionHeader title="Ton équipe" />
+          <TeamReport result={result} />
+        </>
+      )}
+
       {unlocked.length > 0 && (
         <>
           <SectionHeader title="Débloqué" />
@@ -336,6 +417,8 @@ const styles = StyleSheet.create({
   divider: { borderTopWidth: border.thin, borderTopColor: color.ink600 },
   item: { flexDirection: "row", alignItems: "center", gap: space.s12, paddingVertical: space.s8 },
   note: { paddingTop: space.s12, marginTop: space.s4 },
+  member: { flexDirection: "row", alignItems: "center", gap: space.s12, paddingVertical: space.s8 },
+  memberHp: { marginTop: space.s4 },
   unlocked: { gap: space.s12 },
   unlockedRow: { flexDirection: "row", alignItems: "center", gap: space.s12 },
 });

@@ -12,10 +12,10 @@
 
 import type { MissionResult } from "../game/types";
 
-export type Tab = "home" | "heroes" | "missions" | "story";
+export type Tab = "home" | "heroes" | "camp" | "missions" | "story";
 
 /** Onglets dans l'ordre d'affichage. */
-export const TABS: readonly Tab[] = ["home", "heroes", "missions", "story"];
+export const TABS: readonly Tab[] = ["home", "heroes", "camp", "missions", "story"];
 
 export type HeroDetailRoute = { name: "heroDetail"; heroId: string };
 

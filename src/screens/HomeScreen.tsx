@@ -12,6 +12,7 @@ import {
   Chip,
   EmptyState,
   HeroAvatar,
+  HpBar,
   Icon,
   IconButton,
   ProgressBar,
@@ -20,7 +21,7 @@ import {
 } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
-import { activeInstanceOfHero, formatCountdown, heroStatus, lookup, spokenDuration } from "../game/engine";
+import { formatCountdown, heroStatus, lookup, spokenDuration } from "../game/engine";
 import type { HeroId, MissionId, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
 import {
@@ -38,7 +39,10 @@ import {
 } from "../state/store";
 import type { LoadResult } from "../state/store";
 import { color, radius, size, space } from "../theme";
+import { CONDITION_COLOR } from "./HeroPanel";
+import { campSummary, crewBackLine, heroConditionView } from "./campView";
 import { GAME_TITLE, instanceRemainingMs, missionOverline, piecesLabel } from "./shared";
+import { partyLabel } from "./teamView";
 
 /** Chargement dont la bannière « sauvegarde illisible » a été fermée (retenu le temps de la session). */
 let dismissedCorruptLoad: LoadResult | null = null;
@@ -67,7 +71,7 @@ function ReadyCard({ instance, featured, onCollect }: ReadyCardProps): React.JSX
     <Card
       variant={featured ? "highlight" : "default"}
       onPress={() => onCollect(instance.id)}
-      accessibilityLabel={`${missionName}. ${heroName} est de retour. Résultat disponible.`}
+      accessibilityLabel={`${missionName}. ${crewBackLine(content, instance)}. Résultat disponible.`}
       accessibilityHint="Affiche le résultat de la mission"
     >
       <View style={styles.cardRow}>
@@ -83,7 +87,7 @@ function ReadyCard({ instance, featured, onCollect }: ReadyCardProps): React.JSX
             {missionName}
           </AppText>
           <AppText variant="caption" color={color.parch300}>
-            {`${heroName} est de retour`}
+            {crewBackLine(content, instance)}
           </AppText>
         </View>
         {!featured && <Icon name="back" flip size={size.iconSmall} color={color.parch500} />}
@@ -106,10 +110,11 @@ function RunningCard({ instance }: { instance: MissionInstance }): React.JSX.Ele
   const now = useNow();
   const remaining = instanceRemainingMs(instance, now);
   const heroName = heroNameOf(instance.heroId);
+  const crew = partyLabel(content, instance);
   const missionName = missionNameOf(instance.missionId);
   return (
     <Card
-      accessibilityLabel={`${missionName}. ${heroName}, retour dans ${spokenDuration(Math.ceil(remaining / 1000))}.`}
+      accessibilityLabel={`${missionName}. ${crew}, retour dans ${spokenDuration(Math.ceil(remaining / 1000))}.`}
     >
       <View style={styles.cardRow}>
         <HeroAvatar heroId={instance.heroId} name={heroName} size={40} busy decorative />
@@ -118,7 +123,7 @@ function RunningCard({ instance }: { instance: MissionInstance }): React.JSX.Ele
             {missionName}
           </AppText>
           <AppText variant="caption" color={color.parch300} style={styles.tabular}>
-            {`${heroName} · retour dans ${formatCountdown(remaining)}`}
+            {`${crew} · retour dans ${formatCountdown(remaining)}`}
           </AppText>
         </View>
       </View>
@@ -129,52 +134,36 @@ function RunningCard({ instance }: { instance: MissionInstance }): React.JSX.Ele
 
 // ---------- Tes héros ----------
 
-function TileCountdown({ instance }: { instance: MissionInstance }): React.JSX.Element {
-  const now = useNow();
-  return (
-    <AppText variant="smallStrong" color={color.brass300} align="center" style={styles.tabular}>
-      {formatCountdown(instanceRemainingMs(instance, now))}
-    </AppText>
-  );
-}
-
 interface HeroTileProps {
   heroId: HeroId;
-  instance: MissionInstance | undefined;
   onOpen: (heroId: HeroId) => void;
 }
 
-function HeroTile({ heroId, instance, onOpen }: HeroTileProps): React.JSX.Element {
+/** Emblème, nom, points de vie, état. Bat chaque seconde : décompte de la mission, récupération. */
+function HeroTile({ heroId, onOpen }: HeroTileProps): React.JSX.Element {
+  const now = useNow();
+  const view = heroConditionView(content, useGame(), heroId, now);
   const name = heroNameOf(heroId);
-  const spoken = instance === undefined ? "disponible" : instance.status === "ready" ? "de retour" : "en mission";
   return (
     <Card
       onPress={() => onOpen(heroId)}
-      accessibilityLabel={`${name}, ${spoken}`}
+      accessibilityLabel={`${name}, ${view.spoken}, ${view.hp} points de vie sur ${view.maxHp}`}
       accessibilityHint="Ouvre la fiche du héros"
       style={styles.tile}
     >
-      <HeroAvatar
-        heroId={heroId}
-        name={name}
-        size={44}
-        busy={instance !== undefined && instance.status === "in_progress"}
-        decorative
-      />
-      <AppText variant="bodyStrong" align="center" numberOfLines={2}>
+      <HeroAvatar heroId={heroId} name={name} size={44} busy={view.condition === "in_mission"} decorative />
+      <AppText variant="bodyStrong" align="center" numberOfLines={2} style={styles.tileName}>
         {name}
       </AppText>
-      {instance === undefined ? (
-        <AppText variant="small" color={color.verd300} align="center">
-          Disponible
-        </AppText>
-      ) : instance.status === "ready" ? (
-        <AppText variant="smallStrong" color={color.brass300} align="center">
-          De retour
-        </AppText>
-      ) : (
-        <TileCountdown instance={instance} />
-      )}
+      <HpBar value={view.hp} max={view.maxHp} />
+      <AppText
+        variant={view.condition === "available" ? "small" : "smallStrong"}
+        color={CONDITION_COLOR[view.condition]}
+        align="center"
+        style={styles.tabular}
+      >
+        {view.short}
+      </AppText>
     </Card>
   );
 }
@@ -233,7 +222,7 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
         iconColor={color.brass300}
         color={color.parch100}
         label={String(totalGold)}
-        accessibilityLabel={`Or\u00A0: ${piecesLabel(totalGold)}`}
+        accessibilityLabel={`Or commun\u00A0: ${piecesLabel(totalGold)}`}
       />
 
       {(saveFailed || showCorruptBanner || showNotifBanner) && (
@@ -316,9 +305,25 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
       <SectionHeader title="Tes héros" />
       <View style={styles.tiles}>
         {heroIds.map((heroId) => (
-          <HeroTile key={heroId} heroId={heroId} instance={activeInstanceOfHero(game, heroId)} onOpen={openHero} />
+          <HeroTile key={heroId} heroId={heroId} onOpen={openHero} />
         ))}
       </View>
+
+      <Card
+        onPress={() => selectTab("camp")}
+        accessibilityLabel={`Camp. ${campSummary(game)}.`}
+        accessibilityHint="Ouvre le camp"
+        style={styles.camp}
+      >
+        <Icon name="camp" color={color.brass300} />
+        <View style={styles.flex}>
+          <AppText variant="bodyStrong">Camp</AppText>
+          <AppText variant="caption" color={color.parch300}>
+            {campSummary(game)}
+          </AppText>
+        </View>
+        <Icon name="back" flip size={size.iconSmall} color={color.parch500} />
+      </Card>
     </ScreenFrame>
   );
 }
@@ -342,6 +347,8 @@ const styles = StyleSheet.create({
   },
   progress: { marginTop: space.s12 },
   legend: { marginTop: space.s12 },
+  camp: { marginTop: space.s12, flexDirection: "row", alignItems: "center", gap: space.s12 },
+  tileName: { flexGrow: 1 },
   tiles: { flexDirection: "row", gap: space.s8 },
   tile: {
     flex: 1,

@@ -1,40 +1,99 @@
-// Onglet Héros : une carte par héros (statut, niveau, puissance, barre d'XP). Appui : Détail héros.
-import React from "react";
+// Onglet Héros, en maître-détail : les jetons des héros à gauche (toujours visibles), la fiche du héros
+// choisi à droite. On change de héros d'un appui, sans navigation.
+import React, { useState } from "react";
 import type { Ref } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
-import { AppHeader, AppText, Badge, Card, HeroAvatar, ProgressBar, ScreenFrame } from "../components";
+import { AppHeader, AppText, HeroAvatar, HpBar, ScreenFrame } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
-import { activeInstanceOfHero, formatCountdown, heroPower, heroStatus, lookup } from "../game/engine";
-import type { HeroStatus, MissionInstance } from "../game/engine";
+import { lookup } from "../game/engine";
+import type { HeroDef, HeroId } from "../game/engine";
 import { useNavActions } from "../nav";
-import { useGame, useNow } from "../state/store";
-import { color, space } from "../theme";
-import { HEROES_SUBTITLE, instanceRemainingMs, xpRatio } from "./shared";
+import { collectMission, useGame, useNow } from "../state/store";
+import { border, color, heroPalette, size, space } from "../theme";
+import { CONDITION_COLOR, HeroPanel } from "./HeroPanel";
+import { heroConditionView } from "./campView";
+import { HEROES_SUBTITLE } from "./shared";
 
-function CountdownBadge({ instance }: { instance: MissionInstance }): React.JSX.Element {
+interface HeroTokenProps {
+  def: HeroDef;
+  selected: boolean;
+  onSelect: (heroId: HeroId) => void;
+}
+
+/** Un jeton de la colonne : emblème, nom, points de vie, état. Bat chaque seconde (décompte, récupération). */
+function HeroToken({ def, selected, onSelect }: HeroTokenProps): React.JSX.Element {
   const now = useNow();
-  return <Badge tone="brass" label={`En mission · ${formatCountdown(instanceRemainingMs(instance, now))}`} />;
+  const view = heroConditionView(content, useGame(), def.id, now);
+  return (
+    <Pressable
+      onPress={() => onSelect(def.id)}
+      accessibilityRole="tab"
+      accessibilityLabel={`${def.name}, ${view.spoken}, ${view.hp} points de vie sur ${view.maxHp}`}
+      accessibilityState={{ selected }}
+      android_ripple={{ color: color.ripple }}
+      style={[styles.token, selected && styles.tokenSelected]}
+    >
+      {selected && <View style={[styles.marker, { backgroundColor: heroPalette(def.id).accent }]} />}
+      <HeroAvatar heroId={def.id} name={def.name} size={56} busy={view.condition === "in_mission"} decorative />
+      <AppText
+        variant={selected ? "smallStrong" : "small"}
+        color={selected ? color.parch100 : color.parch300}
+        align="center"
+        numberOfLines={2}
+      >
+        {def.name}
+      </AppText>
+      <HpBar value={view.hp} max={view.maxHp} />
+      <AppText variant="small" color={CONDITION_COLOR[view.condition]} align="center" numberOfLines={1} style={styles.tabular}>
+        {view.short}
+      </AppText>
+    </Pressable>
+  );
 }
 
-export interface HeroStatusBadgeProps {
-  /** Instance active du héros (`activeInstanceOfHero`), ou `undefined` s'il est libre. */
-  instance: MissionInstance | undefined;
+export interface HeroSplitProps {
+  heroId: HeroId;
+  onSelect: (heroId: HeroId) => void;
+  onCollect: (instanceId: string) => void;
+  /** Accès au défilement de la fiche. */
+  scrollRef?: Ref<ScreenScrollRef>;
 }
 
-/** Statut d'un héros : « Disponible » / « En mission · m:ss » / « De retour ». Seul le décompte bat chaque seconde. */
-export function HeroStatusBadge({ instance }: HeroStatusBadgeProps): React.JSX.Element {
-  if (instance === undefined) return <Badge tone="verd" label="Disponible" />;
-  if (instance.status === "ready") return <Badge tone="brass" variant="solid" label="De retour" />;
-  return <CountdownBadge instance={instance} />;
+/** Colonne de jetons + fiche : le corps commun de l'onglet Héros et de la route `heroDetail`. */
+export function HeroSplit({ heroId, onSelect, onCollect, scrollRef }: HeroSplitProps): React.JSX.Element | null {
+  const game = useGame();
+  const def = lookup(content.heroes, heroId);
+  const hero = lookup(game.heroes, heroId);
+  if (def === undefined || hero === undefined) return null;
+  return (
+    <View style={styles.split}>
+      <ScrollView style={styles.rail} contentContainerStyle={styles.railContent} showsVerticalScrollIndicator={false}>
+        <View accessibilityRole="tablist" accessibilityLabel="Tes héros">
+          {Object.values(content.heroes).map((other) =>
+            lookup(game.heroes, other.id) === undefined ? null : (
+              <HeroToken key={other.id} def={other} selected={other.id === heroId} onSelect={onSelect} />
+            ),
+          )}
+        </View>
+      </ScrollView>
+      {/* Clé = héros : la fiche d'un autre héros s'ouvre en haut, avec un état local neuf. */}
+      <ScrollView
+        key={heroId}
+        ref={scrollRef}
+        style={styles.panel}
+        contentContainerStyle={styles.panelContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <HeroPanel def={def} hero={hero} onCollect={onCollect} />
+      </ScrollView>
+    </View>
+  );
 }
 
-const SPOKEN_STATUS: Record<HeroStatus, string> = {
-  available: "disponible",
-  in_mission: "en mission",
-  returned: "de retour",
-};
+/** Dernier héros regardé dans l'onglet (retenu le temps de la session : l'onglet est démonté quand on en change). */
+let lastHeroId: HeroId | null = null;
 
 export interface HeroesScreenProps {
   /** Accès au défilement (l'application le remonte quand l'onglet actif est rechoisi). */
@@ -42,56 +101,47 @@ export interface HeroesScreenProps {
 }
 
 export function HeroesScreen({ scrollRef }: HeroesScreenProps): React.JSX.Element {
-  const game = useGame();
   const { push } = useNavActions();
+  const [heroId, setHeroId] = useState<HeroId>(lastHeroId ?? Object.keys(content.heroes)[0] ?? "");
+
+  const select = (id: HeroId): void => {
+    lastHeroId = id;
+    setHeroId(id);
+  };
+  const collect = (instanceId: string): void => {
+    const result = collectMission(instanceId);
+    if (result !== null) push({ name: "result", result });
+  };
 
   return (
     <ScreenFrame
-      scrollRef={scrollRef}
+      scroll={false}
+      padded={false}
       bottomInset={false}
       header={<AppHeader large title="Héros" subtitle={HEROES_SUBTITLE} />}
     >
-      <View style={styles.list}>
-        {Object.values(content.heroes).map((def) => {
-          const hero = lookup(game.heroes, def.id);
-          if (hero === undefined) return null;
-          const instance = activeInstanceOfHero(game, def.id);
-          const power = heroPower(content, game, def.id);
-          const status = heroStatus(game, def.id);
-          return (
-            <Card
-              key={def.id}
-              onPress={() => push({ name: "heroDetail", heroId: def.id })}
-              accessibilityLabel={`${def.name}, niveau ${hero.level}, puissance ${power}, ${SPOKEN_STATUS[status]}.`}
-            >
-              <View style={styles.row}>
-                <HeroAvatar heroId={def.id} name={def.name} size={56} busy={status === "in_mission"} decorative />
-                <View style={styles.texts}>
-                  <HeroStatusBadge instance={instance} />
-                  <AppText variant="h3" numberOfLines={2}>
-                    {def.name}
-                  </AppText>
-                  <AppText variant="caption" color={color.parch300}>
-                    {def.title}
-                  </AppText>
-                  <AppText variant="caption" color={color.parch300} style={styles.stats}>
-                    {`Niv.\u00A0${hero.level} · Puissance\u00A0${power}`}
-                  </AppText>
-                  <ProgressBar tone="xp" value={xpRatio(content, hero.level, hero.xp)} style={styles.bar} />
-                </View>
-              </View>
-            </Card>
-          );
-        })}
-      </View>
+      <HeroSplit heroId={heroId} onSelect={select} onCollect={collect} scrollRef={scrollRef} />
     </ScreenFrame>
   );
 }
 
+const RAIL_WIDTH = 88;
+
 const styles = StyleSheet.create({
-  list: { gap: space.s12, paddingTop: space.s8 },
-  row: { flexDirection: "row", gap: space.s16, alignItems: "flex-start" },
-  texts: { flex: 1, gap: space.s4 },
-  stats: { fontVariant: ["tabular-nums"] },
-  bar: { marginTop: space.s4 },
+  tabular: { fontVariant: ["tabular-nums"] },
+  split: { flex: 1, flexDirection: "row", borderTopWidth: border.thin, borderTopColor: color.ink600 },
+  rail: { width: RAIL_WIDTH, flexGrow: 0, flexShrink: 0, backgroundColor: color.ink950 },
+  railContent: { flexGrow: 1 },
+  token: {
+    minHeight: size.touch * 2,
+    paddingHorizontal: space.s8,
+    paddingVertical: space.s12,
+    alignItems: "center",
+    gap: space.s4,
+    overflow: "hidden",
+  },
+  tokenSelected: { backgroundColor: color.ink700 },
+  marker: { position: "absolute", left: 0, top: 0, bottom: 0, width: 3 },
+  panel: { flex: 1 },
+  panelContent: { padding: space.s12, paddingBottom: space.s24 },
 });

@@ -72,6 +72,8 @@ const { store, prefs, ticker, notifications } = runtime;
 // ---------------------------------------------------------------------------------------------------
 
 let appStateWired = false;
+/** Un autre onglet a écrit la partie : celui-ci se recharge et ne doit plus rien écrire. */
+let staleTab = false;
 
 /**
  * Version web : le jeu ouvert dans DEUX onglets partage une seule sauvegarde. Dès qu'un autre onglet
@@ -81,7 +83,9 @@ let appStateWired = false;
 function wireOtherTabs(): void {
   if (Platform.OS !== "web" || typeof window === "undefined") return;
   window.addEventListener("storage", (event) => {
-    if (event.key === SAVE_KEY || event.key === PREFS_KEY || event.key === null) window.location.reload();
+    if (event.key !== SAVE_KEY && event.key !== PREFS_KEY && event.key !== null) return;
+    staleTab = true;
+    window.location.reload();
   });
 }
 
@@ -94,7 +98,10 @@ function wireOtherTabs(): void {
 export function initGame(): Promise<void> {
   if (!appStateWired) {
     appStateWired = true;
-    AppState.addEventListener("change", (state) => runtime.setForeground(state === "active"));
+    AppState.addEventListener("change", (state) => {
+      // Le rechargement d'un onglet périmé le fait passer en arrière-plan, ce qui écrirait son ancien état.
+      if (!staleTab) runtime.setForeground(state === "active");
+    });
     wireOtherTabs();
   }
   return runtime.init();

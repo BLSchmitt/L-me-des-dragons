@@ -3,6 +3,7 @@ import {
   INITIAL_NAV,
   TABS,
   back,
+  backDepth,
   isAtRoot,
   isTab,
   pop,
@@ -48,11 +49,11 @@ describe("état de départ", () => {
     expect(topRoute(INITIAL_NAV)).toBeNull();
   });
 
-  test("quatre onglets, dans l'ordre Accueil / Héros / Missions / Histoire", () => {
-    expect(TABS).toEqual(["home", "heroes", "missions", "story"]);
+  test("cinq onglets, dans l'ordre Accueil / Héros / Camp / Missions / Histoire", () => {
+    expect(TABS).toEqual(["home", "heroes", "camp", "missions", "story"]);
   });
 
-  test("isTab ne reconnaît que les quatre onglets", () => {
+  test("isTab ne reconnaît que les cinq onglets", () => {
     for (const tab of TABS) expect(isTab(tab)).toBe(true);
     expect(isTab("settings")).toBe(false);
     expect(isTab("")).toBe(false);
@@ -190,10 +191,18 @@ describe("bouton Retour d'Android (DECISIONS §4)", () => {
     expect(r.nav).toEqual({ tab: "heroes", stack: [heroPierre, missionGnolls] });
   });
 
-  test.each<Tab>(["heroes", "missions", "story"])("racine de l'onglet %s ⇒ Accueil, géré", (tab) => {
+  test.each<Tab>(["heroes", "camp", "missions", "story"])("racine de l'onglet %s ⇒ Accueil, géré", (tab) => {
     const r = back(at(tab));
     expect(r.handled).toBe(true);
     expect(r.nav).toEqual({ tab: "home", stack: [] });
+  });
+
+  test("backDepth compte un Retour de plus hors de l'Accueil, pour chaque onglet", () => {
+    for (const tab of TABS) {
+      const root = tab === "home" ? 0 : 1;
+      expect(backDepth(at(tab))).toBe(root);
+      expect(backDepth(at(tab, heroPierre, settings))).toBe(root + 2);
+    }
   });
 
   test("racine de l'Accueil ⇒ non géré, état inchangé (comportement système)", () => {

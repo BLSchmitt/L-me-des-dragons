@@ -204,7 +204,7 @@ export const INVENTED: InventedEntry[] = [
     ref: "regle:heroHpRegenPerMinute",
     nature: "regle",
     quoi: "Un héros au repos récupère 20 % de ses points de vie par minute.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : à ce rythme, un héros blessé repart en moins d'une minute et retrouve tous ses points de vie en cinq.",
+    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : à ce rythme, un héros blessé repart au bout de deux minutes et demie au plus et retrouve tous ses points de vie en cinq.",
   },
   {
     ref: "regle:heroMinHpToStart",

@@ -5,13 +5,13 @@
 // contenu (src/data), le moteur (src/game), l'état (src/state) et l'interface s'accordent :
 //   - parcours officiel : gnolls de nuit, Pierre, 30 s ⇒ XP, or, armure de cuir, fiche « La route des Messagers » ;
 //   - un nouveau contrat réussi ⇒ son objet + la fiche de son lieu ; un échec ⇒ ni objet ni fiche ;
-//   - deuxième réussite du même héros ⇒ pas de doublon d'objet ;
-//   - une sauvegarde d'AVANT le jalon (v2 des Fondations, v1 du Jalon 0) se recharge sans perte.
+//   - deuxième réussite, du même héros ou d'un autre ⇒ pas de doublon d'objet (l'inventaire est commun) ;
+//   - une sauvegarde d'AVANT le jalon (v2 des Fondations, v1 du Jalon 0) est migrée en v3 sans perte.
 // Un « redémarrage » = de nouveaux stores sur le même stockage (même téléphone, mémoire neuve).
 import { content } from "../data";
 import v2Fondations from "../data/__fixtures__/save_v2_fondations.json";
 import { checkInvariants, estimateChance, heroPower, isChronicleRevealed, missionStatus, newGame } from "../game/engine";
-import type { GameState, MissionResult, SaveFile } from "../game/engine";
+import type { MissionResult } from "../game/engine";
 import v1Sample from "../game/__fixtures__/save_v1_sample.json";
 import {
   chronicleList,
@@ -20,13 +20,13 @@ import {
   duplicateItemLine,
   gainedItemView,
   hasItemReward,
-  heroOwnsReward,
   missionLocationName,
   readerView,
+  rewardAlreadyOwned,
   tabBadges,
   unlockLines,
 } from "../screens/shared";
-import { CORRUPT_BACKUP_KEY, KeyValueStorage, LEGACY_SAVE_KEY_V1, PREFS_KEY, SAVE_KEY, createGameStore } from "./createGameStore";
+import { CORRUPT_BACKUP_KEY, KeyValueStorage, LEGACY_SAVE_KEY_V1, LEGACY_SAVE_KEY_V2, PREFS_KEY, SAVE_KEY, createGameStore } from "./createGameStore";
 import { createPrefsStore } from "./prefs";
 
 const NBSP = "\u00A0";
@@ -34,6 +34,9 @@ const T0 = 1_800_000_000_000;
 /** Tirage qui fait réussir toute mission (0 < chance) et tirage qui la fait échouer (chance ≤ 95 %). */
 const LUCKY = 0;
 const UNLUCKY = 0.99;
+/** Or et inventaire communs d'une partie neuve. */
+const START_GOLD = 33;
+const START_ITEMS = { marteau_fer: 1, gant_cuivre: 1, epee_steampunk: 1 };
 
 /** Les six contrats dans l'ordre d'affichage, avec le nom de leur lieu (JALON1.md §2 et §4). */
 const CONTRACT_PLACES: [string, string][] = [
@@ -174,11 +177,11 @@ describe("Jalon 1 — à l'ouverture d'une partie neuve", () => {
       // Le NOM du lieu s'affiche dès le départ, alors que sa fiche est encore verrouillée.
       const place = missionLocationName(content, mission.id)!;
       expect(isChronicleRevealed(content, state, mission.locationId!)).toBe(false);
-      const spoken = contractSpokenLabel(content, state, mission);
+      const spoken = contractSpokenLabel(content, state, mission, t.clock.now);
       expect(spoken.startsWith(`${mission.name}. Contrat. Lieu${NBSP}: ${place}. Durée${NBSP}: `)).toBe(true);
       expect(spoken).toContain(", un objet.");
-      // Aucun héros n'a encore l'objet : pas de légende « Objet déjà obtenu ».
-      for (const heroId of Object.keys(content.heroes)) expect(heroOwnsReward(content, state, mission, heroId)).toBe(false);
+      // L'équipe n'a encore aucun de ces objets : pas de légende « Objet déjà obtenu ».
+      expect(rewardAlreadyOwned(content, state, mission)).toBe(false);
     }
   });
 
@@ -247,10 +250,12 @@ describe("Jalon 1 — parcours officiel : gnolls de nuit, Pierre, 30 s", () => {
     expect(app.store.getState().heroes.pierre).toEqual({
       level: 1,
       xp: 20,
-      gold: 15,
-      inventory: ["marteau_fer", "armure_cuir"],
       equipped: { weapon: "marteau_fer" },
+      hp: 30,
+      hpAt: T0 + 30_000,
     });
+    expect(app.store.getState().gold).toBe(START_GOLD + 5);
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, armure_cuir: 1 });
 
     // Écran Résultat : l'objet gagné, son bouton « Équiper », la ligne « Nouvelle chronique ».
     expect(unlockLines(content, result.unlocked)).toEqual([
@@ -290,13 +295,13 @@ describe("Jalon 1 — parcours officiel : gnolls de nuit, Pierre, 30 s", () => {
     expect(read(app, "lieu_route_des_messagers").paragraphs).toHaveLength(3);
     expect(badges(app)).toEqual({});
 
-    // Détail du contrat : « Objet déjà obtenu » pour Pierre seulement.
-    expect(Object.keys(content.heroes).filter((heroId) => heroOwnsReward(content, app.store.getState(), gnolls, heroId))).toEqual(["pierre"]);
+    // Détail du contrat : « Objet déjà obtenu », pour toute l'équipe ; les autres contrats gardent leur objet à gagner.
+    expect(contractList(content, app.store.getState()).open.filter((m) => rewardAlreadyOwned(content, app.store.getState(), m))).toEqual([gnolls]);
 
     // Fermer, rouvrir : la partie, l'armure équipée, la fiche révélée et les fiches lues sont retrouvées.
     const before = app.store.getState();
     app = await restart(t, app);
-    expect(app.loaded).toMatchObject({ origin: "v2", repairs: [] });
+    expect(app.loaded).toMatchObject({ origin: "v3", repairs: [] });
     expect(app.store.getState()).toEqual(before);
     expect(app.prefs.get().seenChronicleIds).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers"]);
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
@@ -327,7 +332,8 @@ describe("Jalon 1 — parcours officiel : gnolls de nuit, Pierre, 30 s", () => {
     const result = play(t, app, "bandits_ravin", "pierre", "nuit");
     expect(result).toMatchObject({ success: false, xpGained: 6, goldGained: 0, itemsGained: [], duplicateItem: null });
     expect(unlockLines(content, result.unlocked)).toEqual([]);
-    expect(app.store.getState().heroes.pierre.inventory).toEqual(["marteau_fer"]);
+    expect(app.store.getState().inventory).toEqual(START_ITEMS);
+    expect(app.store.getState().gold).toBe(START_GOLD);
     expect(story(app).counter).toBe(`1${NBSP}/${NBSP}7`);
     expect(badges(app)).toEqual({});
   });
@@ -340,8 +346,6 @@ describe.each(NEW_CONTRACTS)("Jalon 1 — nouveau contrat « $name »", (contrac
     const t = phone();
     let app = await t.boot();
     read(app, "chr_pays_de_pierre");
-    const goldBefore = app.store.getState().heroes.prince.gold;
-
     const result = play(t, app, contract.id, "prince");
     expect(t.clock.now).toBe(T0 + contract.seconds * 1000);
     expect(result).toMatchObject({
@@ -355,8 +359,8 @@ describe.each(NEW_CONTRACTS)("Jalon 1 — nouveau contrat « $name »", (contrac
       unlocked: { missionIds: [], chronicleIds: [contract.chronicleId] },
     });
     const state = app.store.getState();
-    expect(state.heroes.prince.gold).toBe(goldBefore + contract.gold);
-    expect(state.heroes.prince.inventory).toEqual(["epee_steampunk", contract.itemId]);
+    expect(state.gold).toBe(START_GOLD + contract.gold);
+    expect(state.inventory).toEqual({ ...START_ITEMS, [contract.itemId]: 1 });
     expect(state.stats[contract.id]).toEqual({ successes: 1, failures: 0, declines: 0 });
 
     // Écran Résultat.
@@ -384,13 +388,13 @@ describe.each(NEW_CONTRACTS)("Jalon 1 — nouveau contrat « $name »", (contrac
     expect(badges(app)).toEqual({});
 
     app = await restart(t, app);
-    expect(app.loaded).toMatchObject({ origin: "v2", repairs: [] });
+    expect(app.loaded).toMatchObject({ origin: "v3", repairs: [] });
     expect(app.store.getState()).toEqual(state);
     expect(isChronicleRevealed(content, app.store.getState(), contract.chronicleId)).toBe(true);
     expect(badges(app)).toEqual({});
   });
 
-  it("échec ⇒ un tiers de l'XP, ni or, ni objet, ni fiche ; la réussite suivante donne l'objet et la fiche", async () => {
+  it("échec ⇒ un tiers de l'XP, des points de vie en moins, ni or, ni objet, ni fiche ; la réussite suivante donne l'objet et la fiche", async () => {
     const t = phone();
     const app = await t.boot();
     read(app, "chr_pays_de_pierre");
@@ -405,12 +409,14 @@ describe.each(NEW_CONTRACTS)("Jalon 1 — nouveau contrat « $name »", (contrac
       unlocked: { missionIds: [], chronicleIds: [] },
     });
     let state = app.store.getState();
-    expect(state.heroes.prince).toMatchObject({ gold: 15, inventory: ["epee_steampunk"] });
+    expect(state).toMatchObject({ gold: START_GOLD });
+    expect(state.inventory).toEqual(START_ITEMS);
+    expect(state.heroes.prince.hp).toBe(16); // 28 − 12 (40 %, arrondi au supérieur)
     expect(state.stats[contract.id]).toEqual({ successes: 0, failures: 1, declines: 0 });
     expect(isChronicleRevealed(content, state, contract.chronicleId)).toBe(false);
     expect(unlockLines(content, failed.unlocked)).toEqual([]);
     expect(duplicateItemLine(content, failed)).toBeNull();
-    expect(heroOwnsReward(content, state, mission, "prince")).toBe(false);
+    expect(rewardAlreadyOwned(content, state, mission)).toBe(false);
     expect(story(app).counter).toBe(`1${NBSP}/${NBSP}7`);
     expect(badges(app)).toEqual({});
     // Le contrat reste ouvert : il se retente tout de suite.
@@ -424,11 +430,11 @@ describe.each(NEW_CONTRACTS)("Jalon 1 — nouveau contrat « $name »", (contrac
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
   });
 
-  it("deuxième réussite du même héros ⇒ pas de doublon (« déjà obtenu »), pas de nouvelle fiche ; un autre héros gagne l'objet à son tour", async () => {
+  it("deuxième réussite, du même héros ou d'un autre ⇒ pas de doublon (« déjà obtenu »), pas de nouvelle fiche ; l'autre peut porter l'objet", async () => {
     const t = phone();
     const app = await t.boot();
     play(t, app, contract.id, "prince");
-    expect(heroOwnsReward(content, app.store.getState(), mission, "prince")).toBe(true);
+    expect(rewardAlreadyOwned(content, app.store.getState(), mission)).toBe(true);
 
     const again = play(t, app, contract.id, "prince");
     expect(again).toMatchObject({
@@ -441,20 +447,22 @@ describe.each(NEW_CONTRACTS)("Jalon 1 — nouveau contrat « $name »", (contrac
     });
     expect(duplicateItemLine(content, again)).toBe(`Objet déjà obtenu${NBSP}: ${contract.itemName}.`);
     expect(unlockLines(content, again.unlocked)).toEqual([]);
-    expect(app.store.getState().heroes.prince.inventory).toEqual(["epee_steampunk", contract.itemId]);
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, [contract.itemId]: 1 });
 
-    // « Objet déjà obtenu » ne concerne que le Prince ; Pierre gagne l'objet à sa première réussite, sans nouvelle fiche.
-    expect(Object.keys(content.heroes).filter((heroId) => heroOwnsReward(content, app.store.getState(), mission, heroId))).toEqual(["prince"]);
+    // L'inventaire est commun : Pierre n'en rapporte pas un second, mais il peut porter celui du Prince.
     const other = play(t, app, contract.id, "pierre");
-    expect(other).toMatchObject({ success: true, itemsGained: [contract.itemId], duplicateItem: null, unlocked: { chronicleIds: [] } });
-    expect(app.store.getState().heroes.pierre.inventory).toEqual(["marteau_fer", contract.itemId]);
+    expect(other).toMatchObject({ success: true, goldGained: contract.gold, itemsGained: [], duplicateItem: contract.itemId, unlocked: { chronicleIds: [] } });
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, [contract.itemId]: 1 });
+    expect(app.store.getState().gold).toBe(START_GOLD + 3 * contract.gold);
+    expect(app.store.equip("pierre", contract.itemId)).toBe(true);
+    expect(app.store.equip("prince", contract.itemId)).toBe(false); // un seul exemplaire, déjà porté
     expect(app.store.getState().stats[contract.id].successes).toBe(3);
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
   });
 });
 
 describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7)", () => {
-  it("deux réussites en vol : la fiche n'est annoncée qu'à la PREMIÈRE récupérée ; chaque héros a son objet", async () => {
+  it("deux réussites en vol : la fiche n'est annoncée qu'à la PREMIÈRE récupérée, et l'objet n'est donné qu'une fois", async () => {
     const t = phone();
     const app = await t.boot();
     const pierre = app.store.launchMission("golems_de_sable", "pierre", null);
@@ -472,7 +480,8 @@ describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
 
     const second = app.store.collectMission(prince.instance.id)!;
-    expect(second).toMatchObject({ success: true, itemsGained: ["dent_de_golem"], duplicateItem: null });
+    expect(second).toMatchObject({ success: true, goldGained: 8, itemsGained: [], duplicateItem: "dent_de_golem" });
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, dent_de_golem: 1 });
     expect(unlockLines(content, second.unlocked)).toEqual([]);
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
     expect(app.store.getState().stats.golems_de_sable).toEqual({ successes: 2, failures: 0, declines: 0 });
@@ -499,7 +508,7 @@ describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7
     const lost = app.store.collectMission(pierre.instance.id)!;
     expect(lost).toMatchObject({ success: false, itemsGained: [], duplicateItem: null });
     expect(unlockLines(content, lost.unlocked)).toEqual([]);
-    expect(heroOwnsReward(content, app.store.getState(), content.missions.ogres_points_eau, "pierre")).toBe(false);
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, relique_du_culte: 1 }); // celle du Prince, et elle seule
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
   });
 
@@ -526,15 +535,17 @@ describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7
 });
 
 describe("Jalon 1 — les six contrats réussis", () => {
-  it("les sept fiches sont révélées, dans l'ordre de l'onglet, et chaque héros garde un seul exemplaire de chaque objet", async () => {
+  it("les sept fiches sont révélées, dans l'ordre de l'onglet, et l'équipe garde un seul exemplaire de chaque objet", async () => {
     const t = phone();
     let app = await t.boot();
     const announced: string[] = [];
+    const gained: string[] = [];
     for (const [missionId] of CONTRACT_PLACES) {
       const optionId = content.missions[missionId].choice?.options.find((option) => option.decline !== true)?.id ?? null;
       for (const heroId of ["prince", "prince", "chamane"]) {
         const result = play(t, app, missionId, heroId, optionId);
         announced.push(...unlockLines(content, result.unlocked).map((line) => line.text));
+        gained.push(...result.itemsGained);
       }
     }
     // Chaque fiche n'a été annoncée qu'une fois, à la première réussite de son contrat.
@@ -546,9 +557,8 @@ describe("Jalon 1 — les six contrats réussis", () => {
     const rewards = CONTRACT_PLACES.map(([missionId]) => content.missions[missionId].itemReward!);
     expect(rewards).toEqual(["armure_cuir", "dent_de_golem", "totem_tempete", "poignard_fiole", "fiole_poison", "relique_du_culte"]);
     const state = app.store.getState();
-    expect(state.heroes.prince.inventory).toEqual(["epee_steampunk", ...rewards]);
-    expect(state.heroes.chamane.inventory).toEqual(["gant_cuivre", ...rewards]);
-    expect(state.heroes.pierre.inventory).toEqual(["marteau_fer"]);
+    expect(gained).toEqual(rewards); // trois réussites par contrat, un seul objet donné
+    expect(state.inventory).toEqual({ ...START_ITEMS, ...Object.fromEntries(rewards.map((id) => [id, 1])) });
 
     // Tout lire éteint le point ; un redémarrage ne le rallume pas.
     for (const row of storyRows(app)) read(app, row.id);
@@ -563,16 +573,19 @@ describe("Jalon 1 — les six contrats réussis", () => {
 describe("Jalon 1 — sauvegardes d'AVANT le jalon rechargées avec le nouveau contenu", () => {
   const SAVED_AT = 1_799_000_205_000;
   const RAW_V2 = JSON.stringify(v2Fondations);
-  const fondations = (v2Fondations as SaveFile).state as GameState;
 
-  it("v2 des Fondations : chargée sans réparation ni perte ; les fiches des contrats déjà réussis sont lisibles dès l'ouverture", async () => {
-    const t = phone({ [SAVE_KEY]: RAW_V2 });
+  it("v2 des Fondations : migrée en v3 sans réparation ni perte, ancienne clé intacte ; les fiches des contrats déjà réussis sont lisibles dès l'ouverture", async () => {
+    const t = phone({ [LEGACY_SAVE_KEY_V2]: RAW_V2 });
     t.clock.now = SAVED_AT;
     const app = await t.boot();
     expect(app.loaded).toMatchObject({ origin: "v2", repairs: [] });
-    expect(app.store.getState()).toEqual(fondations);
-    // Rien n'a été réécrit ni mis de côté : la sauvegarde lue n'avait pas besoin d'être réparée.
-    expect(t.data.get(SAVE_KEY)).toBe(RAW_V2);
+    const { stats, flags, journal, nextInstanceSeq } = v2Fondations.state;
+    expect(app.store.getState()).toMatchObject({ stats, flags, journal, nextInstanceSeq, gold: 20 + 8 + 27 });
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, totem_tempete: 1 });
+    // La partie migrée est écrite sous la clé v3 ; la sauvegarde lue reste où elle était, à l'octet près.
+    await app.store.flush();
+    expect(JSON.parse(t.data.get(SAVE_KEY)!)).toMatchObject({ version: 3, state: app.store.getState() });
+    expect(t.data.get(LEGACY_SAVE_KEY_V2)).toBe(RAW_V2);
     expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
 
     // gnolls réussis 2 fois, troll 1 fois, rituel raté et refusé : 3 fiches sur 7, toutes « Nouveau ».
@@ -588,28 +601,30 @@ describe("Jalon 1 — sauvegardes d'AVANT le jalon rechargées avec le nouveau c
     expect(contractList(content, app.store.getState()).open.map((mission) => mission.id)).toEqual(CONTRACT_PLACES.map(([id]) => id));
   });
 
-  it("v2 des Fondations : la mission en vol donne l'armure ; Pierre, déjà vainqueur des gnolls, la gagne à sa prochaine réussite, une seule fois", async () => {
-    const t = phone({ [SAVE_KEY]: RAW_V2 });
+  it("v2 des Fondations : la mission en vol donne l'armure, une seule fois pour l'équipe ; l'ancienne partie continue avec les nouveaux contrats", async () => {
+    const t = phone({ [LEGACY_SAVE_KEY_V2]: RAW_V2 });
     t.clock.now = SAVED_AT;
     let app = await t.boot();
     const gnolls = content.missions.bandits_ravin;
+    // Les gnolls ont été vaincus deux fois avant le jalon, sans armure : pas de légende « Objet déjà obtenu ».
+    expect(app.store.getState().stats.bandits_ravin.successes).toBe(2);
+    expect(rewardAlreadyOwned(content, app.store.getState(), gnolls)).toBe(false);
 
     // Le Prince était « de retour » des gnolls, lancé avant le jalon : il reçoit l'armure ; la fiche était déjà acquise.
     const prince = app.store.collectMission("i5");
     expect(prince).toMatchObject({ success: true, xpGained: 20, goldGained: 5, itemsGained: ["armure_cuir"], unlocked: { missionIds: [], chronicleIds: [] } });
     expect(unlockLines(content, prince!.unlocked)).toEqual([]);
 
-    // Pierre a réussi deux fois les gnolls avant le jalon, sans armure : pas de légende « Objet déjà obtenu » pour lui.
     expect(app.store.getState().stats.bandits_ravin.successes).toBe(3);
-    expect(heroOwnsReward(content, app.store.getState(), gnolls, "pierre")).toBe(false);
+    expect(rewardAlreadyOwned(content, app.store.getState(), gnolls)).toBe(true);
     t.clock.now = 1_799_000_250_000; // fin de sa mission chez le troll, en cours à la sauvegarde
     app.store.tick();
-    expect(app.store.collectMission("i6")).toMatchObject({ success: true, itemsGained: ["totem_tempete"], unlocked: { chronicleIds: [] } });
-    expect(play(t, app, "bandits_ravin", "pierre", "nuit")).toMatchObject({ itemsGained: ["armure_cuir"], duplicateItem: null });
+    // Le Prince avait déjà rapporté le totem, puis l'armure : Pierre ne les rapporte pas une seconde fois.
+    expect(app.store.collectMission("i6")).toMatchObject({ success: true, itemsGained: [], duplicateItem: "totem_tempete", unlocked: { chronicleIds: [] } });
     const twice = play(t, app, "bandits_ravin", "pierre", "nuit");
     expect(twice).toMatchObject({ itemsGained: [], duplicateItem: "armure_cuir" });
     expect(duplicateItemLine(content, twice)).toBe(`Objet déjà obtenu${NBSP}: Armure de cuir.`);
-    expect(app.store.getState().heroes.pierre.inventory).toEqual(["marteau_fer", "totem_tempete", "armure_cuir"]);
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, totem_tempete: 1, armure_cuir: 1 });
 
     // Un nouveau contrat sur cette ancienne partie : objet et fiche, comme sur une partie neuve.
     const golems = play(t, app, "golems_de_sable", "chamane");
@@ -619,8 +634,9 @@ describe("Jalon 1 — sauvegardes d'AVANT le jalon rechargées avec le nouveau c
     // La partie continuée se réécrit et se relit à l'identique ; rien n'a été mis de côté comme « illisible ».
     const state = app.store.getState();
     app = await restart(t, app);
-    expect(app.loaded).toMatchObject({ origin: "v2", repairs: [] });
+    expect(app.loaded).toMatchObject({ origin: "v3", repairs: [] });
     expect(app.store.getState()).toEqual(state);
+    expect(t.data.get(LEGACY_SAVE_KEY_V2)).toBe(RAW_V2);
     expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
     expect(t.data.has(LEGACY_SAVE_KEY_V1)).toBe(false);
   });
@@ -632,7 +648,9 @@ describe("Jalon 1 — sauvegardes d'AVANT le jalon rechargées avec le nouveau c
     let app = await t.boot();
     expect(app.loaded?.origin).toBe("v1");
     expect(checkInvariants(content, app.store.getState())).toEqual([]);
-    expect(app.store.getState().heroes.pierre).toMatchObject({ level: 2, gold: 39, inventory: ["marteau_fer", "totem_tempete"] });
+    expect(app.store.getState().heroes.pierre).toMatchObject({ level: 2, hp: 30 });
+    expect(app.store.getState().gold).toBe(39 + 8 + 15);
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, totem_tempete: 1 });
     // gnolls réussis 1 fois, troll 2 fois, rituel raté et refusé.
     expect(storyRows(app).filter((row) => row.revealed).map((row) => row.title)).toEqual(["Le pays de Pierre", "La route des Messagers", "RustaKuchek"]);
     expect(badges(app)).toEqual({ home: { count: 1, label: `1${NBSP}résultat à récupérer` }, story: STORY_DOT });
@@ -641,11 +659,12 @@ describe("Jalon 1 — sauvegardes d'AVANT le jalon rechargées avec le nouveau c
     const ogres = play(t, app, "ogres_points_eau", "pierre");
     expect(ogres).toMatchObject({ success: true, xpGained: 120, goldGained: 40, itemsGained: ["relique_du_culte"] });
     expect(unlockLines(content, ogres.unlocked).map((line) => line.text)).toEqual([`Nouvelle chronique${NBSP}: Le territoire du dragon voleur`]);
-    expect(app.store.getState().heroes.pierre).toMatchObject({ gold: 79, inventory: ["marteau_fer", "totem_tempete", "relique_du_culte"] });
+    expect(app.store.getState().gold).toBe(62 + 40);
+    expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, totem_tempete: 1, relique_du_culte: 1 });
 
     const state = app.store.getState();
     app = await restart(t, app);
-    expect(app.loaded).toMatchObject({ origin: "v2", repairs: [] });
+    expect(app.loaded).toMatchObject({ origin: "v3", repairs: [] });
     expect(app.store.getState()).toEqual(state);
     // L'ancienne sauvegarde est intacte ; les préférences n'ont été écrites que si une fiche a été lue.
     expect(t.data.get(LEGACY_SAVE_KEY_V1)).toBe(RAW_V1);
