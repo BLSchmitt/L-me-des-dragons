@@ -135,7 +135,7 @@ CI=1 npx expo export --platform android --output-dir /tmp/lmd-export-check
 CI=1 npx expo export --platform web
 ```
 
-Au 24/12/2026, lot « Équipes » en cours : aucune erreur de type, 13 tests de `createGameStore.test.ts` restent à adapter à la sauvegarde v3 ; au lot précédent, expo-doctor 20/20,
+Au 24/12/2026, lot « Équipes » : aucune erreur de type, 1 219 tests réussis (32 fichiers) ; au lot précédent, expo-doctor 20/20,
 exports Android et web réussis, APK construit. L'export Android se met hors du dépôt ; `dist/`
 (export web) est ignoré par git.
 
