@@ -11,6 +11,9 @@
     ],
     "android": {
       "package": "com.blschmitt.lmedesdragons",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#10141B"
       },
@@ -37,7 +40,15 @@
           "imageWidth": 200
         }
       ],
-      "expo-audio"
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ],
     "web": {
       "bundler": "metro",

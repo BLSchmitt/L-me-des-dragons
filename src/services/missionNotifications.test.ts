@@ -1,7 +1,7 @@
 // Tests du synchroniseur de notifications avec un FAUX expo-notifications écrit à la main (objet injecté).
 // Aucun import de React Native ni d'expo-* ; l'état du jeu est produit par le vrai moteur sur le contenu d'essai.
-import { FIXTURE } from "../game/__fixtures__/content";
-import { collectMission, newGame, notificationFireAt, startMission, tickMissions } from "../game/engine";
+import { FIXTURE, newTeam } from "../game/__fixtures__/content";
+import { collectMission, notificationFireAt, startMission, tickMissions } from "../game/engine";
 import { GameState, MissionInstance } from "../game/types";
 import { createFakeExpoNotifications } from "./__fixtures__/fakeExpoNotifications";
 import {
@@ -17,7 +17,7 @@ const T0 = 1_800_000_000_000;
 function setup() {
   const clock = { now: T0 };
   const app = { foreground: true };
-  const game: { state: GameState } = { state: newGame(FIXTURE) };
+  const game: { state: GameState } = { state: newTeam() };
   const fake = createFakeExpoNotifications({ now: () => clock.now, isForeground: () => app.foreground });
   const warnings: string[] = [];
   const make = () =>
@@ -362,7 +362,7 @@ describe("annulation générale (remise à zéro de la partie)", () => {
     t.app.foreground = true;
     expect(t.fake.presented.size).toBe(1);
     expect(t.fake.scheduled.size).toBe(1);
-    t.game.state = newGame(FIXTURE);
+    t.game.state = newTeam();
     await t.notifications.cancelAll();
     expect(t.fake.presented.size).toBe(0);
     expect(t.fake.scheduled.size).toBe(0);
@@ -373,7 +373,7 @@ describe("annulation générale (remise à zéro de la partie)", () => {
     t.launch("c_objet", "h_b"); // i1, 30 s : fin à T0 + 30 000
     await t.notifications.sync();
     t.clock.now = T0 + 20_000;
-    t.game.state = newGame(FIXTURE);
+    t.game.state = newTeam();
     void t.notifications.cancelAll();
     t.launch("c_simple", "h_a"); // de nouveau i1, 10 s : même heure de fin que l'ancienne
     await t.notifications.sync();
@@ -389,7 +389,7 @@ describe("annulation générale (remise à zéro de la partie)", () => {
     t.launch("c_objet", "h_b"); // ancienne partie : i1
     await t.notifications.sync();
     void t.notifications.sync(); // en file, pas encore commencée
-    t.game.state = newGame(FIXTURE);
+    t.game.state = newTeam();
     void t.notifications.cancelAll();
     t.launch("c_simple", "h_a"); // nouvelle partie : i1 de nouveau
     void t.notifications.sync(); // doit s'exécuter APRÈS l'annulation, pas se fondre dans la première

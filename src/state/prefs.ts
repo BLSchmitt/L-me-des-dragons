@@ -14,6 +14,10 @@ export interface Prefs {
   notifBannerDismissed: boolean;
   /** Ouverture animée des coffres (secousse, éclat). Désactivée : un appui montre tout de suite les récompenses. */
   chestAnimation: boolean;
+  /** Bruitages du jeu. */
+  sound: boolean;
+  /** Réglage de développement : missions dix fois plus courtes. Ici, il est seulement enregistré. */
+  fastMissions: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = Object.freeze({
@@ -21,6 +25,8 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   notifPermissionAsked: false,
   notifBannerDismissed: false,
   chestAnimation: true,
+  sound: true,
+  fastMissions: false,
 });
 
 /** Garde-fou contre une liste abîmée ou démesurée (le contenu compte quelques dizaines de chroniques). */
@@ -60,6 +66,8 @@ export function parsePrefs(raw: string | null | undefined): Prefs {
     notifPermissionAsked: source.notifPermissionAsked === true,
     notifBannerDismissed: source.notifBannerDismissed === true,
     chestAnimation: source.chestAnimation !== false,
+    sound: source.sound !== false,
+    fastMissions: source.fastMissions === true,
   };
 }
 
@@ -69,6 +77,8 @@ export function serializePrefs(prefs: Prefs): string {
     notifPermissionAsked: prefs.notifPermissionAsked,
     notifBannerDismissed: prefs.notifBannerDismissed,
     chestAnimation: prefs.chestAnimation,
+    sound: prefs.sound,
+    fastMissions: prefs.fastMissions,
   });
 }
 
@@ -81,7 +91,9 @@ function samePrefs(a: Prefs, b: Prefs): boolean {
     sameIds(a.seenChronicleIds, b.seenChronicleIds) &&
     a.notifPermissionAsked === b.notifPermissionAsked &&
     a.notifBannerDismissed === b.notifBannerDismissed &&
-    a.chestAnimation === b.chestAnimation
+    a.chestAnimation === b.chestAnimation &&
+    a.sound === b.sound &&
+    a.fastMissions === b.fastMissions
   );
 }
 
@@ -94,6 +106,8 @@ export function applyPrefsPatch(prefs: Prefs, patch: Partial<Prefs>): Prefs {
     notifBannerDismissed:
       typeof patch.notifBannerDismissed === "boolean" ? patch.notifBannerDismissed : prefs.notifBannerDismissed,
     chestAnimation: typeof patch.chestAnimation === "boolean" ? patch.chestAnimation : prefs.chestAnimation,
+    sound: typeof patch.sound === "boolean" ? patch.sound : prefs.sound,
+    fastMissions: typeof patch.fastMissions === "boolean" ? patch.fastMissions : prefs.fastMissions,
   };
   return samePrefs(prefs, next) ? prefs : next;
 }
@@ -106,7 +120,7 @@ export function withChroniclesSeen(prefs: Prefs, ids: readonly string[]): Prefs 
 /**
  * Préférences après « Réinitialiser la partie » : tout repart de zéro, SAUF la mémoire de la demande
  * de permission (on ne redemande pas une permission système parce que la partie recommence) et les
- * réglages d'affichage.
+ * réglages (affichage, sons, développement).
  */
 export function prefsForNewGame(prefs: Prefs): Prefs {
   return applyPrefsPatch(prefs, { seenChronicleIds: [], notifBannerDismissed: false });
