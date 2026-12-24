@@ -155,9 +155,18 @@ class Scene:
         column.putdata([int(255 * smoothstep((row / height - start) / (0.97 - start))) for row in range(height)])
         self.image.paste(rgb(color), (0, 0), column.resize((WIDTH * SUPERSAMPLE, height), Image.NEAREST))
 
-    def finish(self):
+    def finish(self, accents=()):
+        """Réduit et indexe. `accents` : petites touches vives que la palette automatique noierait."""
         image = self.image.resize((WIDTH, HEIGHT), Image.LANCZOS)
-        return image.quantize(colors=PALETTE_COLORS, method=Image.MEDIANCUT, dither=Image.NONE)
+        if not accents:
+            return image.quantize(colors=PALETTE_COLORS, method=Image.MEDIANCUT, dither=Image.NONE)
+        base = image.quantize(colors=PALETTE_COLORS - len(accents), method=Image.MEDIANCUT, dither=Image.NONE)
+        values = base.getpalette()[: 3 * (PALETTE_COLORS - len(accents))]
+        for accent in accents:
+            values.extend(rgb(accent))
+        palette = Image.new("P", (1, 1))
+        palette.putpalette(values + [0] * (768 - len(values)))
+        return image.quantize(palette=palette, dither=Image.NONE)
 
 
 # ---------- Reliefs ----------
@@ -767,6 +776,303 @@ def scene_oasis():
     return scene.finish()
 
 
+def lightning(rng, x, y0, y1, drift=0.0, jitter=15.0, steps=11):
+    """Éclair : ligne brisée de (x, y0) à (x + drift, y1)."""
+    points = []
+    for n in range(steps + 1):
+        t = n / steps
+        wobble = 0.0 if n in (0, steps) else rng.uniform(-jitter, jitter)
+        points.append((x + drift * t + wobble, y0 + (y1 - y0) * t))
+    return points
+
+
+def rain(scene, rng, color, count, opacity, slant=0.32, y_max=470):
+    """Pluie oblique : traits fins, tous dans le même sens."""
+    with scene.layer(color, opacity) as pen:
+        for _ in range(count):
+            x, y, length = rng.uniform(-40, WIDTH + 80), rng.uniform(-20, y_max), rng.uniform(12, 30)
+            pen.line([(x, y), (x - length * slant, y + length)], 0.9)
+
+
+def traveller(pen, x, y, h, flip=1, wind=0.5):
+    """Pierre en marche : cape gonflée par le vent, marteau sur l'épaule. `flip` = sens de la marche."""
+    f = flip
+    pen.line([(x - f * h * 0.03, y - h * 0.42), (x - f * h * 0.17, y)], h * 0.1)
+    pen.line([(x + f * h * 0.03, y - h * 0.42), (x + f * h * 0.15, y - h * 0.2), (x + f * h * 0.14, y)], h * 0.1)
+    pen.poly([(x - h * 0.12, y - h * 0.36), (x - h * 0.13, y - h * 0.8), (x + h * 0.13, y - h * 0.8), (x + h * 0.12, y - h * 0.36)])
+    pen.ellipse(x + f * h * 0.03, y - h * 0.9, h * 0.095, h * 0.1)
+    # cape : part des épaules, claque derrière lui
+    back = -f * h
+    pen.poly([(x + f * h * 0.1, y - h * 0.83), (x + back * 0.14, y - h * 0.8), (x + back * (0.3 + 0.5 * wind), y - h * (0.42 + 0.22 * wind)), (x + back * (0.26 + 0.34 * wind), y - h * (0.24 + 0.16 * wind)), (x + back * (0.2 + 0.2 * wind), y - h * 0.16), (x, y - h * 0.3)])
+    # marteau : manche sur l'épaule, tête derrière la nuque
+    pen.line([(x + f * h * 0.24, y - h * 0.58), (x - f * h * 0.2, y - h * 1.08)], h * 0.04)
+    pen.line([(x + f * h * 0.08, y - h * 0.74), (x + f * h * 0.24, y - h * 0.58)], h * 0.08)
+    pen.poly([(x - f * h * 0.32, y - h * 1.06), (x - f * h * 0.14, y - h * 1.22), (x - f * h * 0.06, y - h * 1.12), (x - f * h * 0.24, y - h * 0.96)])
+
+
+def scene_temple_tempete():
+    """Temple en ruine au bord d'une falaise, sous la tempête ; une silhouette à genoux devant l'autel."""
+    rng = random.Random(7707)
+    scene = Scene()
+    scene.sky([(0, "#0B1018"), (120, "#1B2733"), (240, "#3A5057"), (340, "#7C9C97")])
+    scene.glow(300, 300, 280, "#BFD9CE", 0.42)
+
+    # nuages en rouleaux, éclairés par-dessous
+    for base, tone, size, opacity in ((150, "#2F434C", 74, 0.75), (96, "#1E2C37", 86, 0.9), (36, "#0F1721", 90, 1.0)):
+        with scene.layer(tone, opacity, blur=7) as pen:
+            x = -60.0
+            while x < WIDTH + 80:
+                pen.ellipse(x, base + rng.uniform(-18, 18), size * rng.uniform(0.9, 1.5), size * rng.uniform(0.42, 0.7))
+                x += size * rng.uniform(0.6, 1.0)
+
+    # l'éclair, au large de la falaise
+    bolt = lightning(rng, 236, 120, 372, drift=44)
+    fork = lightning(rng, bolt[5][0], bolt[5][1], 322, drift=-84, jitter=9, steps=6)
+    scene.glow(262, 250, 170, "#DDF2E8", 0.42)
+    with scene.layer("#CFEDE2", 0.6, blur=5) as pen:
+        pen.line(bolt, 8)
+        pen.line(fork, 4)
+    with scene.layer("#F7FBF4") as pen:
+        pen.line(bolt, 3.2)
+        pen.line(fork, 1.6)
+
+    # la mer de collines, loin en contrebas
+    with scene.layer("#56726F") as pen:
+        pen.poly(ridge(rng, 372, 12))
+    scene.mist(350, 410, "#A9C6BD", 0.4)
+    with scene.layer("#34484C") as pen:
+        pen.poly(ridge(rng, 412, 14, waves=((420, 1.0), (170, 0.5))))
+    rain(scene, rng, "#C9DDD5", 150, 0.22)
+
+    # la falaise : l'à-pic est à gauche du temple
+    with scene.layer("#1A242C") as pen:
+        pen.poly([(424, 366), (470, 360), (980, 348), (980, 560), (470, 560), (452, 500), (466, 452), (436, 410)])
+    with scene.layer("#0E141B") as pen:
+        pen.poly([(424, 366), (440, 364), (470, 404), (492, 452), (478, 505), (510, 560), (462, 560), (446, 500), (460, 452), (432, 408)])
+
+    # le temple : marches, colonnes debout ou brisées, morceau de fronton
+    stone = "#111921"
+    with scene.layer(stone) as pen:
+        pen.poly([(548, 362), (560, 346), (930, 340), (944, 358)])
+        pen.poly([(570, 348), (582, 334), (914, 328), (924, 344)])
+        column(pen, 606, 336, 23, 104, broken=0.9)
+        column(pen, 674, 336, 23, 172)
+        column(pen, 744, 335, 23, 172)
+        column(pen, 814, 334, 23, 172)
+        column(pen, 886, 332, 23, 74, broken=-0.8)
+        pen.rect(652, 138, 838, 158)  # linteau
+        pen.poly([(652, 138), (668, 124), (752, 92), (780, 104), (800, 128), (838, 138)])  # fronton cassé
+        for x, w, h in ((574, 44, 20), (846, 34, 20), (936, 50, 26)):  # blocs tombés
+            pen.poly([(x - w / 2, 352), (x - w * 0.42, 352 - h), (x + w * 0.2, 348 - h), (x + w / 2, 352)])
+    with scene.layer("#7E9C97", 0.75) as pen:  # arêtes prises par l'éclair
+        for x, top in ((606, 224), (674, 168), (744, 167), (814, 166), (886, 262)):
+            pen.rect(x - 11.5, top, x - 8.5, 330)
+        pen.rect(652, 138, 838, 140.5)
+
+    # l'autel de pierres et Pierre, à genoux, bras ouverts, au bord du vide
+    with scene.layer(INK950) as pen:
+        for x, y, w, h in ((470, 362, 50, 14), (468, 350, 40, 13), (472, 339, 28, 12)):
+            pen.poly([(x - w / 2, y), (x - w * 0.44, y - h), (x + w * 0.4, y - h * 1.1), (x + w / 2, y)])
+        kx, ky = 526, 361
+        pen.line([(kx + 24, ky - 4), (kx + 4, ky - 5)], 9)  # tibias au sol
+        pen.poly([(kx - 6, ky), (kx + 12, ky), (kx + 13, ky - 26), (kx + 10, ky - 50), (kx - 9, ky - 50), (kx - 9, ky - 26)])
+        pen.ellipse(kx - 1, ky - 60, 7.6, 8.4)
+        pen.line([(kx - 6, ky - 47), (kx - 24, ky - 58), (kx - 34, ky - 76)], 5)
+        pen.line([(kx + 7, ky - 47), (kx + 25, ky - 58), (kx + 34, ky - 76)], 5)
+        pen.line([(kx + 40, ky - 1), (kx + 62, ky - 3)], 3)  # le marteau, posé
+        pen.rect(kx + 58, ky - 12, kx + 68, ky + 3)
+    rain(scene, rng, PARCH100, 70, 0.2)
+
+    scene.ground_fade(start=0.64)
+    return scene.finish()
+
+
+def scene_montagnes():
+    """Hautes montagnes bleues sous la pluie, un marcheur à la cape."""
+    rng = random.Random(8808)
+    scene = Scene()
+    scene.sky([(0, "#101827"), (120, "#22344F"), (240, "#4D6F90"), (330, "#A3BCC8")])
+    scene.glow(640, 250, 260, "#E3E9E2", 0.42)
+
+    def summit(cx, base, h, w, tone, snow, light):
+        """Grand pic : face à l'ombre, face éclairée (à droite), neige déchirée."""
+        top = (cx, base - h)
+        left, right = (cx - w * 0.55, base), (cx + w * 0.45, base)
+        notch_l, notch_r = (cx - w * 0.2, base - h * 0.52), (cx + w * 0.15, base - h * 0.58)
+        with scene.layer(tone) as pen:
+            pen.poly([left, notch_l, (cx - w * 0.1, base - h * 0.76), top, (cx + w * 0.07, base - h * 0.8), notch_r, right])
+        with scene.layer(light) as pen:
+            pen.poly([top, (cx + w * 0.07, base - h * 0.8), notch_r, right, (cx + w * 0.1, base), (cx + w * 0.03, base - h * 0.4), (cx + w * 0.045, base - h * 0.68)])
+        with scene.layer(snow) as pen:
+            pen.poly([top, (cx - w * 0.1, base - h * 0.76), (cx - w * 0.13, base - h * 0.69), (cx - w * 0.07, base - h * 0.73), (cx - w * 0.035, base - h * 0.63), (cx + w * 0.005, base - h * 0.74), (cx + w * 0.04, base - h * 0.61), (cx + w * 0.065, base - h * 0.71), (cx + w * 0.1, base - h * 0.69), (cx + w * 0.07, base - h * 0.8)])
+
+    with scene.layer("#7F9DB2") as pen:
+        pen.poly(peaks(rng, 330, 150, 60, 110, low=0.45))
+    scene.mist(262, 330, "#C9D8DC", 0.4)
+    summit(196, 372, 300, 420, "#3C5A7C", "#C3D3DC", "#54779A")
+    summit(824, 372, 262, 380, "#426286", "#C9D8DF", "#5B7FA2")
+    summit(520, 380, 338, 470, "#304C6D", "#DCE6E8", "#4A6D92")
+    with scene.layer("#5F7F9C") as pen:  # vallée, au pied des pics
+        pen.poly(ridge(rng, 368, 7, waves=((380, 1.0), (140, 0.5))))
+    scene.mist(330, 404, "#A9C2CF", 0.6)
+
+    # nuages qui s'accrochent aux cimes
+    with scene.layer("#22344F", 0.8, blur=9) as pen:
+        for _ in range(17):
+            pen.ellipse(rng.uniform(-20, WIDTH + 20), rng.uniform(-14, 40), rng.uniform(70, 140), rng.uniform(16, 34))
+    with scene.layer("#D3E0E4", 0.32, blur=8) as pen:
+        for cx, cy in ((330, 236), (706, 220), (90, 250), (930, 246)):
+            pen.ellipse(cx, cy, 104, 11)
+
+    # contreforts
+    with scene.layer("#24384F") as pen:
+        pen.poly(ridge(rng, 388, 26, waves=((520, 1.0), (190, 0.5), (70, 0.2))))
+    rain(scene, rng, "#DCE8EA", 130, 0.2)
+
+    # éperon du premier plan, et le marcheur face aux cimes
+    with scene.layer("#0F1722") as pen:
+        pen.poly([(-10, 346), (70, 352), (150, 372), (236, 378), (318, 388), (372, 398), (404, 424), (396, 458), (430, 500), (440, 560), (-10, 560)])
+        pen.poly([(970, 392), (900, 404), (842, 438), (800, 452), (764, 498), (740, 560), (970, 560)])
+        conifer(pen, 34, 356, 118, 50)
+        conifer(pen, 88, 364, 84, 38)
+        conifer(pen, 922, 412, 104, 46)
+        conifer(pen, 874, 430, 70, 34)
+    with scene.layer(INK950) as pen:
+        traveller(pen, 306, 389, 104, flip=1, wind=0.75)
+    rain(scene, rng, PARCH100, 60, 0.18)
+
+    scene.ground_fade(start=0.64)
+    return scene.finish()
+
+
+def scene_temple_nuit():
+    """Nef d'un temple la nuit : la grande statue, plâtre éclaté, laisse voir un visage sombre aux yeux d'or."""
+    rng = random.Random(9909)
+    scene = Scene()
+    scene.sky([(0, "#0C0F1C"), (200, "#1A2038"), (420, "#2B3354")])
+
+    # mur du fond : abside et rosace de la lune
+    with scene.layer("#232A47") as pen:
+        pen.rect(196, 96, 764, 420)
+        pen.ellipse(480, 110, 284, 150)
+    scene.glow(480, 140, 290, "#B9C4E2", 0.4)
+    with scene.layer("#CBD3E6") as pen:
+        pen.ellipse(480, 134, 112)
+    with scene.layer("#AEB9D6") as pen:
+        pen.ellipse(462, 126, 84)
+    with scene.layer("#323B60") as pen:  # plombs de la rosace
+        for k in range(12):
+            angle = 2 * math.pi * k / 12
+            pen.line([(480, 134), (480 + 114 * math.cos(angle), 134 + 114 * math.sin(angle))], 2.4)
+        for k in range(120):
+            a0, a1 = 2 * math.pi * k / 120, 2 * math.pi * (k + 1) / 120
+            for radius, width in ((112, 7), (72, 3)):
+                pen.line([(480 + radius * math.cos(a0), 134 + radius * math.sin(a0)), (480 + radius * math.cos(a1), 134 + radius * math.sin(a1))], width)
+    for side in (-1, 1):  # lancettes
+        for k, off in enumerate((196, 246)):
+            cx = 480 + side * off
+            with scene.layer("#8E9BC4", 0.85 - 0.2 * k) as pen:
+                pen.rect(cx - 13, 170, cx + 13, 300)
+                pen.poly([(cx - 13, 171), (cx, 142), (cx + 13, 171)])
+            with scene.layer("#323B60") as pen:
+                pen.rect(cx - 1.2, 144, cx + 1.2, 300)
+                for y in (200, 234, 268):
+                    pen.rect(cx - 13, y, cx + 13, y + 2)
+
+    # rayons de lune qui descendent dans la nef
+    with scene.layer("#B9C4E2", 0.15, blur=6) as pen:
+        pen.poly([(400, 150), (470, 150), (330, 440), (180, 440)])
+        pen.poly([(490, 150), (560, 150), (780, 440), (630, 440)])
+
+    # piliers et voûtes, du fond vers l'avant
+    for off, w, tone, top in ((262, 34, "#1B2138", 116), (344, 46, "#141A2C", 78), (446, 72, "#0D1120", 20)):
+        with scene.layer(tone) as pen:
+            for side in (-1, 1):
+                cx = 480 + side * off
+                pen.rect(cx - w / 2, top, cx + w / 2, 470)
+                pen.rect(cx - w * 0.68, 396 + (off - 262) * 0.2, cx + w * 0.68, 470)
+                pen.rect(cx - w * 0.68, top + 26, cx + w * 0.68, top + 38)
+                pen.poly([(cx - side * w * 0.5, top + 30), (cx - side * w * 1.5, top - 46), (cx - side * w * 3.2, top - 100), (cx + side * 200, top - 100), (cx + side * w * 0.5, top + 30)])
+
+    # sol
+    with scene.layer("#1C2238") as pen:
+        pen.poly([(-10, 470), (200, 404), (760, 404), (970, 470), (970, 560), (-10, 560)])
+    with scene.layer("#5D6A96", 0.55, blur=10) as pen:
+        pen.ellipse(480, 430, 230, 22)
+
+    # la statue : robe et voile de plâtre clair
+    plaster, shade, night = "#D9D5CB", "#A09FAB", "#1A1C33"
+    with scene.layer("#11152A") as pen:  # socle
+        pen.rect(394, 384, 566, 426)
+        pen.rect(382, 376, 578, 390)
+        pen.rect(382, 418, 578, 430)
+    with scene.layer(plaster) as pen:
+        pen.poly([(410, 378), (424, 290), (430, 226), (408, 190), (426, 164), (452, 152), (508, 152), (534, 164), (552, 190), (530, 226), (536, 290), (550, 378)])
+        pen.poly([(436, 170), (434, 112), (450, 78), (480, 64), (510, 78), (526, 112), (524, 170)])  # voile
+    with scene.layer(shade) as pen:  # ombre du côté gauche et plis
+        pen.poly([(410, 378), (424, 290), (430, 226), (408, 190), (426, 164), (440, 157), (436, 112), (450, 78), (464, 71), (448, 114), (452, 170), (436, 196), (450, 232), (444, 300), (436, 378)])
+        for x0, x1 in ((468, 462), (490, 494), (512, 524)):
+            pen.poly([(x0, 236), (x0 + 4, 236), (x1 + 6, 378), (x1 - 3, 378)])
+    with scene.layer(shade) as pen:  # mains jointes, manches
+        pen.poly([(420, 196), (470, 236), (480, 226), (490, 236), (540, 196), (532, 232), (486, 262), (474, 262), (428, 232)])
+    with scene.layer(plaster) as pen:
+        pen.poly([(472, 240), (480, 206), (488, 240), (484, 254), (476, 254)])
+
+    # le plâtre éclaté : dessous, la pierre de nuit
+    with scene.layer(night) as pen:
+        pen.poly([(452, 100), (462, 86), (480, 80), (500, 86), (511, 101), (514, 124), (508, 146), (522, 158), (530, 186), (514, 178), (506, 198), (496, 172), (480, 168), (464, 158), (452, 138), (447, 118)])
+    with scene.layer("#3A3E66") as pen:  # modelé du visage
+        pen.poly([(481, 106), (488, 128), (481, 132)])
+        pen.poly([(471, 144), (481, 141), (492, 144), (481, 149)])
+        pen.poly([(496, 90), (508, 104), (510, 126), (500, 148), (503, 122)])
+    with scene.layer(plaster) as pen:  # bords cassés, fissures inversées
+        pen.poly([(452, 138), (460, 134), (458, 150)])
+    with scene.layer("#5C5C70") as pen:  # fissures
+        pen.line([(530, 186), (524, 214), (532, 236), (520, 268)], 1.6)
+        pen.line([(447, 118), (440, 126), (443, 146)], 1.4)
+        pen.line([(480, 80), (476, 70), (482, 64)], 1.4)
+        pen.line([(506, 198), (510, 222), (500, 240)], 1.3)
+    scene.glow(469, 113, 22, BRASS300, 0.6)
+    scene.glow(495, 113, 22, BRASS300, 0.6)
+    with scene.layer(BRASS300) as pen:  # yeux d'or
+        for cx in (468, 495):
+            pen.poly([(cx - 9, 114), (cx, 107), (cx + 9, 113), (cx, 119)])
+    with scene.layer("#FFF3CF") as pen:
+        for cx in (468, 495):
+            pen.ellipse(cx, 113, 2)
+
+    # éclats de plâtre : en l'air et au sol
+    with scene.layer(plaster) as pen:
+        for _ in range(26):
+            angle = rng.uniform(-0.5, 1.2)
+            dist = rng.uniform(46, 150)
+            x, y, r = 508 + dist * math.cos(angle), 140 + dist * math.sin(angle) * 1.2, rng.uniform(1.6, 5.2)
+            turn = rng.uniform(0, math.pi)
+            pen.poly([(x + r * math.cos(turn + a), y + r * math.sin(turn + a)) for a in (0, 1.9, 3.6)])
+        for _ in range(22):
+            x, r = rng.uniform(560, 700), rng.uniform(2, 6)
+            y = rng.uniform(412, 440)
+            pen.poly([(x - r, y), (x - r * 0.3, y - r), (x + r, y - r * 0.2), (x + r * 0.6, y + r * 0.4)])
+
+    # braseros, et Pierre au pied de la statue
+    for x in (300, 660):
+        scene.glow(x, 384, 60, COPPER300, 0.55)
+        with scene.layer("#0B0E1A") as pen:
+            pen.line([(x, 398), (x, 440)], 4)
+            pen.poly([(x - 16, 392), (x + 16, 392), (x + 9, 404), (x - 9, 404)])
+            pen.line([(x - 12, 442), (x, 432), (x + 12, 442)], 3)
+        with scene.layer(COPPER300) as pen:
+            flame(pen, x, 393, 26)
+        with scene.layer(PARCH100) as pen:
+            flame(pen, x, 392, 13)
+    with scene.layer(INK950) as pen:
+        traveller(pen, 366, 446, 92, flip=1, wind=0.15)
+
+    scene.ground_fade(start=0.72)
+    halos = [mix(tone, COPPER300, t) for tone in ("#1A2038", "#2B3354") for t in (0.15, 0.3, 0.45, 0.6)]
+    return scene.finish(accents=[BRASS300, BRASS500, "#8A7350", COPPER300, COPPER500, "#FFF3CF", *halos])
+
+
 SCENES = {
     "ravin": scene_ravin,
     "sable": scene_sable,
@@ -774,6 +1080,9 @@ SCENES = {
     "ville": scene_ville,
     "clairiere": scene_clairiere,
     "oasis": scene_oasis,
+    "temple_tempete": scene_temple_tempete,
+    "montagnes": scene_montagnes,
+    "temple_nuit": scene_temple_nuit,
 }
 
 

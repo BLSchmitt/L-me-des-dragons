@@ -268,7 +268,8 @@ describe("Jalon 1 — la sauvegarde v1 d'essai avec le nouveau contenu", () => {
 
   it("les fiches des contrats déjà réussis sont révélées dès l'ouverture (dérivé des compteurs, rien à stocker)", () => {
     // v1 : bandits_ravin réussi 1 fois, troll_montagne 2 fois, culte_ombres raté 1 fois et refusé 1 fois.
-    expect(revealedIds(state)).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers", "lieu_rustakuchek"]);
+    // Pierre y est au niveau 2 : la fiche du contrecoup (Jalon 2) s'ouvre aussi.
+    expect(revealedIds(state)).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers", "lieu_rustakuchek", "chr_gnolls", "chr_contrecoup"]);
     expect(isChronicleRevealed(content, state, "lieu_clairiere_en_creux")).toBe(false); // un échec et un refus ne révèlent rien
     for (const id of ["lieu_plaines", "lieu_lunasplendida", "lieu_territoire_dragon_voleur"]) expect(isChronicleRevealed(content, state, id)).toBe(false);
   });
@@ -280,7 +281,8 @@ describe("Jalon 1 — la sauvegarde v1 d'essai avec le nouveau contenu", () => {
   });
 
   it("les six contrats sont disponibles ; Pierre, libre, peut partir sur un nouveau contrat", () => {
-    for (const mission of CONTRACTS) expect(missionStatus(content, state, mission.id)).toBe("available");
+    for (const mission of CONTRACTS.filter((m) => m.requires === undefined)) expect(missionStatus(content, state, mission.id)).toBe("available");
+    expect(CONTRACTS.filter((m) => missionStatus(content, state, m.id) === "available")).toHaveLength(6);
     for (const id of J1_CONTRACTS) expect(eligibleHeroes(content, state, id, NOW)).toEqual(["pierre"]);
   });
 
@@ -305,7 +307,7 @@ describe("Jalon 1 — la sauvegarde v1 d'essai avec le nouveau contenu", () => {
     const end = started.instance.endTime;
     const { state: after, result } = collectMission(content, tickMissions(started.state, end), "i1", end);
     expect(result).toMatchObject({ success: true, xpGained: 30, goldGained: 8, itemsGained: ["dent_de_golem"] });
-    expect(result!.unlocked.chronicleIds).toEqual(["lieu_plaines"]);
+    expect(result!.unlocked.chronicleIds).toEqual(["lieu_plaines", "chr_lothaire"]);
     expect(checkInvariants(content, after)).toEqual([]);
   });
 });
@@ -386,7 +388,7 @@ describe("Jalon 1 — une sauvegarde v2 des Fondations (avant le jalon) avec le 
 
   it("les fiches des missions déjà réussies sont révélées dès l'ouverture ; les autres restent verrouillées", () => {
     const { state } = loadSave(content, RAW_V2, SAVED_AT);
-    expect(revealedIds(state)).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers", "lieu_rustakuchek"]);
+    expect(revealedIds(state)).toEqual(["chr_pays_de_pierre", "lieu_route_des_messagers", "lieu_rustakuchek", "chr_gnolls"]);
     expect(isChronicleRevealed(content, state, "lieu_clairiere_en_creux")).toBe(false);
   });
 
@@ -466,6 +468,12 @@ describe("Jalon 1 — une sauvegarde v2 des Fondations (avant le jalon) avec le 
       "lieu_rustakuchek",
       "lieu_lunasplendida",
       "lieu_territoire_dragon_voleur",
+      // Jalon 2 : ce que les mêmes réussites, et les niveaux gagnés, ouvrent en plus.
+      "chr_gnolls",
+      "chr_lothaire",
+      "chr_dragon_du_pays",
+      "chr_chamanisme",
+      "chr_contrecoup",
     ]);
     const again = loadSave(content, serializeSave(state, now), now);
     expect(again.origin).toBe("v3");

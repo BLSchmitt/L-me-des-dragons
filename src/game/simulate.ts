@@ -3,8 +3,9 @@
 import { collectMission, eligibleHeroes, estimateChance, missionDurationMs, startMission, tickMissions } from "./missions";
 import { heroReadyAt, isHeroWounded } from "./progression";
 import { newGame } from "./save";
-import { isArcComplete, isHeroBusy, launchOptions, missionStatus } from "./story";
-import { GameContent, GameState, HeroId, MissionDef, MissionId, OptionId } from "./types";
+import { evalCondition } from "./conditions";
+import { accessCondition, arcSteps, isArcComplete, isHeroBusy, launchOptions, missionStatus } from "./story";
+import { Condition, GameContent, GameState, HeroId, MissionDef, MissionId, OptionId } from "./types";
 
 /** Générateur pseudo-aléatoire déterministe (mulberry32) : même graine = même partie. */
 export function seededRng(seed: number): () => number {
@@ -32,10 +33,27 @@ export interface SimReport {
   finalState: GameState;
 }
 
+/** Missions encore à réussir pour qu'une condition soit remplie. */
+function missingMissions(condition: Condition | undefined, state: GameState): MissionId[] {
+  if (condition === undefined || evalCondition(condition, state)) return [];
+  if (condition.type === "missionSucceeded") return [condition.missionId];
+  return condition.type === "all" || condition.type === "any" ? condition.of.flatMap((part) => missingMissions(part, state)) : [];
+}
+
+/** Ce qui ferme encore le prochain chapitre de chaque arc : le contrat que le joueur va faire d'abord. */
+function gateMissions(content: GameContent, state: GameState): Set<MissionId> {
+  const gates = content.arcs.flatMap((arc) => {
+    const next = arcSteps(content, state, arc.id).find((step) => step.status !== "done");
+    return next?.status === "locked" ? missingMissions(accessCondition(content, next.mission), state) : [];
+  });
+  return new Set(gates);
+}
+
 /**
  * Joueur simulé « histoire d'abord », qui envoie toujours un héros SEUL (ni bataillon ni consommable :
  * c'est le parcours de référence, celui d'avant les équipes) : dès qu'un héros est libre et valide, il
- * lance la mission d'histoire disponible, sinon le contrat au meilleur XP espéré par seconde ; il
+ * lance la mission d'histoire disponible, sinon le contrat qui ouvre le chapitre suivant (avec le héros
+ * qui y a le plus de chances), sinon le contrat au meilleur XP espéré par seconde ; il
  * choisit l'option (hors refus) la plus favorable ; il collecte dès que c'est prêt ; un héros blessé
  * attend d'avoir récupéré. S'arrête quand tous les arcs sont terminés (ou au plafond de temps s'il
  * n'y a pas d'arc).
@@ -60,6 +78,7 @@ export function simulate(content: GameContent, seed: number, maxSeconds: number)
 
   const launchAll = () => {
     for (;;) {
+      const gates = gateMissions(content, state);
       let pick: { mission: MissionDef; heroId: HeroId; optionId: OptionId | null; chance: number; score: number } | null = null;
       for (const mission of Object.values(content.missions)) {
         if (missionStatus(content, state, mission.id) !== "available") continue;
@@ -70,7 +89,12 @@ export function simulate(content: GameContent, seed: number, maxSeconds: number)
         for (const heroId of candidates) {
           const { optionId, chance } = bestOption(mission, heroId);
           const expectedXp = chance * mission.xpReward + (1 - chance) * Math.floor(mission.xpReward / divisor);
-          const score = mission.kind === "histoire" ? Number.MAX_SAFE_INTEGER : expectedXp / (missionDurationMs(mission) / 1000);
+          const score =
+            mission.kind === "histoire"
+              ? Number.MAX_SAFE_INTEGER
+              : gates.has(mission.id)
+                ? 1e9 + chance
+                : expectedXp / (missionDurationMs(mission) / 1000);
           if (!pick || score > pick.score) pick = { mission, heroId, optionId, chance, score };
         }
       }

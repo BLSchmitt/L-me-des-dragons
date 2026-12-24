@@ -1,4 +1,4 @@
-// Les contrats (missions répétables, ouvertes aux trois héros, visibles dès le départ).
+// Les contrats (missions répétables). Les six premiers sont ouverts aux trois héros et visibles dès le départ.
 // Les ids (missions et options) sont des clés de sauvegarde : ne jamais les renommer.
 // Jalon 0 : `bandits_ravin`, `troll_montagne`, `culte_ombres` — ids, durées, difficultés, modificateurs,
 //   XP, or, options et libellés d'options inchangés. Seuls changent au Jalon 1 : le lieu, deux textes
@@ -6,6 +6,7 @@
 // Jalon 1 : `golems_de_sable`, `assassins_secte`, `ogres_points_eau` — sans choix, un objet chacun.
 // Lot « Équipes » : emplacements (héros, bataillons, consommables), caractéristiques de l'affrontement
 //   (src/data/abilities.ts) et décor. Durées, difficultés, XP et or ne bougent pas.
+// Jalon 2 : `mille_autels` — ouvert par le chapitre 4 de Pierre, réservé à Pierre ; en fin de liste.
 // Ordre d'affichage : du plus facile au plus difficile ; le camp des gnolls reste en tête (parcours de test).
 // `locationId` désigne la chronique de catégorie « lieu » de src/data/chronicles.ts.
 // `origin` = page du livre relue pour écrire le texte.
@@ -19,6 +20,10 @@ export const SCENES: SceneDef[] = [
   { id: "ville", name: "La ville", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Les assassins de la secte » (p. 10)." } },
   { id: "clairiere", name: "La clairière", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « Rituel dans la clairière » (p. 20)." } },
   { id: "oasis", name: "Le point d'eau", origin: { invente: "Décor de jeu du lot « Équipes » : il illustre le contrat « D'un point d'eau à l'autre » (p. 22), que le livre situe en forêt." } },
+  // Jalon 2 : l'histoire de Pierre
+  { id: "temple_tempete", name: "Le temple sous l'orage", origin: { invente: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le serment sous l'orage » (p. 6-7) et le contrat « Un millier d'autels »." } },
+  { id: "montagnes", name: "Les montagnes", origin: { invente: "Décor de jeu du Jalon 2 : il illustre les chapitres « Franchir l'infranchissable » (p. 7-9) et « Les deux grolls » (p. 53-54)." } },
+  { id: "temple_nuit", name: "Le temple de la nuit", origin: { invente: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le Bâtisseur » (p. 12)." } },
 ];
 
 export const CONTRACTS: MissionDef[] = [
@@ -156,5 +161,26 @@ export const CONTRACTS: MissionDef[] = [
     scene: "oasis",
     itemReward: "relique_du_culte",
     origin: { livre: 22 },
+  },
+  // ---------- Jalon 2 : ouvert par l'histoire de Pierre, réservé à Pierre ----------
+  {
+    id: "mille_autels",
+    kind: "contrat",
+    name: "Un millier d'autels",
+    description:
+      "À la lisière d'un village, un tas de roche que personne ne s'explique plus. Pierre sait ce que c'est\u00A0: il pose son sac, et relève un autel de Zékrom.",
+    locationId: "lieu_rustakuchek",
+    durationSec: 60,
+    difficulty: 9,
+    xpReward: 40,
+    goldReward: 10,
+    requiredHeroId: "pierre",
+    requires: { type: "missionSucceeded", missionId: "pierre_04_rustakuchek" },
+    heroSlots: 1,
+    troopSlots: 0,
+    consumableSlots: 1,
+    traits: [],
+    scene: "temple_tempete",
+    origin: { livre: 11 },
   },
 ];

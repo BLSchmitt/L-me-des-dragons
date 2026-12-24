@@ -7,7 +7,7 @@ import { color, size as sizes, space } from "../theme";
 
 // PNG générés par scripts/make_scenes.py : 960 × 540, opaques, le bas fondu vers `ink900`.
 // require() statiques : Metro doit pouvoir les résoudre à la compilation.
-const SCENE_SOURCES = {
+const CONTRACT_SCENES = {
   ravin: require("../../assets/scenes/ravin.png"),
   sable: require("../../assets/scenes/sable.png"),
   ruines: require("../../assets/scenes/ruines.png"),
@@ -16,21 +16,38 @@ const SCENE_SOURCES = {
   oasis: require("../../assets/scenes/oasis.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
+/** Décors ajoutés par l'histoire de Pierre (Jalon 2). */
+const STORY_SCENES = {
+  temple_tempete: require("../../assets/scenes/temple_tempete.png"),
+  montagnes: require("../../assets/scenes/montagnes.png"),
+  temple_nuit: require("../../assets/scenes/temple_nuit.png"),
+} satisfies Record<string, ImageSourcePropType>;
+
+const SCENE_SOURCES = { ...CONTRACT_SCENES, ...STORY_SCENES };
+
 /**
  * Décor d'une mission : `ravin` (camp de pillards), `sable` (golems dans les dunes), `ruines` (troll
  * endormi), `ville` (toits la nuit, silhouettes encapuchonnées), `clairiere` (cercle de pierres),
  * `oasis` (ogres au point d'eau).
  */
-export type SceneName = keyof typeof SCENE_SOURCES;
+export type SceneName = keyof typeof CONTRACT_SCENES;
 
-export const SCENE_NAMES = Object.keys(SCENE_SOURCES) as SceneName[];
+/**
+ * Décor d'un chapitre : `temple_tempete` (temple en ruine au bord de la falaise), `montagnes` (Pierre face
+ * aux pics, sous la pluie), `temple_nuit` (la statue au plâtre éclaté).
+ */
+export type StorySceneName = keyof typeof STORY_SCENES;
 
-export function isSceneName(value: unknown): value is SceneName {
+/** Décors des contrats, dans l'ordre (écran de démonstration). */
+export const SCENE_NAMES = Object.keys(CONTRACT_SCENES) as SceneName[];
+
+/** Vrai pour tout décor connu, de contrat ou d'histoire. */
+export function isSceneName(value: unknown): value is SceneName | StorySceneName {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(SCENE_SOURCES, value);
 }
 
 export interface SceneBannerProps {
-  scene: SceneName;
+  scene: SceneName | StorySceneName;
   /** Hauteur du bandeau en dp (défaut : 184). */
   height?: number;
   /** Description du décor pour le lecteur d'écran ; sans elle, l'image est décorative. */

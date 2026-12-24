@@ -142,7 +142,7 @@ describe("parcours officiel de bout en bout (contenu réel, store pur)", () => {
       xpBefore: 0,
       levelAfter: 1,
       xpAfter: 20,
-      unlocked: { missionIds: [], chronicleIds: ["lieu_route_des_messagers"] },
+      unlocked: { missionIds: [], chronicleIds: ["lieu_route_des_messagers", "chr_gnolls"] },
     });
     const after = store.getState();
     expect(after.heroes[HERO]).toMatchObject({ level: 1, xp: 20, hp: 30, hpAt: T0 + 31_000 });

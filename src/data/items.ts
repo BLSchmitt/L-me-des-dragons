@@ -1,7 +1,9 @@
 // Les objets. Les six premiers sont ceux du Jalon 0 (emplacements et bonus inchangés) ; les trois
-// derniers arrivent au Jalon 1, chacun donné par un contrat, une seule fois (inventaire commun).
+// suivants arrivent au Jalon 1, chacun donné par un contrat, une seule fois (inventaire commun) ; les
+// deux derniers, au Jalon 2, sont gagnés dans l'histoire de Pierre. Un objet d'histoire vaut au moins
+// tout objet de contrat du même emplacement (plafond : +8).
 // Depuis le lot « Équipes », l'inventaire est commun aux trois héros ; `exclusiveTo` réserve un objet
-// à un héros (le marteau à Pierre, le gant à la Chamane, l'épée au Prince).
+// à un héros (marteau, cape et bénédiction à Pierre, gant à la Chamane, épée au Prince).
 // Les ids sont des clés de sauvegarde : ne jamais les renommer.
 // `origin` = page du livre relue pour écrire le nom et la description.
 import { ItemDef } from "../game/types";
@@ -96,5 +98,27 @@ export const ITEMS: ItemDef[] = [
     rarity: "or",
     description: "Les sectateurs lui doivent une magie qui ne leur appartient pas.",
     origin: { livre: 74 },
+  },
+
+  // ---------- Jalon 2 : l'histoire de Pierre ----------
+  {
+    id: "cape_toute_epreuve",
+    name: "Cape à toute épreuve",
+    slot: "armor",
+    powerBonus: 4,
+    rarity: "violet",
+    description: "Toute la famille en est fière. Pierre ne partira plus sans elle.",
+    exclusiveTo: "pierre",
+    origin: { livre: 9 },
+  },
+  {
+    id: "benediction_nuit",
+    name: "Bénédiction de la nuit",
+    slot: "trinket",
+    powerBonus: 8,
+    rarity: "or",
+    description: "Un don de la déesse de la nuit\u00A0: voir un peu dans le noir.",
+    exclusiveTo: "pierre",
+    origin: { livre: 12 },
   },
 ];

@@ -763,7 +763,10 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     t.runtime.store.tick();
     const result = t.runtime.collectMission(launched.instance.id)!;
     await t.runtime.idle();
-    expect(unlockLines(realContent, result.unlocked).map((line) => line.text)).toEqual(["Nouvelle chronique\u00A0: La route des Messagers"]);
+    expect(unlockLines(realContent, result.unlocked).map((line) => line.text)).toEqual([
+      "Nouvelle chronique\u00A0: La route des Messagers",
+      "Nouvelle chronique\u00A0: Les gnolls",
+    ]);
     expect(rows().slice(0, 2).map((row) => [row.id, row.isNew])).toEqual([
       ["chr_pays_de_pierre", true],
       ["lieu_route_des_messagers", true],
