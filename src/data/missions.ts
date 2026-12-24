@@ -63,7 +63,7 @@ export const CONTRACTS: MissionDef[] = [
     kind: "contrat",
     name: "Les golems de sable",
     description:
-      "La pluie a quitté la plaine, et d'énormes golems de sable se sont levés. Ils se dirigent vers les humains. Pour les tuer, il faut les asperger d'eau, puis les trancher\u00A0: gare à ne pas vider sa gourde en chemin.",
+      "La pluie a quitté la plaine, et d'énormes golems de sable se sont levés. Ils se dirigent vers les humains. L'eau les ramollit, la lame fait le reste\u00A0: gare à ne pas vider sa gourde en chemin.",
     locationId: "lieu_plaines",
     durationSec: 45,
     difficulty: 11,
@@ -148,7 +148,7 @@ export const CONTRACTS: MissionDef[] = [
     kind: "contrat",
     name: "D'un point d'eau à l'autre",
     description:
-      "Des ogres du culte vont de point d'eau en point d'eau, à travers la forêt. Ils remontent vers le nord-ouest, où se prépare un rituel occulte. Il faut les rattraper avant la nuit, et n'en laisser échapper aucun.",
+      "Des ogres du culte traversent la forêt en suivant l'eau. Ils remontent vers le nord-ouest, où se prépare un rituel occulte. Il faut les rattraper avant la nuit, et n'en laisser échapper aucun.",
     locationId: "lieu_territoire_dragon_voleur",
     durationSec: 120,
     difficulty: 28,

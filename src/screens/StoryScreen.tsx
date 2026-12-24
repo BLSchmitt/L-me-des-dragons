@@ -15,7 +15,7 @@ import { useGame, useNow, usePrefs } from "../state/store";
 import { border, color, radius, size, space } from "../theme";
 import { NEW_BADGE_LABEL, STORY_EMPTY_TEXT, chronicleList, hasUnreadChronicle, storySubtitle } from "./shared";
 import type { ChronicleList, ChronicleRow } from "./shared";
-import { altarsLine, arcViews, comingHeroes, runningLabel, storySegments } from "./storyView";
+import { altarsLine, arcViews, comingHeroes, runningLabel, shownRows, storySegments } from "./storyView";
 import type { ArcView, ChapterRow, ChapterState, StorySegment, StorySegmentView } from "./storyView";
 
 // ---------------------------------------------------------------------------------------------------
@@ -280,7 +280,7 @@ function Chronicles({ list, onOpen }: { list: ChronicleList; onOpen: (chronicleI
               {group.heading}
             </AppText>
             <Card style={styles.groupCard}>
-              {group.rows.map((row, index) =>
+              {shownRows(group.rows).map((row, index) =>
                 row.revealed ? (
                   <RevealedRow key={row.id} row={row} divider={index > 0} onOpen={onOpen} />
                 ) : (

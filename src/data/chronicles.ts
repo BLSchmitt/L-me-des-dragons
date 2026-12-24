@@ -27,7 +27,7 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "La route des Messagers",
     text: [
       "Au-delà des montagnes, la route qui mène à Lunasplendida, la capitale.",
-      "Pierre la prend après avoir demandé son chemin au premier village humain qu'il rencontre\u00A0: c'est la plus fiable, la moins dangereuse, et surtout la plus courte.",
+      "Pierre la prend après avoir demandé son chemin au premier village humain qu'il rencontre\u00A0: on la dit sûre, et elle fait gagner des jours.",
       "C'est pourtant en chemin, au bord d'un ravin, que des bandits gnolls ont dressé leur camp de tentes.",
     ].join("\n\n"),
     hint: "Réussis le contrat «\u00A0Le camp des gnolls\u00A0».",
@@ -40,7 +40,7 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "Les plaines",
     text: [
       "Des plaines que le Prince arpente, seul face au monde.",
-      "Quand la pluie se lasse et que les nuages partent chercher une autre terre, le pays s'éclaire. Au milieu, un village a l'air de régner sur toute la contrée\u00A0: là où la fumée s'échappe des cheminées, la vie demeure.",
+      "Quand la pluie se lasse et que les nuages partent chercher une autre terre, le pays s'éclaire. Au milieu, un village semble veiller sur toute la contrée\u00A0: tant que ses cheminées fument, on sait que quelqu'un y vit.",
       "Mais sitôt la pluie partie, les rôdeurs de sable sortent\u00A0: d'énormes golems. Que viennent-ils chercher si loin dans les terres\u00A0? On raconte que les monstres se sont mis à bouger en prélude à la guerre.",
     ].join("\n\n"),
     hint: "Réussis le contrat «\u00A0Les golems de sable\u00A0».",
@@ -92,8 +92,8 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "Le territoire du dragon voleur",
     text: [
       "Une forêt, sur les terres du dragon voleur.",
-      "Des ogres du culte s'y déplacent de point d'eau en point d'eau. Au nord-ouest coule une rivière\u00A0; de ce côté se trouvent aussi les ruines d'Eleniusos.",
-      "C'est là que Pierre, au beau milieu d'une tempête, croise une inconnue à l'air féroce et distingué, elle aussi sur la piste du culte. Elle se méfie de ce voyageur si à l'aise dans l'obscurité\u00A0: et si c'était lui, le dragon voleur\u00A0?",
+      "Des ogres du culte la traversent en suivant l'eau, d'une mare à la suivante. Au nord-ouest coule une rivière\u00A0; de ce côté se trouvent aussi les ruines d'Eleniusos.",
+      "C'est là que Pierre, au beau milieu d'une tempête, croise une inconnue aussi élégante que redoutable, qui cherche le culte, comme lui. Elle se méfie de ce voyageur si à l'aise dans l'obscurité\u00A0: et si c'était lui, le dragon voleur\u00A0?",
     ].join("\n\n"),
     hint: "Réussis le contrat «\u00A0D'un point d'eau à l'autre\u00A0».",
     revealedWhen: { type: "missionSucceeded", missionId: "ogres_points_eau" },

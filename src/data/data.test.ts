@@ -205,7 +205,7 @@ describe("chiffres du Jalon 0 : aucun n'est modifié (une seule exception décid
 
 describe("textes du Jalon 0 : figés, avec les retouches voulues du Jalon 1 (JALON1.md §3)", () => {
   // À mettre à jour quand un lot corrige volontairement un texte. Retouches du Jalon 1, livre à l'appui :
-  //  - marteau_fer : nom « Fidèle marteau » (p. 9 : « son fidèle marteau (un long héritage) ») et description ;
+  //  - marteau_fer : nom « Fidèle marteau » (p. 9) et description ;
   //  - totem_tempete : description neutre, qui ne dit plus d'où vient le totem (voir le registre) ;
   //  - bandits_ravin : « Les villageois réclament de l'aide » (absent du livre) laisse la place à la route
   //    des Messagers et à la mise en déroute (p. 10) ;

@@ -697,7 +697,7 @@ describe("Jalon 1 — longueur et voix des textes", () => {
   it("« Les plaines » ne reçoivent aucun nom de pays ; les ogres sont ceux « du culte », sans complément", () => {
     expect(content.chronicles.lieu_plaines.title).toBe("Les plaines");
     expect(/plaines? d['e]/i.test(allStrings(content).join("\n"))).toBe(false);
-    expect(content.missions.ogres_points_eau.description).toContain("ogres du culte vont");
+    expect(content.missions.ogres_points_eau.description).toContain("ogres du culte traversent");
     expect(/culte des (nuits|ombres)/i.test(displayedTexts(content).map(([, text]) => text).join("\n"))).toBe(false);
   });
 });

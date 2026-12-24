@@ -2,7 +2,8 @@
 import { content } from "../data";
 import { collectMission, newGame, startMission, tickMissions } from "../game/engine";
 import type { GameState } from "../game/engine";
-import { altarsLine, altarsRaised, arcViews, chapterReading, comingHeroes, runningLabel, storySegments } from "./storyView";
+import { chronicleList } from "./shared";
+import { altarsLine, altarsRaised, arcViews, chapterReading, comingHeroes, runningLabel, shownRows, storySegments } from "./storyView";
 
 const NBSP = "\u00A0";
 const T0 = 1_800_000_000_000;
@@ -150,5 +151,16 @@ describe("chapterReading", () => {
     const forgotten = chapterReading(content, { ...done, journal: [] }, id)!;
     expect(forgotten.choice).toBeUndefined();
     expect(forgotten.outcome.join("\n\n")).toBe(mission.successText);
+  });
+});
+
+describe("shownRows", () => {
+  it("toutes les fiches qu'on a, et une seule à découvrir par catégorie", () => {
+    for (const group of chronicleList(content, newGame(content), []).groups) {
+      const shown = shownRows(group.rows);
+      expect(shown.filter((row) => row.revealed)).toHaveLength(group.revealedCount);
+      expect(shown.filter((row) => !row.revealed)).toHaveLength(group.revealedCount < group.total ? 1 : 0);
+    }
+    expect(shownRows([])).toEqual([]);
   });
 });

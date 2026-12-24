@@ -4,6 +4,7 @@
 import { arcSteps, formatCountdown, heroNameInSentence, activeInstanceOfMission, lookup, resultText, splitParagraphs, statsOf } from "../game/engine";
 import type { ArcDef, GameContent, GameState, HeroId, MissionId } from "../game/engine";
 import { LOCKED_CHRONICLE_TITLE, countLabel, describeLock, instanceRemainingMs, missionOverline } from "./shared";
+import type { ChronicleRow } from "./shared";
 
 const NBSP = "\u00A0";
 
@@ -230,4 +231,10 @@ export function chapterReading(content: GameContent, state: GameState, missionId
     ...(option !== undefined ? { choice: `Ton choix${NBSP}: ${option.label}` } : {}),
     outcome: splitParagraphs(resultText(mission, optionId, "success") ?? ""),
   };
+}
+
+/** Fiches affichées d'une catégorie : toutes celles qu'on a, et seulement la prochaine à découvrir. */
+export function shownRows(rows: readonly ChronicleRow[]): ChronicleRow[] {
+  const next = rows.find((row) => !row.revealed);
+  return [...rows.filter((row) => row.revealed), ...(next !== undefined ? [next] : [])];
 }

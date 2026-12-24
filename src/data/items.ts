@@ -12,7 +12,7 @@ export const ITEMS: ItemDef[] = [
   // ---------- Jalon 0 ----------
   {
     id: "marteau_fer",
-    // Livre p. 9 : Pierre « ramassa son fidèle marteau (un long héritage) ». L'id garde son nom du Jalon 0.
+    // Livre p. 9 : le marteau hérité de Pierre. L'id garde son nom du Jalon 0.
     name: "Fidèle marteau",
     slot: "weapon",
     powerBonus: 3,
@@ -96,7 +96,7 @@ export const ITEMS: ItemDef[] = [
     slot: "trinket",
     powerBonus: 8,
     rarity: "or",
-    description: "Les sectateurs lui doivent une magie qui ne leur appartient pas.",
+    description: "Les sectateurs tirent d'elle une magie qu'ils n'ont pas apprise.",
     origin: { livre: 74 },
   },
 
