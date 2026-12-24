@@ -4,13 +4,11 @@
 import React from "react";
 import type { Ref } from "react";
 import { StyleSheet, View } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
 
-import { AppHeader, AppText, Badge, Card, Chip, EmptyState, Icon, SceneBanner, ScreenFrame, SectionHeader, isSceneName } from "../components";
+import { AppHeader, AppText, Card, Chest, EmptyState, Icon, SceneBanner, ScreenFrame, SectionHeader, isSceneName } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
 import {
-  CHANCE_BAND_LABELS,
   activeInstancesOfMission,
   arcSteps,
   chanceBand,
@@ -18,199 +16,96 @@ import {
   formatCountdown,
   formatDuration,
   lookup,
-  partyOfInstance,
-  statsOf,
+  missionChest,
 } from "../game/engine";
 import type { GameState, MissionDef, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
 import { useGame, useNow } from "../state/store";
-import { border, chanceBand as chanceBandLook, color, radius, size, space, typography } from "../theme";
-import {
-  bestChance,
-  contractList,
-  contractSpokenLabel,
-  hasItemReward,
-  instanceRemainingMs,
-  lockReason,
-  lockedContractSpokenLabel,
-  missionLocationName,
-} from "./shared";
-import { partyLabel, slotsLabel } from "./teamView";
+import { chanceBand as chanceBandLook, color, rarity as rarityLook, size, space } from "../theme";
+import { bestChance, contractList, contractSpokenLabel, instanceRemainingMs, lockReason, lockedContractSpokenLabel } from "./shared";
 
 const NBSP = "\u00A0";
 
-export interface MissionChipsProps {
-  mission: MissionDef;
-  /** Ajoute « Un choix à faire » quand la mission a un choix (liste seulement). */
-  showChoice?: boolean;
-  /**
-   * Libellé lu d'un bloc : les pastilles deviennent UN élément pour le lecteur d'écran (détail d'une
-   * mission). À omettre dans une carte cliquable, dont le libellé composé les dit déjà.
-   */
-  accessibilityLabel?: string;
-}
+/** Hauteur d'une carte : une demi-douzaine de contrats sur un écran. */
+const CARD_HEIGHT = 104;
+const CHEST_SIZE = 84;
 
-/** Pastilles d'une mission : durée, XP, or, objet, choix, héros imposé. Jamais la difficulté en chiffre. */
-export function MissionChips({ mission, showChoice = false, accessibilityLabel }: MissionChipsProps): React.JSX.Element {
-  const requiredHero = lookup(content.heroes, mission.requiredHeroId);
-  const hasItem = hasItemReward(content, mission);
-  return (
-    <View
-      accessible={accessibilityLabel !== undefined ? true : undefined}
-      accessibilityLabel={accessibilityLabel}
-      style={styles.chips}
-    >
-      <Chip icon="clock" label={formatDuration(mission.durationSec)} />
-      <Chip icon="xp" iconColor={color.verd300} label={`+${mission.xpReward}${NBSP}XP`} />
-      {mission.goldReward > 0 && <Chip icon="coin" iconColor={color.brass300} label={`+${mission.goldReward}`} />}
-      {hasItem && <Chip label="Objet" />}
-      {showChoice && mission.choice !== undefined && <Chip label="Un choix à faire" />}
-      {requiredHero !== undefined && <Chip label={`${requiredHero.name} uniquement`} />}
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------
-// Vue d'un contrat
-// ---------------------------------------------------------------------------------------------------
-
-/** « En cours : Pierre · 0:24 » — seul élément de la liste redessiné chaque seconde. */
-function RunningLine({ instance, heroName }: { instance: MissionInstance; heroName: string }): React.JSX.Element {
+/** « 0:24 » — le retour d'une équipe, redessiné chaque seconde. */
+function Countdown({ instance }: { instance: MissionInstance }): React.JSX.Element {
   const now = useNow();
   return (
-    <AppText variant="caption" color={color.brass300} style={styles.tabular}>
-      {`En cours${NBSP}: ${heroName} · ${formatCountdown(instanceRemainingMs(instance, now))}`}
+    <AppText variant="smallStrong" color={color.brass300} style={styles.tabular}>
+      {`En cours · ${formatCountdown(instanceRemainingMs(instance, now))}`}
     </AppText>
   );
 }
 
-export interface LocationLineProps {
-  /** Nom du lieu (titre de sa chronique), affiché dans sa graphie : jamais en capitales. */
-  name: string;
-  /** Couleur du texte et de l'épingle (défaut : `parch300`). */
-  tint?: string;
-  /**
-   * Libellé lu (« Lieu : Les plaines ») : la ligne devient UN élément pour le lecteur d'écran (détail
-   * d'une mission). À omettre dans une carte cliquable, dont le libellé composé dit déjà le lieu.
-   */
-  accessibilityLabel?: string;
-  style?: StyleProp<ViewStyle>;
-}
-
-/** Ligne du lieu d'une mission : épingle + nom, sur autant de lignes qu'il faut (texte agrandi). */
-export function LocationLine({ name, tint = color.parch300, accessibilityLabel, style }: LocationLineProps): React.JSX.Element {
-  return (
-    <View
-      accessible={accessibilityLabel !== undefined ? true : undefined}
-      accessibilityLabel={accessibilityLabel}
-      style={[styles.location, style]}
-    >
-      <Icon name="pin" size={size.iconSmall} color={tint} style={styles.pin} />
-      <AppText variant="caption" color={tint} style={styles.shrink}>
-        {name}
-      </AppText>
-    </View>
-  );
-}
-
-/** Hauteur du décor en tête de carte. */
-const SCENE_HEIGHT = 104;
-
+/** Un contrat : son décor, son nom, ses adversaires, durée et chance, et le coffre à gagner. */
 function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: GameState; onOpen: (missionId: string) => void }): React.JSX.Element {
   // Un héros blessé ne part pas tant qu'il n'a pas récupéré : la meilleure chance dépend de l'heure.
   const now = useNow();
-  const location = missionLocationName(content, mission.id);
   const instances = activeInstancesOfMission(state, mission.id);
-  const hasReady = instances.some((instance) => instance.status === "ready");
-  const successes = statsOf(state, mission.id).successes;
+  const ready = instances.some((instance) => instance.status === "ready");
   const best = bestChance(content, state, mission, now);
-  const band = best !== null ? chanceBand(best) : null;
-  const team = (instance: MissionInstance): string => partyLabel(content, partyOfInstance(instance));
-  const traits = mission.traits.flatMap((id) => lookup(content.traits, id) ?? []);
+  const chest = missionChest(content, state, mission);
+  const traits = mission.traits.flatMap((id) => lookup(content.traits, id)?.name ?? []);
   const spoken = [contractSpokenLabel(content, state, mission, now)];
-  if (traits.length > 0) spoken.push(`Adversaires${NBSP}: ${traits.map((trait) => trait.name).join(", ")}.`);
+  if (traits.length > 0) spoken.push(`Adversaires${NBSP}: ${traits.join(", ")}.`);
+  spoken.push(`${rarityLook[chest].label}.`);
 
   return (
     <Card
       onPress={() => onOpen(mission.id)}
       accessibilityLabel={spoken.join(" ")}
       accessibilityHint="Ouvre le détail du contrat"
+      style={[styles.contract, { borderColor: ready ? color.brass500 : color.ink600 }]}
       testID={`contract-${mission.id}`}
     >
-      <SceneBanner scene={isSceneName(mission.scene) ? mission.scene : "ravin"} height={SCENE_HEIGHT} style={styles.scene}>
-        <AppText variant="h3" numberOfLines={2}>
-          {mission.name}
-        </AppText>
-      </SceneBanner>
-      {(location !== undefined || instances.length > 0) && (
-        <View style={styles.overlineRow}>
-          {location !== undefined ? <LocationLine name={location} style={styles.fill} /> : <View style={styles.fill} />}
-          {instances.length > 0 && (
-            <Badge label={hasReady ? "Résultat dispo" : "En cours"} tone="brass" variant={hasReady ? "solid" : "soft"} />
-          )}
-        </View>
-      )}
-      <AppText variant="caption" color={color.parch300} numberOfLines={2} style={styles.description}>
-        {mission.description}
-      </AppText>
-      <View style={styles.chips}>
-        {traits.map((trait) => (
-          <Chip key={trait.id} icon="alert" iconColor={color.rust300} color={color.parch100} label={trait.name} />
-        ))}
-        <Chip icon="heroes" label={slotsLabel(mission)} />
-      </View>
-      <MissionChips mission={mission} showChoice />
-      {best !== null && band !== null ? (
-        <AppText variant="caption" color={color.parch300} style={styles.line}>
-          {`Meilleure chance${NBSP}: `}
-          <AppText variant="caption" color={chanceBandLook[band].color} style={styles.strong}>
-            {`${formatChance(best)} · ${CHANCE_BAND_LABELS[band]}`}
-          </AppText>
-        </AppText>
-      ) : (
-        <AppText variant="caption" color={color.parch500} style={styles.line}>
-          Aucun héros libre pour l'instant.
-        </AppText>
-      )}
-      {successes > 0 && (
-        <AppText variant="caption" color={color.parch500}>
-          {`Réussi ${successes}${NBSP}fois`}
-        </AppText>
-      )}
-      {instances.length > 0 && (
-        <View style={styles.instances}>
-          {instances.map((instance) =>
-            instance.status === "ready" ? (
-              <AppText key={instance.id} variant="caption" color={color.brass300} style={styles.strong}>
-                {`Résultat dispo${NBSP}: ${team(instance)}`}
+      <SceneBanner scene={isSceneName(mission.scene) ? mission.scene : "ravin"} height={CARD_HEIGHT} style={styles.scene}>
+        <View style={styles.contractRow}>
+          <View style={styles.fill}>
+            <AppText variant="h3" numberOfLines={1}>
+              {mission.name}
+            </AppText>
+            {traits.length > 0 && (
+              <AppText variant="small" color={color.parch100} numberOfLines={1}>
+                {traits.join(" · ")}
               </AppText>
+            )}
+            {ready ? (
+              <AppText variant="smallStrong" color={color.brass300}>
+                Coffre à ouvrir
+              </AppText>
+            ) : instances.length > 0 ? (
+              <Countdown instance={instances[0]} />
             ) : (
-              <RunningLine key={instance.id} instance={instance} heroName={team(instance)} />
-            ),
-          )}
+              <AppText variant="smallStrong" color={color.parch100} style={styles.tabular}>
+                {formatDuration(mission.durationSec)}
+                {best !== null && (
+                  <AppText variant="smallStrong" color={chanceBandLook[chanceBand(best)].color}>
+                    {` · ${formatChance(best)}`}
+                  </AppText>
+                )}
+              </AppText>
+            )}
+          </View>
+          <Chest rarity={chest} size={CHEST_SIZE} idle={ready} />
         </View>
-      )}
+      </SceneBanner>
     </Card>
   );
 }
 
 function LockedContractCard({ mission, state }: { mission: MissionDef; state: GameState }): React.JSX.Element {
-  const reason = lockReason(content, state, mission);
-  const location = missionLocationName(content, mission.id);
   return (
     <Card variant="locked" accessibilityLabel={lockedContractSpokenLabel(content, state, mission)} testID={`contract-${mission.id}`}>
-      {location !== undefined && (
-        <View style={styles.overlineRow}>
-          <LocationLine name={location} tint={color.parch500} style={styles.fill} />
-        </View>
-      )}
-      <AppText variant="h3" color={color.parch500} numberOfLines={2}>
+      <AppText variant="h3" color={color.parch500} numberOfLines={1}>
         {mission.name}
       </AppText>
       <View style={styles.lockRow}>
         <Icon name="lock" size={size.iconSmall} color={color.parch500} />
         <AppText variant="caption" color={color.parch500} style={styles.fill}>
-          {reason}
+          {lockReason(content, state, mission)}
         </AppText>
       </View>
     </Card>
@@ -281,7 +176,7 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
 
   return (
     <ScreenFrame
-      header={<AppHeader large title="Missions" subtitle="Envoie tes héros remplir des contrats" />}
+      header={<AppHeader large title="Missions" />}
       bottomInset={false}
       scrollRef={scrollRef}
       testID="missions-screen"
@@ -305,32 +200,13 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
 }
 
 const styles = StyleSheet.create({
-  list: { gap: space.s12 },
-  // Bord à bord : la carte a 16 dp de marge intérieure et coupe ce qui dépasse de son rayon.
-  scene: { marginTop: -space.s16, marginHorizontal: -space.s16, marginBottom: space.s12, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
+  list: { gap: space.s8 },
   fill: { flex: 1 },
-  shrink: { flexShrink: 1 },
-  strong: { fontWeight: "700" },
   tabular: { fontVariant: ["tabular-nums"] },
-  overlineRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.s8,
-    marginBottom: space.s8,
-  },
-  // L'épingle reste sur la première ligne quand le nom du lieu passe à la ligne (texte agrandi).
-  location: { flexDirection: "row", alignItems: "flex-start", gap: space.s4 },
-  pin: { marginTop: (typography.caption.lineHeight - size.iconSmall) / 2 },
-  description: { marginTop: space.s4 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.s8, marginTop: space.s12 },
+  contract: { padding: 0 },
+  // Bord à bord : la carte coupe ce qui dépasse de son rayon.
+  scene: { width: "100%" },
+  contractRow: { flexDirection: "row", alignItems: "center", gap: space.s8 },
   line: { marginTop: space.s12 },
-  instances: {
-    marginTop: space.s12,
-    paddingTop: space.s12,
-    borderTopWidth: border.thin,
-    borderTopColor: color.ink600,
-    gap: space.s4,
-  },
-  lockRow: { flexDirection: "row", alignItems: "center", gap: space.s8, marginTop: space.s8 },
+  lockRow: { flexDirection: "row", alignItems: "center", gap: space.s8, marginTop: space.s4 },
 });

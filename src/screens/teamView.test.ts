@@ -1,27 +1,29 @@
 import { content } from "../data";
 import { newGame, recruitTroop, teamBreakdown } from "../game/engine";
-import type { FullParty, GameState, MissionResult } from "../game/engine";
+import type { FullParty, GameState } from "../game/engine";
 import {
   EMPTY_PARTY,
   acceptsMember,
   addMember,
+  answeredTraits,
+  answersMission,
   asMember,
   consumableEffectText,
   emblemOf,
-  hasTeamReport,
   initialParty,
   launchFxOf,
+  launchLabel,
+  offeredFamilies,
   partyLabel,
   placeMember,
   powerLines,
   removeMember,
   reserveTokens,
-  slotsLabel,
+  shortName,
   slotsOpen,
   teamLaunchToast,
   teamSummary,
   tokenOf,
-  troopReportLine,
   unitsLabel,
 } from "./teamView";
 import type { Member } from "./teamView";
@@ -148,8 +150,8 @@ describe("pied et détail de la puissance", () => {
 
   test("guide pas à pas, puis chance et durée réelles", () => {
     const state = richGame();
-    expect(summaryOf(state, EMPTY_PARTY, null)).toEqual({ summary: "Choisis une approche, puis pose un héros.", canLaunch: false });
-    expect(summaryOf(state, EMPTY_PARTY, "nuit").summary).toBe("Pose un héros dans un emplacement.");
+    expect(summaryOf(state, EMPTY_PARTY, null)).toEqual({ summary: "Choisis une approche", canLaunch: false });
+    expect(summaryOf(state, EMPTY_PARTY, "nuit").summary).toBe("Pose un héros");
     expect(summaryOf(state, party({ heroIds: ["pierre"] }), null).summary).toBe("Choisis une approche.");
     const ready = summaryOf(state, party({ heroIds: ["pierre"] }), "nuit");
     expect(ready.canLaunch).toBe(true);
@@ -188,7 +190,6 @@ describe("pied et détail de la puissance", () => {
   test("textes courts", () => {
     expect(unitsLabel("archer", 1)).toBe(`1${NBSP}archer`);
     expect(partyLabel(content, party({ heroIds: ["prince"] }))).toBe("Le Prince");
-    expect(slotsLabel(gnolls)).toBe(`2${NBSP}héros · 2${NBSP}bataillons`);
     expect(teamLaunchToast(content, party({ heroIds: ["pierre"] }), 21_000)).toBe(`Mission lancée — Pierre · retour dans 21${NBSP}s`);
     expect(Object.values(content.consumables).map(consumableEffectText)).toEqual([
       `durée −30${NBSP}%`,
@@ -206,25 +207,33 @@ test("chaque héros a son effet de lancement", () => {
   expect(launchFxOf(undefined)).toBe("neutre");
 });
 
-describe("bilan d'équipe", () => {
-  const soloResult = {
-    heroes: [{ heroId: "pierre", hpLost: 0 }],
-    troops: [],
-    consumableIds: [],
-  } as unknown as MissionResult;
-  const losses = { troopId: "t1", typeId: "archers_chasseurs", xpGained: 10, levelBefore: 1, levelAfter: 1, countBefore: 10, losses: 3, countAfter: 7, disbanded: false };
+describe("réserve et bouton, version courte", () => {
+  const mission = content.missions.bandits_ravin;
 
-  test("un héros seul revenu indemne n'a pas de bilan", () => {
-    expect(hasTeamReport(soloResult)).toBe(false);
-    expect(hasTeamReport({ ...soloResult, heroes: [{ ...soloResult.heroes[0], hpLost: 12 }] })).toBe(true);
-    expect(hasTeamReport({ ...soloResult, troops: [losses] })).toBe(true);
-    expect(hasTeamReport({ ...soloResult, consumableIds: ["bandages"] })).toBe(true);
+  test("familles proposées : celles qui ont une place", () => {
+    expect(offeredFamilies(mission)).toEqual(["hero", "troop", "consumable"]);
+    expect(offeredFamilies({ ...mission, troopSlots: 0 })).toEqual(["hero", "consumable"]);
   });
 
-  test("pertes d'un bataillon", () => {
-    expect(troopReportLine(content, losses)).toBe(`3${NBSP}archers perdus, il en reste 7.`);
-    expect(troopReportLine(content, { ...losses, losses: 1, countAfter: 9 })).toBe(`1${NBSP}archer perdu, il en reste 9.`);
-    expect(troopReportLine(content, { ...losses, losses: 0, countAfter: 10 })).toBe("Aucune perte.");
-    expect(troopReportLine(content, { ...losses, losses: 10, countAfter: 0, disbanded: true })).toBe("Bataillon dissous.");
+  test("qui sait répondre à ces adversaires", () => {
+    const state = newGame(content);
+    expect(answersMission(content, state, mission, { family: "hero", id: "chamane" })).toBe(true);
+    expect(answersMission(content, state, mission, { family: "hero", id: "pierre" })).toBe(false);
+    expect(answersMission(content, state, mission, { family: "consumable", id: "bandages" })).toBe(false);
+    const breakdown = teamBreakdown(content, state, mission.id, { heroIds: ["chamane"], troopIds: [], consumableIds: [] }, "nuit", 0);
+    expect(answeredTraits(content, breakdown)).toEqual(["nombreux"]);
+  });
+
+  test("bouton : la durée quand on peut partir, sinon ce qu'il manque", () => {
+    const breakdown = teamBreakdown(content, newGame(content), mission.id, { heroIds: ["pierre"], troopIds: [], consumableIds: [] }, "nuit", 0);
+    expect(launchLabel(breakdown, { summary: "…", canLaunch: true })).toMatch(/^Lancer · 30.s$/);
+    expect(launchLabel(breakdown, { summary: "Pose un héros", canLaunch: false })).toBe("Pose un héros");
+  });
+
+  test("nom court sous un jeton", () => {
+    expect(shortName("La Chamane")).toBe("Chamane");
+    expect(shortName("Le Prince")).toBe("Prince");
+    expect(shortName("Pierre")).toBe("Pierre");
+    expect(shortName("Léandre")).toBe("Léandre");
   });
 });

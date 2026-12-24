@@ -13,7 +13,6 @@ import {
   startMission,
   tickMissions,
   troopPower,
-  unequipSlot,
   upgradeTroopCap,
 } from "../game/engine";
 import type { GameContent, GameState, HeroId, Party, TroopState } from "../game/engine";
@@ -22,7 +21,6 @@ import {
   abilityRows,
   boughtToast,
   buyErrorText,
-  campItemRows,
   campSummary,
   capUpgradeErrorText,
   consumableRows,
@@ -30,7 +28,7 @@ import {
   heroConditionView,
   heroItemRows,
   mergePreviewView,
-  mergeStep,
+  mergeTargets,
   mergedToast,
   recruitErrorText,
   recruitedToast,
@@ -39,7 +37,6 @@ import {
   troopGroups,
   troopTitle,
   upgradedToast,
-  validDraft,
 } from "./campView";
 import type { TroopGroup } from "./campView";
 
@@ -162,6 +159,14 @@ describe("capacités", () => {
   });
 });
 
+describe("pastilles", () => {
+  test("une capacité tient en quelques signes", () => {
+    const short = (id: string) => abilityRows(content, [id])[0].short;
+    expect(short("brise_roc")).toBe("+6 · Solides");
+    expect(short("general")).toBe("+2 par bataillon");
+  });
+});
+
 describe("inventaire commun", () => {
   test("départ : les exclusifs des autres sont réservés, ce que le héros porte n'est pas répété", () => {
     const rows = heroItemRows(content, fresh(), "chamane");
@@ -196,21 +201,6 @@ describe("inventaire commun", () => {
   test("héros inconnu : liste vide", () => {
     expect(heroItemRows(content, fresh(), "personne")).toEqual([]);
   });
-
-  test("vu du camp : qui porte quoi, ce qui est libre, à qui c'est réservé", () => {
-    const base = fresh();
-    let state: GameState = { ...base, inventory: { ...base.inventory, armure_cuir: 3 } };
-    state = unequipSlot(state, "pierre", "weapon");
-    state = equipItem(content, equipItem(content, state, "pierre", "armure_cuir"), "chamane", "armure_cuir");
-    const rows = campItemRows(content, state);
-    expect(rows.map((r) => [r.id, r.whereabouts, r.reserved])).toEqual([
-      ["epee_steampunk", "Porté par le Prince", "Réservé au Prince"],
-      ["marteau_fer", "Libre", "Réservé à Pierre"],
-      ["armure_cuir", `Porté par Pierre et la Chamane · 1${NBSP}libre`, null],
-      ["gant_cuivre", "Porté par la Chamane", "Réservé à la Chamane"],
-    ]);
-    expect(campItemRows(content, fresh({ inventory: {} }))).toEqual([]);
-  });
 });
 
 describe("bataillons", () => {
@@ -228,7 +218,7 @@ describe("bataillons", () => {
   test("ligne d'un bataillon : effectif, niveau, XP, puissance du moteur, état", () => {
     const t = troop("t4", 7, { level: 2, xp: 40 });
     const row = group(fresh({ troops: [t] })).troops[0];
-    expect(row).toMatchObject({ title: `Bataillon nº${NBSP}4`, count: 7, size: 10, away: null });
+    expect(row).toMatchObject({ title: `Bataillon nº${NBSP}4`, level: 2, count: 7, size: 10, away: null });
     expect(row.stats).toBe(`Niveau${NBSP}2 · 40${NBSP}/${NBSP}200${NBSP}XP · Puissance${NBSP}${troopPower(content, t)}`);
     expect(row.spoken).toContain(`7${NBSP}archers sur 10`);
     const veteran = troop("t1", 10, { level: content.rules.troopMaxLevel });
@@ -290,35 +280,17 @@ describe("fusion", () => {
     troops: [troop("t1", 7), troop("t2", 5, { xp: 60 }), troop("t3", 10), troop("t4", 10), troop("t5", 10, { typeId: "fantassins" })],
   });
 
-  test("sans brouillon : proposée s'il y a un autre bataillon du type", () => {
-    expect(mergeStep(content, camp, null, "t1")).toEqual({ step: "start" });
-    expect(mergeStep(content, camp, null, "t5")).toEqual({ step: "none" });
-    expect(mergeStep(content, camp, null, "t99")).toEqual({ step: "none" });
+  test("cibles : même type, au camp, pas tous deux complets", () => {
+    expect(mergeTargets(content, camp, "t1")).toEqual(["t2", "t3", "t4"]);
+    expect(mergeTargets(content, camp, "t3")).toEqual(["t1", "t2"]);
+    expect(mergeTargets(content, camp, "t5")).toEqual([]);
+    expect(mergeTargets(content, camp, "t99")).toEqual([]);
   });
 
-  test("premier appui, second appui, refus du moteur", () => {
-    const draft = { aId: "t3", bId: null };
-    expect(mergeStep(content, camp, draft, "t3")).toEqual({ step: "source" });
-    expect(mergeStep(content, camp, draft, "t1")).toEqual({ step: "target" });
-    expect(mergeStep(content, camp, { aId: "t3", bId: "t1" }, "t1")).toEqual({ step: "chosen" });
-    expect(mergeStep(content, camp, draft, "t4")).toEqual({ step: "refused", reason: MERGE_ERROR_TEXT.both_full });
-    // Un autre type garde son propre état : la fusion en cours ne le concerne pas.
-    expect(mergeStep(content, camp, draft, "t5")).toEqual({ step: "none" });
-  });
-
-  test("un bataillon en mission : ni départ de fusion, ni cible", () => {
+  test("un bataillon en mission n'est ni source ni cible", () => {
     const away = launch(camp, { heroIds: ["pierre"], troopIds: ["t2"] });
-    expect(mergeStep(content, away, null, "t2")).toEqual({ step: "none" });
-    expect(mergeStep(content, away, { aId: "t1", bId: null }, "t2")).toEqual({ step: "refused", reason: MERGE_ERROR_TEXT.troop_busy });
-    expect(validDraft(content, away, { aId: "t2", bId: null })).toBeNull();
-    expect(validDraft(content, away, { aId: "t1", bId: "t2" })).toEqual({ aId: "t1", bId: null });
-  });
-
-  test("brouillon : gardé tant qu'il est permis, abandonné si le bataillon a disparu", () => {
-    const draft = { aId: "t1", bId: "t2" };
-    expect(validDraft(content, camp, draft)).toBe(draft);
-    expect(validDraft(content, camp, null)).toBeNull();
-    expect(validDraft(content, camp, { aId: "t99", bId: null })).toBeNull();
+    expect(mergeTargets(content, away, "t2")).toEqual([]);
+    expect(mergeTargets(content, away, "t1")).toEqual(["t3", "t4"]);
   });
 
   test("aperçu : celui du moteur, avec les hommes en trop", () => {

@@ -38,7 +38,7 @@ export function storySegments(selected: StorySegment, unreadChronicle: boolean):
 // ---------------------------------------------------------------------------------------------------
 
 /**
- * `done` : terminé, se relit. `ready` : résultat à récupérer. `running` : en cours. `open` : à lancer.
+ * `done` : terminé, se relit. `ready` : coffre à ouvrir. `running` : en cours. `open` : à lancer.
  * `next` : premier chapitre verrouillé, titre et condition visibles. `hidden` : chapitre lointain, « ??? ».
  */
 export type ChapterState = "done" | "ready" | "running" | "open" | "next" | "hidden";
@@ -49,7 +49,7 @@ export interface ChapterRow {
   state: ChapterState;
   /** Titre du chapitre, ou « ??? » s'il est lointain (son vrai titre ne figure alors nulle part ici). */
   title: string;
-  /** « En cours », « Résultat dispo », « À lancer » ; condition du verrou pour `next` ; sinon absent. */
+  /** « En cours », « Coffre à ouvrir », « À lancer » ; condition du verrou pour `next` ; sinon absent. */
   detail?: string;
   /** Écran ouvert par un appui : la mission, la relecture, ou rien. */
   opens: "missionDetail" | "reader" | null;
@@ -60,7 +60,7 @@ export interface ChapterRow {
 }
 
 const STATE_LABEL: Record<"ready" | "running" | "open", string> = {
-  ready: "Résultat dispo",
+  ready: "Coffre à ouvrir",
   running: "En cours",
   open: "À lancer",
 };

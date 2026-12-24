@@ -19,6 +19,10 @@
         /* Fond du jeu dès le chargement : pas d'éclair blanc avant l'arrivée du script. */
         background-color: #0b0e13;
         color: #e8e2d4;
+        /* Un jeu qu'on touche et qu'on glisse : le navigateur ne sélectionne pas le texte à la place. */
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
       }
       /* These styles make the root element full-height */
       #root {

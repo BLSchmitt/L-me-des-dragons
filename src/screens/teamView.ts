@@ -24,10 +24,8 @@ import type {
   GameState,
   HeroId,
   MissionDef,
-  MissionResult,
   TeamBreakdown,
   TeamLine,
-  TroopMissionResult,
 } from "../game/engine";
 import { START_ERROR_TEXT, allowedHeroes, heroLabel, woundedLine } from "./shared";
 
@@ -154,8 +152,15 @@ export interface TokenView {
   available: boolean;
   /** Pourquoi il ne peut pas l'être (« En mission », « Repos : 1 min »). */
   note?: string;
+  /** Très court, sous le jeton de la réserve : « Chamane », « 1 min », « En mission ». */
+  label: string;
   /** Phrase complète pour le lecteur d'écran. */
   spoken: string;
+}
+
+/** « La Chamane » → « Chamane » : sous un petit jeton, l'article prend la place du nom. */
+export function shortName(name: string): string {
+  return name.replace(/^(?:Le|La|Les)[ \u00A0]/, "");
 }
 
 /** Emblème de chaque type de bataillon et de chaque consommable (images de `assets/emblems/`). */
@@ -187,17 +192,21 @@ function heroToken(content: GameContent, state: GameState, heroId: HeroId, now: 
   const hp = { value: heroHp(content, state, heroId, now), max: heroMaxHp(content, heroId) };
   const instance = activeInstanceOfHero(state, heroId);
   let note: string | undefined;
+  let label = shortName(name);
   if (instance !== undefined) {
     note = instance.status === "ready" ? "De retour" : "En mission";
+    label = note;
   } else if (isHeroWounded(content, state, heroId, now)) {
     const readyAt = heroReadyAt(content, state, heroId);
     // « Repos » : formule neutre en genre (« La Chamane » aussi).
-    note = Number.isFinite(readyAt) ? `Repos${NBSP}: ${formatDuration(Math.max(1, Math.ceil((readyAt - now) / 1000)))}` : "Au repos";
+    const wait = formatDuration(Math.max(1, Math.ceil((readyAt - now) / 1000)));
+    note = Number.isFinite(readyAt) ? `Repos${NBSP}: ${wait}` : "Au repos";
+    label = Number.isFinite(readyAt) ? wait : note;
   }
   const member: Member = { family: "hero", id: heroId };
   const spoken = [name, `puissance${NBSP}${heroPower(content, state, heroId)}`, `${hp.value} points de vie sur ${hp.max}`];
   if (note !== undefined) spoken.push(note);
-  return { member, name, emblem: emblemOf(member), hp, available: note === undefined, note, spoken: spoken.join(", ") };
+  return { member, name, emblem: emblemOf(member), hp, available: note === undefined, note, label, spoken: spoken.join(", ") };
 }
 
 function troopToken(content: GameContent, state: GameState, troopId: string): TokenView | null {
@@ -216,6 +225,7 @@ function troopToken(content: GameContent, state: GameState, troopId: string): To
     badge: troop.level > 1 ? `N${troop.level}` : undefined,
     available: !busy,
     note: busy ? "En mission" : undefined,
+    label: busy ? "En mission" : name,
     spoken: spoken.join(", "),
   };
 }
@@ -232,6 +242,7 @@ function consumableToken(content: GameContent, state: GameState, consumableId: s
     hp: null,
     badge: `×${stock}`,
     available: stock > 0,
+    label: shortName(def.name).split(/[ \u00A0]/)[0],
     spoken: `${def.name}, ${consumableEffectText(def)}, ${stock} en stock`,
   };
 }
@@ -295,6 +306,36 @@ export function acceptsMember(
   return tokenOf(content, state, member, now)?.available === true;
 }
 
+/** Familles proposées par la réserve : celles qui ont au moins un emplacement sur cette mission. */
+export function offeredFamilies(mission: MissionDef): Family[] {
+  return (["hero", "troop", "consumable"] as const).filter((family) => slotCount(mission, family) > 0);
+}
+
+/** Capacités d'un héros ou d'un bataillon (un consommable n'en a pas). */
+function abilitiesOf(content: GameContent, state: GameState, member: Member): readonly string[] {
+  if (member.family === "hero") return lookup(content.heroes, member.id)?.abilities ?? [];
+  if (member.family !== "troop") return [];
+  return lookup(content.troopTypes, state.troops.find((t) => t.id === member.id)?.typeId)?.abilities ?? [];
+}
+
+/** Ce membre sait-il répondre à l'un des adversaires de la mission ? (petite flèche sur son jeton) */
+export function answersMission(content: GameContent, state: GameState, mission: MissionDef, member: Member): boolean {
+  return abilitiesOf(content, state, member).some((id) => {
+    const effect = lookup(content.abilities, id)?.effect;
+    return effect?.type === "vsTrait" && mission.traits.includes(effect.trait);
+  });
+}
+
+/** Caractéristiques des adversaires auxquelles l'équipe répond déjà. */
+export function answeredTraits(content: GameContent, breakdown: Pick<TeamBreakdown, "lines">): string[] {
+  const traits = breakdown.lines.flatMap((line) => {
+    if (line.kind !== "ability" || !line.active) return [];
+    const effect = lookup(content.abilities, line.abilityId)?.effect;
+    return effect?.type === "vsTrait" ? [effect.trait] : [];
+  });
+  return [...new Set(traits)];
+}
+
 /** Effet d'un consommable en clair : « durée −30 % », « +3 de puissance par héros armé »… */
 export function consumableEffectText(def: ConsumableDef): string {
   const effect = def.effect;
@@ -343,11 +384,16 @@ export function teamSummary(
     };
   }
   let summary = START_ERROR_TEXT[error];
-  if (error === "no_hero") summary = awaitingOption ? "Choisis une approche, puis pose un héros." : "Pose un héros dans un emplacement.";
+  if (error === "no_hero") summary = awaitingOption ? "Choisis une approche" : "Pose un héros";
   else if (error === "wrong_hero" && mission.requiredHeroId !== undefined) {
     summary = `Il faut ${heroLabel(content, mission.requiredHeroId)} dans l'équipe.`;
   } else if (error === "hero_wounded" && party.heroIds.length === 1) summary = woundedLine(content, party.heroIds[0]);
   return { summary, canLaunch: false };
+}
+
+/** Libellé du bouton de lancement : l'action quand elle est possible, sinon ce qu'il manque. */
+export function launchLabel(breakdown: TeamBreakdown, summary: { summary: string; canLaunch: boolean }): string {
+  return summary.canLaunch ? `Lancer · ${formatDuration(breakdown.durationMs / 1000)}` : summary.summary;
 }
 
 /** Toast de lancement, avec la durée réelle (parchemin compris). */
@@ -417,13 +463,6 @@ export function powerLines(content: GameContent, breakdown: Pick<TeamBreakdown, 
   });
 }
 
-/** Emplacements d'une mission en une ligne : « 2 héros · 2 bataillons ». */
-export function slotsLabel(mission: MissionDef): string {
-  const parts = [`${mission.heroSlots}${NBSP}héros`];
-  if (mission.troopSlots > 0) parts.push(`${mission.troopSlots}${NBSP}bataillon${mission.troopSlots > 1 ? "s" : ""}`);
-  return parts.join(" · ");
-}
-
 // ---------------------------------------------------------------------------------------------------
 // Effet de lancement
 // ---------------------------------------------------------------------------------------------------
@@ -433,27 +472,4 @@ const LAUNCH_FX: Readonly<Record<string, LaunchFxKind>> = { pierre: "pluie", cha
 /** L'effet plein écran du chef de mission : l'eau pour Pierre, l'éclair pour la Chamane, la lame pour le Prince. */
 export function launchFxOf(chiefId: HeroId | undefined): LaunchFxKind {
   return lookup(LAUNCH_FX, chiefId) ?? "neutre";
-}
-
-// ---------------------------------------------------------------------------------------------------
-// Bilan d'équipe (écran Résultat)
-// ---------------------------------------------------------------------------------------------------
-
-/** Faut-il montrer le bilan ? Non pour un héros seul revenu indemne : l'écran reste celui d'avant. */
-export function hasTeamReport(result: MissionResult): boolean {
-  return (
-    result.heroes.length > 1 ||
-    result.troops.length > 0 ||
-    result.consumableIds.length > 0 ||
-    result.heroes.some((hero) => hero.hpLost > 0)
-  );
-}
-
-/** « 3 archers perdus, il en reste 7. », « Aucune perte. », « Bataillon dissous. » */
-export function troopReportLine(content: GameContent, troop: TroopMissionResult): string {
-  if (troop.disbanded) return "Bataillon dissous.";
-  if (troop.losses === 0) return "Aucune perte.";
-  const unit = lookup(content.troopTypes, troop.typeId)?.unitName ?? "soldat";
-  const lost = `${unitsLabel(unit, troop.losses)} perdu${troop.losses > 1 ? "s" : ""}`;
-  return `${lost}, il en reste ${troop.countAfter}.`;
 }

@@ -66,7 +66,7 @@ describe("arcViews", () => {
     expect(runningLabel(started.state, IDS[0], T0 + 5_000)).toBe("En cours · 0:15");
 
     const ready = tickMissions(started.state, T0 + 20_000);
-    expect(pierre(ready).rows[0]).toMatchObject({ state: "ready", detail: "Résultat dispo", opens: "missionDetail" });
+    expect(pierre(ready).rows[0]).toMatchObject({ state: "ready", detail: "Coffre à ouvrir", opens: "missionDetail" });
     expect(runningLabel(ready, IDS[0], T0 + 20_000)).toBeNull();
 
     const done = collectMission(content, ready, started.instance.id, T0 + 20_000).state;

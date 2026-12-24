@@ -25,7 +25,6 @@ import { STORY_FIXTURE } from "./__fixtures__/storyContent";
 import {
   CHRONICLE_CATEGORY_LABELS,
   GAME_TITLE,
-  HEROES_SUBTITLE,
   ITEM_ALREADY_OWNED_NOTE,
   ITEM_ONCE_NOTE,
   LOCKED_CHRONICLE_TITLE,
@@ -85,10 +84,6 @@ describe("libellés", () => {
   it("le nom affiché est celui d'app.json", () => {
     expect(GAME_TITLE).toBe("L'Âme des Dragons");
     expect(appConfig.expo.name).toBe(GAME_TITLE);
-  });
-
-  it("sous-titre de l'onglet Héros : « leur » renvoie à un pluriel", () => {
-    expect(HEROES_SUBTITLE).toBe("Gère tes héros et leur équipement");
   });
 
   it("sous-titre de l'onglet Histoire : des chapitres seulement s'il y a un récit", () => {
@@ -808,7 +803,7 @@ describe("contrats — lieu, objet, libellés lus", () => {
       new RegExp(`Meilleure chance${NBSP}: 71${NBSP}%, Favorable\\. Réussi 1${NBSP}fois\\. En cours${NBSP}: Le Héros C\\.$`),
     );
     const ready = tickMissions(flying.state, T0 + 200_000);
-    expect(contractSpokenLabel(S, ready, S.missions.c_plaine, T0 + 200_000)).toMatch(new RegExp(`Résultat disponible${NBSP}: Le Héros C\\.$`));
+    expect(contractSpokenLabel(S, ready, S.missions.c_plaine, T0 + 200_000)).toMatch(new RegExp(`Coffre à ouvrir${NBSP}: Le Héros C\\.$`));
     let busy = ready;
     for (const heroId of ["h_a", "h_b"]) {
       const next = startMission(S, busy, "c_sans_lieu", heroId, null, T0 + 200_000, () => 0);

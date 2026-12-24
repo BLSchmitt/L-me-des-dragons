@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import type { Ref } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { AppHeader, AppText, Badge, Card, EmptyState, HeroAvatar, Icon, ScreenFrame, SectionHeader } from "../components";
+import { AppHeader, AppText, Badge, Card, EmptyState, HeroAvatar, Icon, ScreenFrame } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
 import { useNavActions } from "../nav";
@@ -181,7 +181,10 @@ function Tale({ state, onOpen }: { state: GameState; onOpen: (row: ChapterRow) =
           <AppText variant="small" color={color.parch500} style={styles.fill}>
             {coming.names}
           </AppText>
-          <Badge label="À venir" />
+          {/* Un badge se cale en haut de sa ligne : l'enveloppe le centre. */}
+          <View>
+            <Badge label="À venir" />
+          </View>
         </Card>
       )}
     </View>
@@ -259,7 +262,6 @@ function Chronicles({ list, onOpen }: { list: ChronicleList; onOpen: (chronicleI
   }
   return (
     <>
-      <SectionHeader title="Chroniques" count={list.counter} accessibilityLabel={list.spokenCounter} />
       {list.revealedCount === 0 && (
         <AppText variant="caption" color={color.parch300} style={styles.note}>
           {STORY_EMPTY_TEXT}

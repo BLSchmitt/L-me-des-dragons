@@ -42,7 +42,7 @@ function setup(initial: Record<string, string> = {}) {
 const stored = (mem: { data: Map<string, string> }): unknown => JSON.parse(mem.data.get(PREFS_KEY)!);
 
 describe("parsePrefs — tolérance aux données invalides", () => {
-  const defaults: Prefs = { seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: false };
+  const defaults: Prefs = { seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: false, chestAnimation: true };
 
   it("valeurs par défaut de la décision", () => {
     expect(DEFAULT_PREFS).toEqual(defaults);
@@ -69,6 +69,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
       seenChronicleIds: ["a"],
       notifPermissionAsked: true,
       notifBannerDismissed: false,
+      chestAnimation: true,
     });
   });
 
@@ -82,6 +83,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
   it("les champs inconnus sont ignorés et ne sont pas réécrits", () => {
     const prefs = parsePrefs('{"notifPermissionAsked":true,"welcomeDismissed":true,"textSize":"grande"}');
     expect(Object.keys(JSON.parse(serializePrefs(prefs))).sort()).toEqual([
+      "chestAnimation",
       "notifBannerDismissed",
       "notifPermissionAsked",
       "seenChronicleIds",
@@ -89,7 +91,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
   });
 
   it("aller-retour : ce qui est écrit se relit à l'identique", () => {
-    const prefs: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true };
+    const prefs: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true };
     expect(parsePrefs(serializePrefs(prefs))).toEqual(prefs);
   });
 
@@ -102,7 +104,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
 });
 
 describe("modifications pures", () => {
-  const base: Prefs = { seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: true };
+  const base: Prefs = { seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true };
 
   it("même référence quand rien ne change (aucun rendu, aucune écriture)", () => {
     expect(applyPrefsPatch(base, {})).toBe(base);
@@ -123,7 +125,7 @@ describe("modifications pures", () => {
   });
 
   it("partie remise à zéro : tout repart, SAUF la mémoire de la demande de permission", () => {
-    expect(prefsForNewGame(base)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(prefsForNewGame(base)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     const fresh = parsePrefs(null);
     expect(prefsForNewGame(fresh)).toBe(fresh);
   });
@@ -133,7 +135,7 @@ describe("magasin de préférences", () => {
   it("lit lmd_prefs_v1 et rien d'autre ; ne touche jamais à la sauvegarde", async () => {
     const t = setup({ [PREFS_KEY]: '{"seenChronicleIds":["a"],"notifPermissionAsked":true}', [SAVE_KEY]: "intacte" });
     expect(t.prefs.isLoaded()).toBe(false);
-    expect(await t.prefs.load()).toEqual({ seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(await t.prefs.load()).toEqual({ seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     expect(t.prefs.isLoaded()).toBe(true);
     t.prefs.markChronicleSeen("b");
     await t.prefs.idle();
@@ -162,7 +164,7 @@ describe("magasin de préférences", () => {
     expect(t.data.get(PREFS_KEY)).toBe("{abîmé");
     t.prefs.update({ notifBannerDismissed: true });
     await t.prefs.idle();
-    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: true });
+    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: true, chestAnimation: true });
   });
 
   it("lecture impossible : valeurs par défaut, signalée, jamais d'exception", async () => {
@@ -181,7 +183,7 @@ describe("magasin de préférences", () => {
     t.prefs.markChronicleSeen("lieu_b", "lieu_a");
     t.prefs.update({ notifBannerDismissed: true });
     await t.prefs.idle();
-    const expected: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true };
+    const expected: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true };
     expect(stored(t)).toEqual(expected);
     expect(await t.make().load()).toEqual(expected);
   });
@@ -218,13 +220,13 @@ describe("magasin de préférences", () => {
     const loading = t.prefs.load();
     t.prefs.markChronicleSeen("nouveau");
     t.prefs.update({ notifPermissionAsked: true });
-    expect(t.prefs.get()).toEqual({ seenChronicleIds: ["nouveau"], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(t.prefs.get()).toEqual({ seenChronicleIds: ["nouveau"], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     await Promise.resolve();
     expect(t.log.some((l) => l.startsWith("set"))).toBe(false);
     open();
     await loading;
     await t.prefs.idle();
-    const expected: Prefs = { seenChronicleIds: ["ancien", "nouveau"], notifPermissionAsked: true, notifBannerDismissed: true };
+    const expected: Prefs = { seenChronicleIds: ["ancien", "nouveau"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true };
     expect(t.prefs.get()).toEqual(expected);
     expect(stored(t)).toEqual(expected);
   });
@@ -234,7 +236,7 @@ describe("magasin de préférences", () => {
     await t.prefs.load();
     t.prefs.resetForNewGame();
     await t.prefs.idle();
-    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
   });
 
   it("écriture impossible : pas d'exception, l'état reste en mémoire, l'écriture suivante réessaie", async () => {
@@ -250,7 +252,7 @@ describe("magasin de préférences", () => {
     t.prefs.markChronicleSeen("b");
     await t.prefs.idle();
     expect(t.prefs.getWriteError()).toBeNull();
-    expect(stored(t)).toEqual({ seenChronicleIds: ["a", "b"], notifPermissionAsked: false, notifBannerDismissed: false });
+    expect(stored(t)).toEqual({ seenChronicleIds: ["a", "b"], notifPermissionAsked: false, notifBannerDismissed: false, chestAnimation: true });
   });
 
   it("un abonné qui lève ne casse ni les autres ni la modification", async () => {
@@ -265,5 +267,15 @@ describe("magasin de préférences", () => {
     });
     expect(() => t.prefs.update({ notifBannerDismissed: true })).not.toThrow();
     expect(calls).toBe(1);
+  });
+});
+
+describe("ouverture animée des coffres", () => {
+  it("active par défaut ; le réglage survit à l'enregistrement et à une nouvelle partie", () => {
+    expect(parsePrefs("{}").chestAnimation).toBe(true);
+    expect(parsePrefs('{"chestAnimation":"non"}').chestAnimation).toBe(true);
+    const off = applyPrefsPatch(DEFAULT_PREFS, { chestAnimation: false });
+    expect(parsePrefs(serializePrefs(off)).chestAnimation).toBe(false);
+    expect(prefsForNewGame(off).chestAnimation).toBe(false);
   });
 });
