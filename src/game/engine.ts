@@ -9,6 +9,7 @@ export * from "./troops";
 export * from "./consumables";
 export * from "./team";
 export * from "./missions";
+export * from "./chest";
 export * from "./clock";
 export * from "./save";
 export * from "./notify";

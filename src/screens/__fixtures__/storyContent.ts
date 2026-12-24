@@ -45,6 +45,7 @@ const RULES: GameRules = {
   troopLossReductionPerLevel: 0.1,
   troopLossMinFactor: 0.5,
   minBoostedDurationSec: 5,
+  chestGold: { bleu: 12, violet: 25, or: 60 },
 };
 
 /** Mission pour un héros seul, sans bataillon ni consommable ni caractéristique. */
@@ -57,9 +58,9 @@ const HEROES: HeroDef[] = [
 ];
 
 const ITEMS: ItemDef[] = [
-  { id: "arme_a", name: "Arme A", slot: "weapon", powerBonus: 2, description: "Essai.", origin: ESSAI },
-  { id: "bijou_plaine", name: "Bijou des plaines", slot: "trinket", powerBonus: 3, description: "Essai.", origin: ESSAI },
-  { id: "arme_tour", name: "Lame de la tour", slot: "weapon", powerBonus: 4, description: "Essai.", origin: ESSAI },
+  { id: "arme_a", name: "Arme A", slot: "weapon", powerBonus: 2, rarity: "vert", description: "Essai.", origin: ESSAI },
+  { id: "bijou_plaine", name: "Bijou des plaines", slot: "trinket", powerBonus: 3, rarity: "vert", description: "Essai.", origin: ESSAI },
+  { id: "arme_tour", name: "Lame de la tour", slot: "weapon", powerBonus: 4, rarity: "bleu", description: "Essai.", origin: ESSAI },
 ];
 
 const CHRONICLES: ChronicleDef[] = [

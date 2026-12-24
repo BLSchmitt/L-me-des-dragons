@@ -272,6 +272,12 @@ export const INVENTED: InventedEntry[] = [
     quoi: "Une mission raccourcie par un consommable dure au moins 5 secondes.",
     pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un plancher technique, pour qu'une mission ne soit jamais instantanée.",
   },
+  {
+    ref: "regle:chestGold",
+    nature: "regle",
+    quoi: "Les coffres de récompense et leurs couleurs : vert, bleu, violet, or. La couleur est celle de la meilleure récompense : la rareté de l'objet encore à gagner (champ `rarity` de src/data/items.ts), ou l'or (12, 25 et 60 pièces).",
+    pourquoi: "Règle absente du livre. Demande de l'auteur (coffre coloré selon la récompense) ; la répartition des objets et les seuils d'or sont des propositions : vert jusqu'à +2, bleu de +2 à +4, violet de +4 à +6, or pour la Relique du culte (+8).",
+  },
 
   // ---------- Écarts : héros ----------
   {

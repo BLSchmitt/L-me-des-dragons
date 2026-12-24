@@ -502,7 +502,7 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
   it("chaque règle chiffrée du lot « Équipes » a son entrée « regle » (le livre ne donne aucun de ces chiffres)", () => {
     const J0_RULES = ["powerPerLevel", "maxLevel", "xpPerLevel", "failureXpDivisor", "minChance", "maxChance"];
     const added = Object.keys(content.rules).filter((key) => !J0_RULES.includes(key));
-    expect(added).toHaveLength(14);
+    expect(added).toHaveLength(15);
     expect([...refsOf("regle")].sort()).toEqual(added.map((key) => `regle:${key}`).sort());
     for (const entry of INVENTED.filter((e) => e.nature === "regle")) expect(entry.pourquoi).toContain("absente du livre");
   });
