@@ -56,6 +56,12 @@ export const heroColor = {
   pierre: { accent: "#5FAEEA", tint: "#243446" },
   chamane: { accent: "#FFDD3C", tint: "#3A3A2D" },
   prince: { accent: "#F2727A", tint: "#382B36" },
+  // Compagnons (teinte : accent à 14 % sur ink800, comme ci-dessus)
+  mercenaire: { accent: "#C6D0DE", tint: "#323944" }, // acier
+  eclaireuse: { accent: "#8FCF5F", tint: "#2A3832" }, // feuillage
+  apprentie: { accent: "#F08FD0", tint: "#383042" }, // étincelle rose
+  gnoll: { accent: "#EE9A4D", tint: "#383130" }, // fauve
+  champion_nuit: { accent: "#A88BFF", tint: "#2E2F49" }, // violet de nuit
 } as const;
 
 export type HeroColorKey = keyof typeof heroColor;

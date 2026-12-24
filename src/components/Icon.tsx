@@ -32,12 +32,25 @@ const ICON_SOURCES = {
   scroll: require("../../assets/ui/scroll.png"),
   merge: require("../../assets/ui/merge.png"),
   plus: require("../../assets/ui/plus.png"),
+  stat_force: require("../../assets/ui/stat_force.png"),
+  stat_agilite: require("../../assets/ui/stat_agilite.png"),
+  stat_magie: require("../../assets/ui/stat_magie.png"),
+  stat_meneur: require("../../assets/ui/stat_meneur.png"),
+  sound: require("../../assets/ui/sound.png"),
+  main_quest: require("../../assets/ui/main_quest.png"),
+  side_quest: require("../../assets/ui/side_quest.png"),
+  repeat: require("../../assets/ui/repeat.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 const EMBLEM_SOURCES = {
   pierre: require("../../assets/emblems/pierre.png"),
   chamane: require("../../assets/emblems/chamane.png"),
   prince: require("../../assets/emblems/prince.png"),
+  mercenaire: require("../../assets/emblems/mercenaire.png"),
+  eclaireuse: require("../../assets/emblems/eclaireuse.png"),
+  apprentie: require("../../assets/emblems/apprentie.png"),
+  gnoll: require("../../assets/emblems/gnoll.png"),
+  champion_nuit: require("../../assets/emblems/champion_nuit.png"),
   archers: require("../../assets/emblems/archers.png"),
   fantassins: require("../../assets/emblems/fantassins.png"),
   mages: require("../../assets/emblems/mages.png"),
@@ -92,8 +105,9 @@ export interface EmblemProps {
 }
 
 /**
- * Emblème : héros (goutte, éclair, épée à garde en engrenage), bataillon (arc, bouclier, bâton étoilé)
- * ou consommable (parchemin, fiole, bandages). Décoratif.
+ * Emblème : héros (goutte, éclair, épée à garde en engrenage), compagnon (épées croisées, traces de bottes,
+ * livre, tête de gnoll, croissant et lame), bataillon (arc, bouclier, bâton étoilé) ou consommable
+ * (parchemin, fiole, bandages). Décoratif.
  */
 export function Emblem({ name, size, color: tint, style }: EmblemProps): React.JSX.Element {
   return (
