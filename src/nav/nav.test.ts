@@ -6,6 +6,7 @@ import {
   backDepth,
   isAtRoot,
   isTab,
+  mountedRoutes,
   pop,
   push,
   replace,
@@ -35,6 +36,7 @@ const heroChamane: Route = { name: "heroDetail", heroId: "chamane" };
 const missionGnolls: Route = { name: "missionDetail", missionId: "bandits_ravin" };
 const missionTroll: Route = { name: "missionDetail", missionId: "troll_montagne" };
 const settings: Route = { name: "settings" };
+const encounter: Route = { name: "encounter", heroId: "mercenaire" };
 const readerChronicle: Route = { name: "reader", chronicleId: "c1" };
 const readerChapter: Route = { name: "reader", missionId: "m1" };
 
@@ -175,6 +177,7 @@ describe("bouton Retour d'Android (DECISIONS §4)", () => {
     ["Lecture d'une chronique", readerChronicle],
     ["Relecture d'un chapitre", readerChapter],
     ["Réglages", settings],
+    ["Rencontre", encounter],
   ];
 
   test.each(stacked)("écran empilé (%s) ⇒ dépile, géré", (_label, route) => {
@@ -244,6 +247,7 @@ describe("routes", () => {
     expect(routeKey(heroChamane)).toBe("heroDetail:chamane");
     expect(routeKey(missionGnolls)).toBe("missionDetail:bandits_ravin");
     expect(routeKey(settings)).toBe("settings");
+    expect(routeKey(encounter)).toBe("encounter:mercenaire");
     expect(routeKey({ name: "result", result: fakeResult() })).toBe("result");
     expect(routeKey(readerChronicle)).toBe("reader:chronicle:c1");
     expect(routeKey(readerChapter)).toBe("reader:chapter:m1");
@@ -264,6 +268,55 @@ describe("routes", () => {
     expect(sameRoute({ name: "result", result }, { name: "result", result })).toBe(true);
     expect(sameRoute({ name: "result", result }, { name: "result", result: fakeResult() })).toBe(false);
     expect(sameRoute({ name: "result", result }, settings)).toBe(false);
+  });
+});
+
+describe("écrans gardés montés", () => {
+  const result: Route = { name: "result", result: fakeResult() };
+  const shown = (nav: Nav): [string, boolean][] => mountedRoutes(nav).map((m) => [m.key, m.visible]);
+
+  test("rien à la racine ; un seul écran : le sommet, visible", () => {
+    expect(shown(at("home"))).toEqual([]);
+    expect(shown(at("home", settings))).toEqual([["1:settings", true]]);
+  });
+
+  test.each<[string, Route]>([
+    ["une page", readerChapter],
+    ["une rencontre", encounter],
+    ["une mission", missionGnolls],
+  ])("%s ouverte sur un résultat : le coffre reste monté, sous la même clé, et reparaît", (_label, route) => {
+    const before = at("home", result);
+    const over = push(before, route);
+    expect(shown(over)).toEqual([
+      ["1:result", false],
+      [`2:${routeKey(route)}`, true],
+    ]);
+    expect(back(over).nav).toEqual(before);
+    expect(shown(pop(over))).toEqual([["1:result", true]]);
+  });
+
+  test("une lecture garde l'écran d'où elle vient ; un autre écran recouvert est démonté", () => {
+    expect(shown(at("missions", missionGnolls, readerChronicle))).toEqual([
+      ["1:missionDetail:bandits_ravin", false],
+      ["2:reader:chronicle:c1", true],
+    ]);
+    expect(shown(at("heroes", heroPierre, missionGnolls))).toEqual([["2:missionDetail:bandits_ravin", true]]);
+  });
+
+  test("une rencontre décidée reste montée sous la mission qu'elle vient d'ouvrir", () => {
+    const over = push(at("home", encounter), missionGnolls);
+    expect(shown(over)).toEqual([
+      ["1:encounter:mercenaire", false],
+      ["2:missionDetail:bandits_ravin", true],
+    ]);
+    expect(shown(pop(over))).toEqual([["1:encounter:mercenaire", true]]);
+  });
+
+  test("deux résultats superposés ne partagent pas leur clé", () => {
+    expect(shown(at("home", result, { name: "result", result: fakeResult() }))).toEqual([
+      ["1:result", false],
+      ["2:result", true],
+    ]);
   });
 });
 

@@ -1,15 +1,35 @@
-// CONTENU D'ESSAI des écrans du Jalon 1 (Histoire, lieux des contrats, objets, « Débloqué »).
-// Volontairement abstrait : les tests des écrans ne dépendent JAMAIS du contenu réel (src/data), qui
-// change d'un jalon à l'autre. Ce fichier n'est importé que par des tests et par le banc de rendu.
+// CONTENU D'ESSAI des écrans (Missions, fiche de mission, Histoire, objets, « Débloqué », rencontres).
+// Volontairement abstrait : les tests qui s'en servent ne dépendent JAMAIS du contenu réel (src/data), qui
+// change d'un lot à l'autre. Ce fichier n'est importé que par des tests et par le banc de rendu.
 //
 // Ce qu'il contient, et pourquoi :
+//   - héros : A commence la partie, B et C se rencontrent en mission (`storyTeam` rend une partie où les
+//     trois sont dans l'équipe) ; « Le Héros D » est seulement annoncé ;
 //   - catégorie « lieu » : une chronique verrouillée DÉCLARÉE AVANT une chronique visible d'emblée
 //     (l'écran doit montrer les révélées d'abord), une verrouillée sans indice ;
 //   - catégorie « personnage » : une chronique visible d'emblée ; « culte » : aucune (groupe masqué) ;
 //     « magie » : une seule, verrouillée (groupe « 0 / 1 ») ;
-//   - six contrats, dont un verrouillé déclaré au milieu (il doit passer en dernier), un sans lieu,
-//     deux avec objet, un avec choix et refus, un qui paie une seule pièce, un qui n'en paie aucune.
-import type { ChronicleDef, GameContent, GameRules, HeroDef, ItemDef, MissionDef } from "../../game/types";
+//   - secondaires de niveaux 1 à 4 : un verrouillé déclaré au milieu, un sans lieu, deux avec objet, un avec
+//     approches (caractéristique, durée et coffre changent) et refus, un qui paie une seule pièce, un qui
+//     n'en paie aucune, deux rencontres, une mission propre à B ; trois répétables, les autres uniques ;
+//   - un arc de deux chapitres pour A ; un type de bataillon ouvert dès le départ, un autre qui se débloque.
+import { START_FLAG, addHero, newGame } from "../../game/engine";
+import type {
+  AbilityDef,
+  ArcDef,
+  ChronicleDef,
+  ConsumableDef,
+  EncounterDef,
+  GameContent,
+  GameRules,
+  GameState,
+  HeroDef,
+  ItemDef,
+  MissionDef,
+  Stats,
+  TraitDef,
+  TroopTypeDef,
+} from "../../game/types";
 
 const ESSAI = { invente: "contenu d'essai des écrans" } as const;
 
@@ -25,7 +45,7 @@ function byId<T extends { id: string }>(defs: readonly T[]): Record<string, T> {
 }
 
 const RULES: GameRules = {
-  powerPerLevel: 0,
+  leadershipPerPoint: 0.1,
   maxLevel: 9,
   xpPerLevel: 100,
   failureXpDivisor: 2,
@@ -51,16 +71,103 @@ const RULES: GameRules = {
 /** Mission pour un héros seul, sans bataillon ni consommable ni caractéristique. */
 const SOLO = { heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [], scene: "s_essai" };
 
+const stats = (force: number, agilite: number, magie: number, meneur: number): Stats => ({ force, agilite, magie, meneur });
+
 const HEROES: HeroDef[] = [
-  { id: "h_a", name: "Héros A", title: "Essai A", basePower: 10, maxHp: 20, abilities: [], startingEquipment: { weapon: "arme_a" }, origin: ESSAI },
-  { id: "h_b", name: "La Héroïne B", title: "Essai B", basePower: 8, maxHp: 20, abilities: [], startingEquipment: {}, origin: ESSAI },
-  { id: "h_c", name: "Le Héros C", title: "Essai C", basePower: 20, maxHp: 20, abilities: [], startingEquipment: {}, origin: ESSAI },
+  {
+    id: "h_a",
+    name: "Héros A",
+    title: "Essai A",
+    role: "depart",
+    description: "Il commence la partie.",
+    stats: stats(10, 4, 0, 2),
+    growth: stats(1, 0.5, 0, 0),
+    maxHp: 20,
+    abilities: [
+      { abilityId: "cap_nombre", level: 1 },
+      { abilityId: "cap_solide", level: 3 },
+    ],
+    startingEquipment: { weapon: "arme_a" },
+    origin: ESSAI,
+  },
+  {
+    id: "h_b",
+    name: "La Héroïne B",
+    title: "Essai B",
+    role: "compagnon",
+    description: "Elle se rencontre en mission.",
+    stats: stats(8, 9, 0, 0),
+    growth: stats(0, 1, 0, 0),
+    maxHp: 20,
+    abilities: [],
+    startingEquipment: {},
+    origin: ESSAI,
+  },
+  {
+    id: "h_c",
+    name: "Le Héros C",
+    title: "Essai C",
+    role: "compagnon",
+    description: "Il se rencontre plus tard.",
+    stats: stats(20, 1, 12, 5),
+    growth: stats(1, 0, 1, 0),
+    maxHp: 20,
+    abilities: [],
+    startingEquipment: {},
+    origin: ESSAI,
+  },
+  {
+    id: "h_d",
+    name: "Le Héros D",
+    title: "Essai D",
+    role: "bientot",
+    description: "Il est annoncé, pas encore jouable.",
+    stats: stats(5, 5, 5, 5),
+    growth: stats(1, 1, 1, 1),
+    maxHp: 20,
+    abilities: [],
+    startingEquipment: {},
+    origin: ESSAI,
+  },
 ];
 
 const ITEMS: ItemDef[] = [
-  { id: "arme_a", name: "Arme A", slot: "weapon", powerBonus: 2, rarity: "vert", description: "Essai.", origin: ESSAI },
-  { id: "bijou_plaine", name: "Bijou des plaines", slot: "trinket", powerBonus: 3, rarity: "vert", description: "Essai.", origin: ESSAI },
-  { id: "arme_tour", name: "Lame de la tour", slot: "weapon", powerBonus: 4, rarity: "bleu", description: "Essai.", origin: ESSAI },
+  { id: "arme_a", name: "Arme A", slot: "weapon", stats: { force: 2 }, rarity: "vert", description: "Essai.", exclusiveTo: "h_a", origin: ESSAI },
+  { id: "bijou_plaine", name: "Bijou des plaines", slot: "trinket", stats: { force: 3 }, rarity: "vert", description: "Essai.", origin: ESSAI },
+  { id: "arme_tour", name: "Lame de la tour", slot: "weapon", stats: { force: 1, agilite: 3 }, rarity: "bleu", description: "Essai.", origin: ESSAI },
+];
+
+const TRAITS: TraitDef[] = [
+  { id: "nombreux", name: "En grand nombre", description: "Essai.", origin: ESSAI },
+  { id: "solides", name: "Solides", description: "Essai.", origin: ESSAI },
+];
+
+const ABILITIES: AbilityDef[] = [
+  { id: "cap_nombre", name: "Balayage", description: "Essai.", effect: { type: "vsTrait", trait: "nombreux", power: 3 }, origin: ESSAI },
+  { id: "cap_solide", name: "Brise-pierre", description: "Essai.", effect: { type: "vsTrait", trait: "solides", power: 4 }, origin: ESSAI },
+  { id: "cap_ruse", name: "Ruse", description: "Essai.", effect: { type: "onStat", stat: "agilite", power: 2 }, origin: ESSAI },
+];
+
+const TROOP_TYPES: TroopTypeDef[] = [
+  { id: "t_epees", name: "Épées d'essai", unitName: "épée", cost: 5, size: 10, stats: stats(4, 1, 0, 0), startCap: 1, maxCap: 3, abilities: [], emblem: "fantassins", origin: ESSAI },
+  {
+    id: "t_arcs",
+    name: "Arcs d'essai",
+    unitName: "arc",
+    cost: 8,
+    size: 10,
+    stats: stats(1, 4, 0, 0),
+    requires: { type: "missionSucceeded", missionId: "c_tour" },
+    startCap: 1,
+    maxCap: 3,
+    abilities: ["cap_ruse"],
+    emblem: "archers",
+    origin: ESSAI,
+  },
+];
+
+const CONSUMABLES: ConsumableDef[] = [
+  { id: "huile_essai", name: "Huile d'essai", description: "Essai.", cost: 5, effect: { type: "power", amount: 2 }, emblem: "huile", origin: ESSAI },
 ];
 
 const CHRONICLES: ChronicleDef[] = [
@@ -116,11 +223,29 @@ const CHRONICLES: ChronicleDef[] = [
   },
 ];
 
+/** Rencontre d'essai : accueillir avec l'un des deux dons, ou renoncer pour de bon et recevoir de l'or. */
+function encounter(heroId: string, level: number): EncounterDef {
+  return {
+    heroId,
+    text: "Quelqu'un attend au bord du chemin.",
+    level,
+    options: [
+      { id: "fougue", label: "Fougue", description: "Plus de Force.", recruits: true, bonus: { force: 2 }, resultText: "Vous repartez ensemble." },
+      { id: "calme", label: "Calme", description: "Plus de Meneur.", recruits: true, bonus: { meneur: 2 }, resultText: "Vous repartez ensemble." },
+      { id: "or", label: "Partir seul", description: "Une bourse.", recruits: false, effects: [{ type: "giveGold", amount: 20 }], resultText: "Vos routes se séparent." },
+    ],
+    origin: ESSAI,
+  };
+}
+
 const CONTRACTS: MissionDef[] = [
   {
     id: "c_premier",
     kind: "contrat",
     ...SOLO,
+    level: 1,
+    stat: "force",
+    repeatable: true,
     name: "Le premier contrat",
     description: "Un contrat avec un choix, au lieu de départ.",
     locationId: "lieu_depart",
@@ -131,8 +256,8 @@ const CONTRACTS: MissionDef[] = [
     choice: {
       prompt: `Comment t'y prendre${NBSP}?`,
       options: [
-        { id: "dur", label: "À la dure", difficultyModifier: 5 },
-        { id: "doux", label: "En douceur", difficultyModifier: -5 },
+        { id: "dur", label: "À la dure", difficultyModifier: 5, durationFactor: 0.5, rewards: { gold: 14 } },
+        { id: "doux", label: "En douceur", difficultyModifier: -5, stat: "agilite", durationFactor: 2, rewards: { xp: 25, itemReward: "arme_tour" } },
         { id: "refus", label: "Ne pas faire cette mission", decline: true },
       ],
     },
@@ -142,6 +267,9 @@ const CONTRACTS: MissionDef[] = [
     id: "c_plaine",
     kind: "contrat",
     ...SOLO,
+    level: 1,
+    stat: "force",
+    repeatable: true,
     name: "Le contrat des plaines",
     description: "Un contrat sans choix, qui donne un bijou une fois par héros.",
     locationId: "lieu_plaine",
@@ -158,6 +286,8 @@ const CONTRACTS: MissionDef[] = [
     id: "c_verrou",
     kind: "contrat",
     ...SOLO,
+    level: 2,
+    stat: "agilite",
     name: "Le contrat verrouillé",
     description: "Déclaré au milieu de la liste, affiché en dernier tant qu'il est verrouillé.",
     locationId: "lieu_tour",
@@ -172,6 +302,8 @@ const CONTRACTS: MissionDef[] = [
     id: "c_tour",
     kind: "contrat",
     ...SOLO,
+    level: 3,
+    stat: "force",
     name: "Le contrat de la tour",
     description: "Un contrat difficile, qui donne une arme et une seule pièce.",
     locationId: "lieu_tour",
@@ -186,6 +318,8 @@ const CONTRACTS: MissionDef[] = [
     id: "c_gue",
     kind: "contrat",
     ...SOLO,
+    level: 2,
+    stat: "force",
     name: "Le contrat du gué",
     description: "Un contrat sans objet et sans or.",
     locationId: "lieu_gue",
@@ -199,6 +333,9 @@ const CONTRACTS: MissionDef[] = [
     id: "c_sans_lieu",
     kind: "contrat",
     ...SOLO,
+    level: 1,
+    stat: "force",
+    repeatable: true,
     name: "Le contrat sans lieu",
     description: "Aucun lieu nommé : pas de ligne de lieu.",
     durationSec: 15,
@@ -207,7 +344,102 @@ const CONTRACTS: MissionDef[] = [
     goldReward: 3,
     origin: ESSAI,
   },
+  {
+    id: "c_rencontre_b",
+    kind: "contrat",
+    ...SOLO,
+    level: 2,
+    stat: "agilite",
+    name: "La rencontre de B",
+    description: "Une mission unique qui fait rencontrer la Héroïne B.",
+    durationSec: 40,
+    difficulty: 7,
+    xpReward: 30,
+    goldReward: 5,
+    encounter: encounter("h_b", 2),
+    origin: ESSAI,
+  },
+  {
+    id: "c_rencontre_c",
+    kind: "contrat",
+    ...SOLO,
+    level: 4,
+    stat: "magie",
+    name: "La rencontre de C",
+    description: "Une mission unique qui fait rencontrer le Héros C.",
+    durationSec: 80,
+    difficulty: 14,
+    xpReward: 70,
+    goldReward: 9,
+    encounter: encounter("h_c", 3),
+    origin: ESSAI,
+  },
+  {
+    id: "c_propre_b",
+    kind: "contrat",
+    ...SOLO,
+    level: 3,
+    stat: "agilite",
+    requiredHeroId: "h_b",
+    name: "Le secret de B",
+    description: "Une mission propre à la Héroïne B.",
+    durationSec: 40,
+    difficulty: 9,
+    xpReward: 40,
+    goldReward: 6,
+    origin: ESSAI,
+  },
 ];
+
+const CHAPTERS: MissionDef[] = [
+  {
+    id: "h_un",
+    kind: "histoire",
+    heroSlots: 2,
+    troopSlots: 1,
+    consumableSlots: 1,
+    traits: ["nombreux", "solides"],
+    scene: "s_essai",
+    level: 1,
+    stat: "force",
+    requiredHeroId: "h_a",
+    name: "Premier chapitre",
+    description: "Le début du récit d'essai.",
+    durationSec: 20,
+    difficulty: 6,
+    xpReward: 40,
+    goldReward: 10,
+    intro: "Le récit commence.",
+    successText: "Le premier pas est fait.",
+    failureText: "Il faudra revenir.",
+    origin: ESSAI,
+  },
+  {
+    id: "h_deux",
+    kind: "histoire",
+    heroSlots: 2,
+    troopSlots: 1,
+    consumableSlots: 1,
+    traits: ["solides"],
+    scene: "s_essai",
+    level: 3,
+    stat: "force",
+    requiredHeroId: "h_a",
+    requires: { type: "heroLevel", heroId: "h_a", atLeast: 2 },
+    name: "Second chapitre",
+    description: "La suite du récit d'essai.",
+    durationSec: 30,
+    difficulty: 12,
+    xpReward: 60,
+    goldReward: 15,
+    intro: "Le récit continue.",
+    successText: "Le récit s'achève.",
+    failureText: "Il faudra revenir.",
+    origin: ESSAI,
+  },
+];
+
+const ARCS: ArcDef[] = [{ id: "arc_a", title: "Le récit d'essai", heroId: "h_a", missionIds: ["h_un", "h_deux"], origin: ESSAI }];
 
 /** Le contenu d'essai des écrans. Ne jamais le modifier dans un test (le copier avant). */
 export const STORY_FIXTURE: GameContent = {
@@ -215,11 +447,22 @@ export const STORY_FIXTURE: GameContent = {
   heroes: byId(HEROES),
   items: byId(ITEMS),
   chronicles: byId(CHRONICLES),
-  missions: byId(CONTRACTS),
-  arcs: [],
-  traits: {},
-  abilities: {},
-  troopTypes: {},
-  consumables: {},
+  missions: byId([...CONTRACTS, ...CHAPTERS]),
+  arcs: ARCS,
+  traits: byId(TRAITS),
+  abilities: byId(ABILITIES),
+  troopTypes: byId(TROOP_TYPES),
+  consumables: byId(CONSUMABLES),
   scenes: { s_essai: { id: "s_essai", name: "Décor d'essai", origin: ESSAI } },
 };
+
+/** Partie commencée avec Héros A, SEUL dans l'équipe : ce que voit un joueur au début. */
+export function storyStart(content: GameContent = STORY_FIXTURE): GameState {
+  const state = newGame(content);
+  return { ...state, flags: { ...state.flags, [START_FLAG]: "h_a" } };
+}
+
+/** La même partie avec A, B et C dans l'équipe, tous au niveau 1 (sans don de rencontre). */
+export function storyTeam(content: GameContent = STORY_FIXTURE): GameState {
+  return ["h_b", "h_c"].reduce((state, heroId) => addHero(content, state, heroId, 0), storyStart(content));
+}

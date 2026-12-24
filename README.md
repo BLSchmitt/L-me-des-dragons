@@ -9,24 +9,24 @@ Expo SDK 58, React Native, TypeScript strict.
 
 ## Ce que contient le jeu
 
-- **3 héros** : Pierre, la Chamane, le Prince. Points de vie, niveau, équipement (arme, armure,
-  bijou), capacités. Un héros ne meurt jamais : sous la moitié de ses points de vie, il se repose.
-- **Bataillons** achetés avec l'or commun (fantassins, archers-chasseurs, apprentis mages) : ils ne
-  partent qu'avec un héros, gagnent de l'expérience, subissent des pertes, fusionnent. Nombre limité
-  par type ; la limite s'agrandit contre de l'or.
+- **Un héros au départ** : Pierre. La Chamane et le Prince sont annoncés (« bientôt »). Cinq
+  **compagnons** se rencontrent en mission : à la fin, on accueille le compagnon (le choix lui donne aussi
+  des points) ou on le refuse contre autre chose. Ce choix est définitif.
+- **Quatre caractéristiques** : Force, Agilité, Magie, Meneur. Chaque mission en demande une. Elles montent
+  avec le niveau (7 au plus), l'équipement et le don de la rencontre. Le meilleur Meneur de l'équipe
+  renforce les bataillons ; sur une mission de Meneur, ils servent avec leur meilleure caractéristique.
+  Quatre capacités par héros, apprises aux niveaux 1, 3, 5 et 7.
+- **Points de vie** : un héros ne meurt jamais ; sous la moitié, il se repose.
+- **Bataillons** recrutés avec l'or commun (fantassins, archers-chasseurs, apprentis mages), chacun
+  débloqué par une mission secondaire : ils ne partent qu'avec un héros, gagnent de l'expérience, subissent
+  des pertes, fusionnent. Nombre limité par type ; la limite s'agrandit contre de l'or.
 - **Inventaire commun** à tous les héros ; quelques objets sont réservés à l'un d'eux.
 - **Consommables**, utilisés pour une seule mission.
-- **6 contrats** rejouables dès le départ. Les durées sont des durées de test.
-
-  | Contrat | Lieu | Durée | Objet (une fois) |
-  |---|---|---|---|
-  | Le camp des gnolls (choix d'approche) | La route des Messagers | 30 s | Armure de cuir |
-  | Les golems de sable | Les plaines | 45 s | Dent de golem |
-  | Le troll des ruines | RustaKuchek | 1 min | Totem de tempête |
-  | Les assassins de la secte | Lunasplendida | 1 min 30 s | Poignard à fiole |
-  | Rituel dans la clairière (choix, refus possible) | La clairière en creux | 2 min | Fiole de poison |
-  | D'un point d'eau à l'autre | Le territoire du dragon voleur | 2 min | Relique du culte |
-
+- **Missions secondaires**, du niveau 1 au niveau 7, ouvertes peu à peu par l'histoire. La plupart sont
+  **uniques** : réussies une fois, elles disparaissent ; ratées, elles se retentent. Les camps de gnolls, les
+  golems de sable et « Un millier d'autels » se refont à volonté.
+- **Approches** : souvent plusieurs façons de faire la même mission, avec chacune sa caractéristique, sa
+  durée, sa difficulté et parfois ses récompenses. De 25 secondes à quelques minutes (durées de test).
 - **Mission sur une seule page** : adversaires, durée, coffre, chance de réussite, équipe, choix. On
   glisse les héros, les bataillons et les objets dans les ronds, ou on les touche.
 - **Coffres** : vert, bleu, violet ou or selon la meilleure récompense (objet, sinon or). Avant de
@@ -35,10 +35,13 @@ Expo SDK 58, React Native, TypeScript strict.
 - **Issue tirée au lancement** : chance = puissance de l'équipe / (puissance + difficulté), entre 5 et
   95 %. Échec : un tiers de l'XP, ni or ni objet, des blessés et des pertes.
 - **L'histoire de Pierre**, « Le marteau et la pierre » : 7 chapitres à la suite. Trois d'entre eux
-  attendent aussi un contrat, dont « Un millier d'autels », que l'histoire ouvre.
+  attendent aussi une mission secondaire.
 - **Onglet Histoire** : « Récit » (les chapitres, relisibles une fois terminés) et « Chroniques »
-  (35 pages, révélées par les missions et les niveaux) ; on les lit au retour de mission ou plus tard.
-- **Sauvegarde locale** automatique ; les sauvegardes des versions précédentes sont reprises.
+  (des pages révélées par les missions et les niveaux) ; on les lit au retour de mission ou plus tard.
+- **Sons** : de courts bruitages, générés par `scripts/make_sounds.py`. Ils se coupent dans les Réglages.
+- **Sauvegarde locale** automatique, format v4 (clé `lmd_save_v4`). Les parties des formats v1 à v3 ne sont
+  pas reprises : le jeu ne les lit pas et ne les efface pas. Une sauvegarde illisible ou réparée est d'abord
+  copiée sous `lmd_save_corrupt`.
 
 Ce qui ne vient pas du livre (chiffres, bataillons, consommables, raretés) est consigné dans
 `src/data/invented.ts`.
@@ -97,21 +100,29 @@ Ce qui change par rapport à l'application Android :
 - la partie est enregistrée dans le navigateur, séparément de celle de l'application ; effacer les
   données de navigation l'efface ;
 - il faut du réseau pour ouvrir la page ;
-- le bouton Retour du navigateur recule d'un écran, comme le bouton Retour d'Android ;
+- le bouton Retour du navigateur ferme la feuille ouverte, sinon recule d'un écran, comme celui d'Android ;
 - sur un écran d'ordinateur, le jeu reste une colonne de la largeur d'un téléphone.
 
 ## Parcours de test (deux minutes)
 
-1. **Missions** → « Le camp des gnolls ». Toucher le coffre : +5 pièces, +20 XP, « Armure de cuir ».
-2. Choisir « Attaquer de nuit », glisser **Pierre** et **la Chamane** dans les grands ronds, puis
-   « Lancer ». Sur Android, le premier lancement demande la permission de notification.
-3. Fermer l'application, attendre 30 s, la rouvrir : **Accueil** → « Ouvrir le coffre ».
+1. Choisir **Pierre**. **Missions** → « Le camp des gnolls ». Toucher le coffre : de l'or, de l'XP et
+   « Armure de cuir ».
+2. Choisir « Attaquer de front », glisser **Pierre** dans le grand rond, puis « Lancer ». Sur Android, le
+   premier lancement demande la permission de notification.
+3. Fermer l'application, attendre 25 s, la rouvrir : **Accueil** → « Ouvrir le coffre ».
 4. Coche verte : toucher le coffre, équiper l'armure, lire la page « La route des Messagers » ou la
    garder pour l'onglet **Histoire**. Croix rouge : un peu d'expérience, des blessés ; « Réessayer ».
 5. **Héros** : glisser un objet de l'inventaire commun sur le héros ; toucher un rond pour le détail.
-6. **Camp** : « + » recrute un bataillon ; glisser un bataillon sur un autre du même type les fusionne.
+6. Réussir « Des épées sans solde » débloque les fantassins. **Camp** : « + » recrute un bataillon ; glisser
+   un bataillon sur un autre du même type les fusionne.
+7. Le chapitre 2 ouvre « Le pont à péage » : au bout, la première rencontre.
 
 Pour repartir de zéro : Accueil → Réglages → « Réinitialiser la partie ».
+
+**Outils de développement** (Réglages, section « Développement ») : « Missions 10× plus courtes », pour les
+prochains départs ; « Tout au maximum » donne héros, objets, bataillons et histoire, et toute mission devient
+relançable. Cela remplace la progression ; seule une remise à zéro revient en arrière. La
+section disparaît avec `DEV_TOOLS` à `false` (`src/devTools.ts`).
 
 ## Contrôles
 
@@ -123,18 +134,18 @@ CI=1 npx expo export --platform android --output-dir /tmp/lmd-export-check
 CI=1 npx expo export --platform web
 ```
 
-Au 24/12/2026 : aucune erreur de type, 1 282 tests réussis, exports Android et web réussis.
 L'export Android se met hors du dépôt ; `dist/` (export web) est ignoré par git.
 
 ## Organisation du code
 
 - `src/game/` : moteur pur et testé (missions, progression, sauvegarde, validation du contenu).
-- `src/data/` : contenu du jeu (héros, objets, contrats, chroniques, règles) et registre de ce qui
-  s'écarte du livre (`invented.ts`).
-- `src/state/` : état de l'application, sauvegarde, préférences ; `src/services/` : notifications.
+- `src/data/` : contenu du jeu (héros, rencontres, objets, missions, chroniques) et registre de ce qui
+  s'écarte du livre (`invented.ts`). **Tout l'équilibrage est dans `balance.ts`** : règles, points des objets,
+  difficulté, XP, or et durée des missions, approches, capacités.
+- `src/state/` : état de l'application, sauvegarde, préférences ; `src/services/` : notifications et sons.
 - `src/screens/`, `src/components/`, `src/nav/`, `src/theme.ts` : interface.
-- `scripts/` : `make_icons.py`, `make_scenes.py` et `make_chests.py` génèrent les pictogrammes, les décors
-  et les coffres d'`assets/` ; `--check` vérifie qu'ils sont à jour.
+- `scripts/` : `make_icons.py`, `make_scenes.py`, `make_chests.py` et `make_sounds.py` génèrent les
+  pictogrammes, les décors, les coffres et les sons d'`assets/` ; `--check` vérifie qu'ils sont à jour.
 
-Les tests (`src/**/*.test.ts`) tournent sous Node, sans React Native. Le dossier `doc/` est ignoré
-par git et ne doit jamais être publié.
+Les tests (`src/**/*.test.ts`) tournent sous Node, sans React Native. Le dossier `doc/` (le livre
+et les notes de conception) est suivi par git et public, comme le reste du dépôt : n'y mets rien de privé.

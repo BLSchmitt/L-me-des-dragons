@@ -2,7 +2,8 @@
 // Pur : la fenêtre est injectée, un faux la remplace dans les tests.
 //
 // Principe : l'historique du navigateur porte autant d'entrées que le jeu a de crans à défaire
-// (`backDepth` : écrans empilés, plus un si l'onglet n'est pas l'Accueil). Chaque entrée note son
+// (`backDepth` : écrans empilés, plus un si l'onglet n'est pas l'Accueil ; plus les feuilles ouvertes,
+// voir ./sheets). Chaque entrée note son
 // niveau. Le Retour du navigateur fait reculer le jeu d'un cran ; à la racine de l'Accueil il n'y a
 // plus d'entrée du jeu, et le Retour quitte la page, comme il quitte l'application sur Android.
 //
@@ -30,7 +31,7 @@ export interface BrowserBackGame {
 }
 
 export interface BrowserBack {
-  /** À appeler après chaque changement de navigation : aligne l'historique sur la profondeur du jeu. */
+  /** À appeler après chaque changement de navigation ou de feuille : aligne l'historique sur la profondeur du jeu. */
   sync(): void;
   detach(): void;
 }

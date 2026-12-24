@@ -4,6 +4,7 @@
 // puissance ou aperçu vient de src/game ; ce fichier n'en fait que des phrases et des listes.
 import {
   EQUIPMENT_SLOTS,
+  STATS,
   activeInstanceOfHero,
   activeInstanceOfTroop,
   capUpgradePrice,
@@ -13,22 +14,28 @@ import {
   checkRecruit,
   checkUpgradeCap,
   consumableStock,
+  evalCondition,
   findTroop,
   formatCountdown,
   freeCopies,
+  giftStats,
   heroHp,
   heroMaxHp,
   heroNameInSentence,
   heroReadyAt,
+  heroStats,
+  heroStatsAtLevel,
   idleTroops,
   isHeroWounded,
   isTroopMaxLevel,
+  isTroopUnlocked,
   lookup,
   mergePreview,
   ownedCopies,
   spokenDuration,
   troopCap,
   troopPower,
+  troopStat,
   troopsOfType,
   xpForLevel,
 } from "../game/engine";
@@ -37,6 +44,7 @@ import type {
   AbilityId,
   BuyError,
   CapUpgradeError,
+  Condition,
   ConsumableDef,
   ConsumableId,
   EquipmentSlot,
@@ -49,12 +57,16 @@ import type {
   MissionInstance,
   Rarity,
   RecruitError,
+  Stat,
+  Stats,
   TroopState,
   TroopTypeDef,
   TroopTypeId,
 } from "../game/engine";
 import type { NotHydrated } from "../state/createGameStore";
 import { SLOT_LABELS, countLabel, heroReserve, instanceRemainingMs, piecesLabel } from "./shared";
+import { STAT_LOOK, statGains, statRows } from "./statView";
+import type { StatRowView } from "./statView";
 import { consumableEffectText, partyLabel, unitsLabel } from "./teamView";
 
 const NBSP = "\u00A0";
@@ -82,11 +94,6 @@ export function toHero(content: GameContent, heroId: HeroId): string {
 /** « Réservé à Pierre » : un objet exclusif, vu depuis un autre héros. */
 export function reservedLabel(content: GameContent, heroId: HeroId): string {
   return `Réservé ${toHero(content, heroId)}`;
-}
-
-/** Accord d'un état avec le nom affiché : « La Chamane » est blessée, « Le Prince » est blessé. */
-function agree(word: string, heroName: string): string {
-  return /^La[ \u00A0]/.test(heroName) ? `${word}e` : word;
 }
 
 /** « 7 archers », « 1 archer ». */
@@ -117,7 +124,7 @@ export type HeroCondition = "available" | "wounded" | "in_mission" | "returned";
 
 export interface HeroConditionView {
   condition: HeroCondition;
-  /** Mention courte sous un jeton : « Disponible », « Blessé », « 1:05 », « De retour ». */
+  /** Mention courte sous un jeton : « Disponible », « Au repos », « 1:05 », « De retour ». */
   short: string;
   /** Badge de la fiche : « En mission · 1:05 ». */
   badge: string;
@@ -151,10 +158,9 @@ export function heroConditionView(content: GameContent, state: GameState, heroId
     };
   }
   if (isHeroWounded(content, state, heroId, now)) {
-    const name = lookup(content.heroes, heroId)?.name ?? "";
     const wait = heroReadyAt(content, state, heroId) - now;
-    const ready = agree("prêt", name);
-    const word = agree("Blessé", name);
+    // Formule neutre en genre : rien dans le contenu ne dit si « Ysaline » est blessé ou blessée.
+    const word = "Au repos";
     // Récupération interdite par les règles : aucun délai à promettre.
     const known = Number.isFinite(wait);
     return {
@@ -162,11 +168,11 @@ export function heroConditionView(content: GameContent, state: GameState, heroId
       short: word,
       badge: word,
       spoken: known
-        ? `${word.toLowerCase()}, ${ready} dans ${spokenDuration(Math.ceil(wait / 1000))}`
-        : word.toLowerCase(),
+        ? `au repos, de nouveau en forme dans ${spokenDuration(Math.ceil(wait / 1000))}`
+        : "au repos",
       hp,
       maxHp,
-      hpNote: known ? `${word} · ${ready} dans ${formatCountdown(wait)}` : `${word} · a besoin de repos`,
+      hpNote: known ? `${word} · ${formatCountdown(wait)}` : word,
     };
   }
   return {
@@ -188,6 +194,10 @@ function abilityEffectLine(content: GameContent, effect: AbilityEffect): string 
   switch (effect.type) {
     case "vsTrait":
       return `+${effect.power} de puissance · mission «${NBSP}${lookup(content.traits, effect.trait)?.name ?? effect.trait}${NBSP}»`;
+    case "onStat":
+      return `+${effect.power} de puissance · mission de ${STAT_LOOK[effect.stat].label}`;
+    case "always":
+      return `+${effect.power} de puissance, toujours`;
     case "perTroop":
       return `+${effect.power} de puissance par bataillon présent`;
     case "withHero":
@@ -213,6 +223,10 @@ function abilityShort(content: GameContent, effect: AbilityEffect): string {
   switch (effect.type) {
     case "vsTrait":
       return `+${effect.power} · ${lookup(content.traits, effect.trait)?.name ?? effect.trait}`;
+    case "onStat":
+      return `+${effect.power} · ${STAT_LOOK[effect.stat].label}`;
+    case "always":
+      return `+${effect.power}`;
     case "perTroop":
       return `+${effect.power} par bataillon`;
     case "withHero":
@@ -236,6 +250,139 @@ export function abilityRows(content: GameContent, abilityIds: readonly AbilityId
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Caractéristiques et niveaux d'un héros
+// ---------------------------------------------------------------------------------------------------
+
+/** Des points dans une caractéristique : ce que donne un objet, un niveau, un don (ou l'écart entre deux objets). */
+export interface Gain {
+  stat: Stat;
+  amount: number;
+}
+
+/** « +3 », « −1 ». */
+export function signed(amount: number): string {
+  return amount < 0 ? `${MINUS}${-amount}` : `+${amount}`;
+}
+
+/** « +3 Force · +1 Magie » ; vide si rien. */
+export function gainsText(gains: readonly Gain[]): string {
+  return gains.map((gain) => `${signed(gain.amount)} ${STAT_LOOK[gain.stat].label}`).join(" · ");
+}
+
+export interface HeroStatBar extends StatRowView {
+  /** Part de la barre venant du héros lui-même (départ, niveaux, don), puis de son équipement (0 à 1). */
+  ownShare: number;
+  gearShare: number;
+  spoken: string;
+}
+
+/**
+ * Les quatre barres d'un héros, sur une même échelle : la plus haute valeur qu'il atteindra seul au
+ * niveau maximal (ou sa valeur actuelle, si l'équipement la dépasse). Elles montent donc avec lui.
+ */
+export function heroStatBars(content: GameContent, state: GameState, heroId: HeroId): HeroStatBar[] {
+  const def = lookup(content.heroes, heroId);
+  if (def === undefined || lookup(state.heroes, heroId) === undefined) return [];
+  const rows = statRows(content, state, heroId);
+  const peak = heroStatsAtLevel(def, content.rules.maxLevel);
+  const scale = Math.max(1, ...STATS.map((stat) => peak[stat]), ...rows.map((row) => row.total));
+  const share = (points: number): number => Math.min(1, Math.max(0, points / scale));
+  return rows.map((row) => ({
+    ...row,
+    ownShare: share(row.total - row.equipment),
+    gearShare: share(row.equipment),
+    spoken: `${row.label}${NBSP}: ${row.total}${row.equipment !== 0 ? `, dont ${row.equipment} par l'équipement` : ""}${row.best ? ", son point fort" : ""}`,
+  }));
+}
+
+export interface StatSourceRow extends StatRowView {
+  /** « Départ 5 · Niveau +2 · Don +1 · Équipement +3 » (les parts nulles ne sont pas écrites). */
+  detail: string;
+}
+
+/** D'où viennent les points de chaque caractéristique (feuille de détail). */
+export function statSources(content: GameContent, state: GameState, heroId: HeroId): StatSourceRow[] {
+  const stats = heroStats(content, state, heroId);
+  return statRows(content, state, heroId).map((row) => {
+    const parts = [`Départ${NBSP}${stats.base[row.stat]}`];
+    const add = (name: string, points: number): void => {
+      if (points !== 0) parts.push(`${name}${NBSP}${signed(points)}`);
+    };
+    add("Niveau", stats.level[row.stat]);
+    add("Don", stats.gift[row.stat]);
+    add("Équipement", stats.equipment[row.stat]);
+    return { ...row, detail: parts.join(" · ") };
+  });
+}
+
+/** « Meneur : +4 % aux bataillons par point. » ; null si les règles n'en font rien. */
+export function leadershipLine(content: GameContent): string | null {
+  const percent = Math.round(content.rules.leadershipPerPoint * 1000) / 10;
+  return percent > 0 ? `Meneur${NBSP}: +${String(percent).replace(".", ",")}${NBSP}% aux bataillons par point.` : null;
+}
+
+export interface LevelStep {
+  level: number;
+  /** Atteint (le niveau actuel compris). */
+  reached: boolean;
+  current: boolean;
+  /** Le prochain niveau à atteindre. */
+  next: boolean;
+  /** Points gagnés en arrivant à ce niveau (au niveau 1 : les points de départ). */
+  gains: Gain[];
+  /** Capacités acquises à ce niveau. */
+  abilities: AbilityRow[];
+  /** Ses caractéristiques à ce niveau, sans équipement (le don reçu à la rencontre est compris). */
+  totals: Gain[];
+  /** XP qu'il reste à gagner pour l'atteindre (0 si atteint). */
+  xpLeft: number;
+  spoken: string;
+}
+
+/** L'échelle des niveaux, de 1 au niveau maximal : ce que chacun apporte à ce héros. */
+export function levelLadder(content: GameContent, state: GameState, heroId: HeroId): LevelStep[] {
+  const def = lookup(content.heroes, heroId);
+  const hero = lookup(state.heroes, heroId);
+  if (def === undefined || hero === undefined) return [];
+  const gift = giftStats(content, state, heroId);
+  const steps: LevelStep[] = [];
+  let xpLeft = -hero.xp;
+  for (let level = 1; level <= content.rules.maxLevel; level += 1) {
+    if (level > hero.level) xpLeft += xpForLevel(content, level - 1);
+    const reached = level <= hero.level;
+    const own = heroStatsAtLevel(def, level);
+    const before = level === 1 ? undefined : heroStatsAtLevel(def, level - 1);
+    const gains = statGains(statDelta(own, before));
+    const abilities = abilityRows(content, def.abilities.filter((ability) => ability.level === level).map((ability) => ability.abilityId));
+    const missing = reached ? 0 : Math.max(0, xpLeft);
+    const spoken = [
+      `Niveau${NBSP}${level}`,
+      reached ? "atteint" : `encore ${missing}${NBSP}XP`,
+      ...abilities.map((ability) => `capacité ${ability.name}`),
+      ...gains.map((gain) => `${signed(gain.amount)} ${STAT_LOOK[gain.stat].label}`),
+    ];
+    steps.push({
+      level,
+      reached,
+      current: level === hero.level,
+      next: level === hero.level + 1,
+      gains,
+      abilities,
+      totals: STATS.map((stat) => ({ stat, amount: own[stat] + gift[stat] })),
+      xpLeft: missing,
+      spoken: spoken.join(", "),
+    });
+  }
+  return steps;
+}
+
+/** Écart, caractéristique par caractéristique, entre ce qu'on aurait et ce qu'on a. */
+function statDelta(after: Partial<Stats>, before: Partial<Stats> | undefined): Stats {
+  const delta = (stat: Stat): number => (after[stat] ?? 0) - (before?.[stat] ?? 0);
+  return { force: delta("force"), agilite: delta("agilite"), magie: delta("magie"), meneur: delta("meneur") };
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Inventaire commun, vu par un héros
 // ---------------------------------------------------------------------------------------------------
 
@@ -244,14 +391,19 @@ export type NoteTone = "better" | "worse" | "same" | "blocked";
 function byItemOrder(a: ItemDef, b: ItemDef): number {
   return (
     EQUIPMENT_SLOTS.indexOf(a.slot) - EQUIPMENT_SLOTS.indexOf(b.slot) ||
-    b.powerBonus - a.powerBonus ||
+    itemPoints(b) - itemPoints(a) ||
     a.name.localeCompare(b.name)
   );
 }
 
-/** « Bijou · +3 de puissance ». */
-function itemDetail(item: ItemDef): string {
-  return `${SLOT_LABELS[item.slot]} · +${item.powerBonus} de puissance`;
+/** Total des points d'un objet, toutes caractéristiques confondues (pour le tri seulement). */
+function itemPoints(item: ItemDef): number {
+  return statGains(item.stats).reduce((sum, gain) => sum + gain.amount, 0);
+}
+
+/** « Bijou · +3 Force · +1 Magie ». */
+export function itemDetail(item: ItemDef): string {
+  return [SLOT_LABELS[item.slot], gainsText(statGains(item.stats))].filter((part) => part !== "").join(" · ");
 }
 
 /** Noms des héros qui portent l'objet, dans l'ordre des données : « Pierre et la Chamane ». null si personne. */
@@ -263,26 +415,29 @@ function wearersLabel(content: GameContent, state: GameState, item: ItemDef): st
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
 }
 
-/** Écart de bonus entre un objet libre et l'objet que le héros porte au même emplacement. */
-function comparison(item: ItemDef, equipped: ItemDef | undefined): { note: string; tone: NoteTone } {
-  if (equipped === undefined) return { note: "Emplacement vide", tone: "better" };
-  const delta = item.powerBonus - equipped.powerBonus;
-  if (delta > 0) return { note: `+${delta} par rapport à l'objet équipé`, tone: "better" };
-  if (delta < 0) return { note: `${MINUS}${-delta} par rapport à l'objet équipé`, tone: "worse" };
-  return { note: "Même puissance que l'objet équipé", tone: "same" };
+/** Ce que le héros gagne et perd en échangeant l'objet qu'il porte contre celui-ci. */
+function comparison(item: ItemDef, equipped: ItemDef | undefined): { deltas: Gain[]; note: string; tone: NoteTone } {
+  const deltas = statGains(statDelta(item.stats, equipped?.stats));
+  if (equipped === undefined) return { deltas, note: "Emplacement vide", tone: "better" };
+  if (deltas.length === 0) return { deltas, note: "Comme l'objet porté", tone: "same" };
+  const tone = deltas.every((d) => d.amount > 0) ? "better" : deltas.every((d) => d.amount < 0) ? "worse" : "same";
+  return { deltas, note: `Au lieu de «${NBSP}${equipped.name}${NBSP}»`, tone };
 }
 
 export interface HeroItemRow {
   id: ItemId;
   slot: EquipmentSlot;
   rarity: Rarity;
-  powerBonus: number;
+  /** Points donnés par l'objet, du plus fort au plus faible. */
+  gains: Gain[];
+  /** Ce que changerait l'échange avec l'objet porté (vide si l'objet ne peut pas être pris). */
+  deltas: Gain[];
   name: string;
   description: string;
-  /** « Arme · +4 de puissance », complété par « · 2 libres » s'il y a plusieurs exemplaires libres. */
+  /** « Arme · +4 Force », complété par « · 2 libres » s'il y a plusieurs exemplaires libres. */
   detail: string;
   canEquip: boolean;
-  /** Écart avec l'objet porté, ou raison du refus : « Réservé à Pierre », « Porté par le Prince ». */
+  /** À la place de quel objet, ou raison du refus : « Réservé à Pierre », « Porté par le Prince ». */
   note: string;
   tone: NoteTone;
 }
@@ -301,7 +456,7 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
       id: item.id,
       slot: item.slot,
       rarity: item.rarity,
-      powerBonus: item.powerBonus,
+      gains: statGains(item.stats),
       name: item.name,
       description: item.description,
       detail: free > 1 ? `${itemDetail(item)} · ${free}${NBSP}libres` : itemDetail(item),
@@ -336,11 +491,12 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
       id: item.id,
       slot: item.slot,
       rarity: item.rarity,
-      powerBonus: item.powerBonus,
+      gains: statGains(item.stats),
       name: item.name,
       description: item.description,
       detail: itemDetail(item),
       canEquip: false,
+      deltas: [],
       note,
       tone: "blocked",
     });
@@ -352,6 +508,43 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
 // Bataillons : recrutement et limites
 // ---------------------------------------------------------------------------------------------------
 
+/** Première condition non remplie (null si tout est rempli). */
+function firstUnmet(condition: Condition, state: GameState): Condition | null {
+  if (evalCondition(condition, state)) return null;
+  if (condition.type !== "all" && condition.type !== "any") return condition;
+  for (const child of condition.of) {
+    const unmet = firstUnmet(child, state);
+    if (unmet !== null) return unmet;
+  }
+  return condition;
+}
+
+/** Ce qui débloque un type de bataillon, en très peu de mots : « Réussis « Le tournoi » ». null s'il est débloqué. */
+export function troopLockLine(content: GameContent, state: GameState, typeId: TroopTypeId): string | null {
+  const type = lookup(content.troopTypes, typeId);
+  if (type === undefined || isTroopUnlocked(content, state, typeId)) return null;
+  const unmet = type.requires === undefined ? null : firstUnmet(type.requires, state);
+  if (unmet?.type === "missionSucceeded") {
+    const mission = lookup(content.missions, unmet.missionId);
+    if (mission !== undefined) return `Réussis «${NBSP}${mission.name}${NBSP}»`;
+  }
+  if (unmet?.type === "heroLevel") {
+    const hero = lookup(content.heroes, unmet.heroId);
+    if (hero !== undefined) return `${hero.name}, niveau${NBSP}${unmet.atLeast}`;
+  }
+  if (unmet?.type === "heroOwned") {
+    const hero = lookup(content.heroes, unmet.heroId);
+    if (hero !== undefined) return `Avec ${heroInSentence(content, unmet.heroId)}`;
+  }
+  return "Plus loin dans l'histoire";
+}
+
+/** « Pas encore débloqué. Réussis « Le tournoi ». » */
+function lockedText(content: GameContent, state: GameState, typeId: TroopTypeId): string {
+  const line = troopLockLine(content, state, typeId);
+  return line === null ? "Pas encore débloqué." : `Pas encore débloqué. ${line}.`;
+}
+
 /** Pourquoi on ne peut pas recruter ce type, en clair. */
 export function recruitErrorText(
   content: GameContent,
@@ -362,6 +555,8 @@ export function recruitErrorText(
   switch (error) {
     case "unknown_type":
       return "Ce type de bataillon n'existe plus.";
+    case "locked":
+      return lockedText(content, state, typeId);
     case "cap_reached":
       return capUpgradePrice(content, state, typeId) === null
         ? `Limite atteinte${NBSP}: fusionne deux bataillons pour faire de la place.`
@@ -389,6 +584,8 @@ export function capUpgradeErrorText(
   switch (error) {
     case "unknown_type":
       return "Ce type de bataillon n'existe plus.";
+    case "locked":
+      return lockedText(content, state, typeId);
     case "cap_max":
       return "Limite maximale atteinte.";
     case "not_enough_gold":
@@ -417,7 +614,7 @@ export interface TroopRow {
   level: number;
   count: number;
   size: number;
-  /** « Niveau 2 · 40 / 200 XP · Puissance 6 » */
+  /** « Niveau 2 · 40 / 200 XP · +6 Force » */
   stats: string;
   /** « En mission » / « De retour » ; null au camp. */
   away: string | null;
@@ -432,6 +629,10 @@ export interface TroopGroup {
   /** Nombre de bataillons de ce type permis pour l'instant. */
   cap: number;
   spokenHeading: string;
+  /** Ce qui débloque ce type ; null s'il l'est déjà. */
+  locked: string | null;
+  /** Ce qu'un bataillon neuf et complet apporte, du plus fort au plus faible. */
+  gains: Gain[];
   abilities: AbilityRow[];
   recruit: PaidAction;
   upgrade: PaidAction;
@@ -448,7 +649,16 @@ function troopStats(content: GameContent, troop: TroopState): string {
   const xp = isTroopMaxLevel(content, troop.level)
     ? "niveau maximum"
     : `${troop.xp}${NBSP}/${NBSP}${xpForLevel(content, troop.level)}${NBSP}XP`;
-  return `Niveau${NBSP}${troop.level} · ${xp} · Puissance${NBSP}${troopPower(content, troop)}`;
+  return [`Niveau${NBSP}${troop.level}`, xp, gainsText(troopGains(content, troop))].filter((part) => part !== "").join(" · ");
+}
+
+/** Puissance d'un bataillon dans chaque caractéristique où il sert. */
+function troopGains(content: GameContent, troop: TroopState): Gain[] {
+  const type = lookup(content.troopTypes, troop.typeId);
+  if (type === undefined) return [];
+  return statGains(type.stats)
+    .filter(({ stat }) => troopStat(type, stat) === stat)
+    .map(({ stat }) => ({ stat, amount: troopPower(content, troop, stat) }));
 }
 
 function troopRow(content: GameContent, state: GameState, type: TroopTypeDef, troop: TroopState): TroopRow {
@@ -475,17 +685,20 @@ export function troopGroups(content: GameContent, state: GameState): TroopGroup[
     const cap = troopCap(content, state, type.id);
     const recruitError = checkRecruit(content, state, type.id);
     const upgradeError = checkUpgradeCap(content, state, type.id);
-    const fresh: TroopState = { id: "", typeId: type.id, count: type.size, level: 1, xp: 0 };
+    const locked = troopLockLine(content, state, type.id);
+    const gains = troopGains(content, { id: "", typeId: type.id, count: type.size, level: 1, xp: 0 });
     return {
       typeId: type.id,
       name: type.name,
       counter: countLabel(troops.length, cap),
       cap,
-      spokenHeading: `${type.name}, ${troops.length} sur ${cap}`,
+      spokenHeading: locked !== null ? `${type.name}, pas encore débloqué. ${locked}` : `${type.name}, ${troops.length} sur ${cap}, ${gainsText(gains)}`,
+      locked,
+      gains,
       abilities: abilityRows(content, type.abilities),
       recruit: {
         price: type.cost,
-        gain: `${menLabel(type, type.size)} · Puissance${NBSP}${troopPower(content, fresh)}`,
+        gain: `${menLabel(type, type.size)} · ${gainsText(gains)}`,
         reason: recruitError === null ? null : recruitErrorText(content, state, type.id, recruitError),
       },
       upgrade: {
@@ -498,10 +711,16 @@ export function troopGroups(content: GameContent, state: GameState): TroopGroup[
   });
 }
 
-/** Ligne « Camp » de l'Accueil : « 2 bataillons au camp · 1 en mission ». */
-export function campSummary(state: GameState): string {
+/**
+ * Ligne « Camp » de l'Accueil : « 2 bataillons au camp · 1 en mission ». Avec le contenu, elle ne propose
+ * pas de recruter tant qu'aucun type de bataillon n'est débloqué.
+ */
+export function campSummary(state: GameState, content?: GameContent): string {
   const total = state.troops.length;
-  if (total === 0) return "Recrute des bataillons avec ton or";
+  if (total === 0) {
+    const none = content !== undefined && !Object.keys(content.troopTypes).some((id) => isTroopUnlocked(content, state, id));
+    return none ? "Aucun bataillon à recruter" : "Recrute des bataillons avec ton or";
+  }
   const idle = idleTroops(state).length;
   const away = total - idle;
   if (away === 0) return `${battalionsLabel(idle)} au camp`;

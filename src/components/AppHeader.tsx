@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
+import { playSound } from "../services/gameSound";
 import { color, size, space } from "../theme";
 import { AppText } from "./AppText";
 import { IconButton } from "./IconButton";
@@ -64,7 +65,10 @@ export function AppHeader({
   return (
     <View style={[styles.bar, style]}>
       {onBack !== undefined ? (
-        <IconButton icon="back" onPress={onBack} accessibilityLabel={backLabel} />
+        <IconButton icon="back" onPress={() => {
+            playSound("back");
+            onBack();
+          }} accessibilityLabel={backLabel} />
       ) : (
         <View style={centered ? styles.side : styles.lead} />
       )}

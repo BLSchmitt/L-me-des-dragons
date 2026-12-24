@@ -1,5 +1,5 @@
 // Onglet Histoire : deux segments. « Récit » : les chapitres de chaque arc sur une ligne verticale (numéro,
-// titre, état), les autels relevés, la carte « À venir ». « Chroniques » : les fiches par catégorie ; une
+// titre, état), les missions secondaires à relire, les autels relevés, la carte « À venir ». « Chroniques » : les fiches par catégorie ; une
 // fiche verrouillée ne montre jamais son titre (« ??? » + indice), une fiche jamais ouverte est « Nouveau ».
 // Tout est dérivé du contenu et de l'état par ./storyView et ./shared (purs, testés) : ici, on dessine.
 import React, { useState } from "react";
@@ -11,12 +11,13 @@ import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
 import { useNavActions } from "../nav";
 import type { GameState } from "../game/engine";
+import { playSound } from "../services/gameSound";
 import { useGame, useNow, usePrefs } from "../state/store";
 import { border, color, radius, size, space } from "../theme";
 import { NEW_BADGE_LABEL, STORY_EMPTY_TEXT, chronicleList, hasUnreadChronicle, storySubtitle } from "./shared";
 import type { ChronicleList, ChronicleRow } from "./shared";
-import { altarsLine, arcViews, comingHeroes, runningLabel, shownRows, storySegments } from "./storyView";
-import type { ArcView, ChapterRow, ChapterState, StorySegment, StorySegmentView } from "./storyView";
+import { altarsLine, arcViews, comingHeroes, runningLabel, shownRows, sideTales, storySegments } from "./storyView";
+import type { ArcView, ChapterRow, ChapterState, SideTaleRow, StorySegment, StorySegmentView } from "./storyView";
 
 // ---------------------------------------------------------------------------------------------------
 // Segments
@@ -159,10 +160,47 @@ function ArcBlock({ arc, state, onOpen }: { arc: ArcView; state: GameState; onOp
   );
 }
 
-function Tale({ state, onOpen }: { state: GameState; onOpen: (row: ChapterRow) => void }): React.JSX.Element {
+function SideTales({ rows, onRead }: { rows: SideTaleRow[]; onRead: (missionId: string) => void }): React.JSX.Element {
+  return (
+    <View>
+      <AppText variant="overline" color={color.copper300} accessibilityRole="header" style={styles.groupTitle}>
+        Missions secondaires
+      </AppText>
+      <Card style={styles.groupCard}>
+        {rows.map((row, index) => (
+          <Pressable
+            key={row.missionId}
+            onPress={() => onRead(row.missionId)}
+            accessibilityRole="button"
+            accessibilityLabel={row.title}
+            accessibilityHint="Relit la mission"
+            android_ripple={{ color: color.ripple }}
+            testID={`side-tale-${row.missionId}`}
+            style={[styles.row, index > 0 && styles.divider]}
+          >
+            <Icon name="check" size={size.iconSmall} color={color.verd300} />
+            <AppText variant="bodyStrong" style={styles.fill}>
+              {row.title}
+            </AppText>
+            <Icon name="back" flip size={size.iconSmall} color={color.parch500} />
+          </Pressable>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
+interface TaleProps {
+  state: GameState;
+  onOpen: (row: ChapterRow) => void;
+  onRead: (missionId: string) => void;
+}
+
+function Tale({ state, onOpen, onRead }: TaleProps): React.JSX.Element {
   const arcs = arcViews(content, state);
   const altars = altarsLine(state);
-  const coming = comingHeroes(content);
+  const coming = comingHeroes(content, state);
+  const tales = sideTales(content, state);
   return (
     <View style={styles.groups}>
       {arcs.map((arc) => (
@@ -173,6 +211,7 @@ function Tale({ state, onOpen }: { state: GameState; onOpen: (row: ChapterRow) =
           {altars}
         </AppText>
       )}
+      {tales.length > 0 && <SideTales rows={tales} onRead={onRead} />}
       {coming !== null && (
         <Card variant="locked" accessibilityLabel={`${coming.names}, à venir.`} style={styles.coming} testID="story-coming">
           {coming.heroes.map((hero) => (
@@ -310,9 +349,17 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
   const { push } = useNavActions();
   const [segment, setSegment] = useState<StorySegment>("recit");
 
+  // Le bruit de page vient de la lecture elle-même.
+  const read = (missionId: string): void => push({ name: "reader", missionId });
   const openChapter = (row: ChapterRow): void => {
-    if (row.opens === "missionDetail") push({ name: "missionDetail", missionId: row.missionId });
-    else if (row.opens === "reader") push({ name: "reader", missionId: row.missionId });
+    if (row.opens === "missionDetail") {
+      playSound("tap");
+      push({ name: "missionDetail", missionId: row.missionId });
+    } else if (row.opens === "reader") read(row.missionId);
+  };
+  const selectSegment = (id: StorySegment): void => {
+    if (id !== segment) playSound("tap");
+    setSegment(id);
   };
 
   // Sans aucun récit dans le contenu, l'onglet se réduit aux chroniques.
@@ -325,10 +372,10 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
       testID="story-screen"
     >
       {hasTale && (
-        <Segments segments={storySegments(segment, hasUnreadChronicle(content, game, prefs.seenChronicleIds))} onSelect={setSegment} />
+        <Segments segments={storySegments(segment, hasUnreadChronicle(content, game, prefs.seenChronicleIds))} onSelect={selectSegment} />
       )}
       {hasTale && segment === "recit" ? (
-        <Tale state={game} onOpen={openChapter} />
+        <Tale state={game} onOpen={openChapter} onRead={read} />
       ) : (
         <Chronicles
           list={chronicleList(content, game, prefs.seenChronicleIds)}

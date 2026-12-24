@@ -1,8 +1,18 @@
-// Logique PURE de l'onglet Histoire (segment « Récit ») et de la relecture d'un chapitre.
+// Logique PURE de l'onglet Histoire (segment « Récit ») et de la relecture d'une mission réussie.
 // Aucun import de React Native ni de src/data : testé sous node (storyView.test.ts). Aucune règle ici :
 // l'état d'un chapitre vient du moteur (`arcSteps`), le verrou en clair de `describeLock`.
-import { arcSteps, formatCountdown, heroNameInSentence, activeInstanceOfMission, lookup, resultText, splitParagraphs, statsOf } from "../game/engine";
-import type { ArcDef, GameContent, GameState, HeroId, MissionId } from "../game/engine";
+import {
+  activeInstanceOfMission,
+  arcSteps,
+  formatCountdown,
+  heroNameInSentence,
+  isRepeatable,
+  lookup,
+  resultText,
+  splitParagraphs,
+  statsOf,
+} from "../game/engine";
+import type { ArcDef, GameContent, GameState, HeroId, MissionDef, MissionId } from "../game/engine";
 import { LOCKED_CHRONICLE_TITLE, countLabel, describeLock, instanceRemainingMs, missionOverline } from "./shared";
 import type { ChronicleRow } from "./shared";
 
@@ -139,9 +149,9 @@ function arcView(content: GameContent, state: GameState, arc: ArcDef): ArcView {
   };
 }
 
-/** Tous les récits du contenu, dans l'ordre des données. */
+/** Les récits des héros de l'équipe, dans l'ordre des données. */
 export function arcViews(content: GameContent, state: GameState): ArcView[] {
-  return content.arcs.map((arc) => arcView(content, state, arc));
+  return content.arcs.filter((arc) => lookup(state.heroes, arc.heroId) !== undefined).map((arc) => arcView(content, state, arc));
 }
 
 /** « En cours · 0:32 » : temps restant d'un chapitre en vol (null si aucune instance n'est en vol). */
@@ -187,10 +197,13 @@ export interface ComingView {
   names: string;
 }
 
-/** Les héros qui n'ont pas encore de récit ; null si tous en ont un. */
-export function comingHeroes(content: GameContent): ComingView | null {
+/**
+ * Les protagonistes annoncés, pas encore jouables ; null s'il n'y en a pas (ou s'ils sont dans l'équipe).
+ * Un compagnon qu'on n'a pas rencontré ne figure pas ici : rien ne trahit sa venue.
+ */
+export function comingHeroes(content: GameContent, state: GameState): ComingView | null {
   const heroes = Object.values(content.heroes)
-    .filter((hero) => !content.arcs.some((arc) => arc.heroId === hero.id))
+    .filter((hero) => hero.role === "bientot" && lookup(state.heroes, hero.id) === undefined)
     .map(({ id, name }) => ({ id, name }));
   if (heroes.length === 0) return null;
   const names = heroes.map(({ name }, index) => (index === 0 ? name : heroNameInSentence(name)));
@@ -199,38 +212,59 @@ export function comingHeroes(content: GameContent): ComingView | null {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Relecture d'un chapitre
+// Relecture d'une mission réussie : chapitre, ou mission secondaire unique
 // ---------------------------------------------------------------------------------------------------
 
 export interface ChapterReading {
   missionId: MissionId;
-  /** « Pierre · Chapitre 3 » */
+  /** « Pierre · Chapitre 3 », ou le sur-titre d'une mission secondaire. */
   overline: string;
   title: string;
   intro: string[];
-  /** « Ton choix : … » (absent si le chapitre n'a pas de choix, ou si le journal ne le dit plus). */
+  /** « Ton choix : … » (absent si la mission n'a pas de choix, ou si le journal ne le dit plus). */
   choice?: string;
   outcome: string[];
 }
 
+/** Une mission dont le récit se relit : unique et réussie. Une mission répétable ne raconte pas une histoire. */
+function isReadable(state: GameState, mission: MissionDef): boolean {
+  return !isRepeatable(mission) && statsOf(state, mission.id).successes > 0;
+}
+
 /**
- * Relecture d'un chapitre TERMINÉ : introduction, choix fait, texte de réussite (celui de l'option
- * choisie s'il existe). null pour un contrat, un identifiant inconnu ou un chapitre pas encore réussi.
+ * Relecture d'une mission TERMINÉE : introduction, choix fait, texte de réussite (celui de l'option
+ * choisie s'il existe). null pour une mission répétable, un identifiant inconnu, une mission pas encore
+ * réussie ou qui n'a aucun texte.
  */
 export function chapterReading(content: GameContent, state: GameState, missionId: string | undefined): ChapterReading | null {
   const mission = lookup(content.missions, missionId);
-  if (mission === undefined || mission.kind !== "histoire" || statsOf(state, mission.id).successes === 0) return null;
+  if (mission === undefined || !isReadable(state, mission)) return null;
   const success = state.journal.find((entry) => entry.missionId === mission.id && entry.outcome === "success");
   const optionId = success?.optionId ?? null;
   const option = mission.choice?.options.find((candidate) => candidate.id === optionId);
+  const intro = splitParagraphs(mission.intro ?? "");
+  const outcome = splitParagraphs(resultText(mission, optionId, "success") ?? "");
+  if (intro.length + outcome.length === 0) return null;
   return {
     missionId: mission.id,
     overline: missionOverline(content, mission.id),
     title: mission.name,
-    intro: splitParagraphs(mission.intro ?? ""),
+    intro,
     ...(option !== undefined ? { choice: `Ton choix${NBSP}: ${option.label}` } : {}),
-    outcome: splitParagraphs(resultText(mission, optionId, "success") ?? ""),
+    outcome,
   };
+}
+
+export interface SideTaleRow {
+  missionId: MissionId;
+  title: string;
+}
+
+/** Missions secondaires uniques déjà réussies et qui ont un récit, dans l'ordre des données. */
+export function sideTales(content: GameContent, state: GameState): SideTaleRow[] {
+  return Object.values(content.missions)
+    .filter((mission) => mission.kind === "contrat" && chapterReading(content, state, mission.id) !== null)
+    .map(({ id, name }) => ({ missionId: id, title: name }));
 }
 
 /** Fiches affichées d'une catégorie : toutes celles qu'on a, et seulement la prochaine à découvrir. */

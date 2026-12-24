@@ -12,6 +12,8 @@ import { attachBrowserBack } from "./browserBack";
 import type { BrowserBack } from "./browserBack";
 import { INITIAL_NAV, back as navBack, backDepth, pop as navPop, push as navPush, replace as navReplace, resetTo as navResetTo, selectTab as navSelectTab } from "./nav";
 import type { Nav, Route, Tab } from "./nav";
+import { createSheetStack } from "./sheets";
+import type { SheetStack } from "./sheets";
 
 // ---------- Navigation ----------
 
@@ -57,6 +59,7 @@ export interface ToastState {
 
 const NavStateContext = createContext<Nav | null>(null);
 const NavActionsContext = createContext<NavActions | null>(null);
+const SheetStackContext = createContext<SheetStack | null>(null);
 const ToastApiContext = createContext<ToastApi | null>(null);
 const ToastStateContext = createContext<ToastState | null>(null);
 
@@ -64,9 +67,11 @@ export interface NavProviderProps {
   children: ReactNode;
   /** État de départ (défaut : racine de l'Accueil). */
   initialNav?: Nav;
+  /** Prévenu quand le Retour du téléphone ou du navigateur a fait reculer le jeu (bruitage). */
+  onSystemBack?: () => void;
 }
 
-export function NavProvider({ children, initialNav = INITIAL_NAV }: NavProviderProps): React.JSX.Element {
+export function NavProvider({ children, initialNav = INITIAL_NAV, onSystemBack }: NavProviderProps): React.JSX.Element {
   const [nav, setNav] = useState<Nav>(initialNav);
   // La navigation est lue dans une ref : le gestionnaire du Retour Android et deux actions
   // enchaînées dans le même appui (pop puis push) voient toujours l'état le plus récent.
@@ -94,23 +99,37 @@ export function NavProvider({ children, initialNav = INITIAL_NAV }: NavProviderP
     [apply],
   );
 
+  const onSystemBackRef = useRef(onSystemBack);
+  useEffect(() => {
+    onSystemBackRef.current = onSystemBack;
+  }, [onSystemBack]);
+
+  // Feuilles ouvertes (version web) : chacune compte pour un Retour, avant l'écran qui la porte.
+  const browserBack = useRef<BrowserBack | null>(null);
+  const [sheets] = useState(() => createSheetStack(() => browserBack.current?.sync()));
+
+  const systemBack = useCallback((): boolean => {
+    const handled = sheets.closeTop() || actions.back();
+    if (handled) onSystemBackRef.current?.();
+    return handled;
+  }, [actions, sheets]);
+
   // Bouton Retour matériel / geste Retour (Android). Non géré ⇒ comportement système.
   useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => actions.back());
+    const subscription = BackHandler.addEventListener("hardwareBackPress", systemBack);
     return () => subscription.remove();
-  }, [actions]);
+  }, [systemBack]);
 
   // Version web : le bouton Retour du navigateur suit la même table (./browserBack, testé).
-  const browserBack = useRef<BrowserBack | null>(null);
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return undefined;
-    const handle = attachBrowserBack(window, { back: () => actions.back(), depth: () => backDepth(navRef.current) });
+    const handle = attachBrowserBack(window, { back: systemBack, depth: () => backDepth(navRef.current) + sheets.count() });
     browserBack.current = handle;
     return () => {
       handle.detach();
       browserBack.current = null;
     };
-  }, [actions]);
+  }, [sheets, systemBack]);
   useEffect(() => {
     browserBack.current?.sync();
   }, [nav]);
@@ -160,9 +179,11 @@ export function NavProvider({ children, initialNav = INITIAL_NAV }: NavProviderP
   return (
     <NavActionsContext.Provider value={actions}>
       <NavStateContext.Provider value={nav}>
-        <ToastApiContext.Provider value={toastApi}>
-          <ToastStateContext.Provider value={toast}>{children}</ToastStateContext.Provider>
-        </ToastApiContext.Provider>
+        <SheetStackContext.Provider value={sheets}>
+          <ToastApiContext.Provider value={toastApi}>
+            <ToastStateContext.Provider value={toast}>{children}</ToastStateContext.Provider>
+          </ToastApiContext.Provider>
+        </SheetStackContext.Provider>
       </NavStateContext.Provider>
     </NavActionsContext.Provider>
   );
@@ -185,6 +206,22 @@ export function useNavActions(): NavActions {
   const actions = useContext(NavActionsContext);
   if (actions === null) throw missingProvider("useNavActions");
   return actions;
+}
+
+/**
+ * Version web : tant que `visible`, le Retour du navigateur appelle `close` au lieu de quitter l'écran.
+ * Réservé à `Sheet`. Sans effet sur téléphone (la feuille y reçoit le Retour) et hors de <NavProvider>.
+ */
+export function useSheetBack(visible: boolean, close: () => void): void {
+  const sheets = useContext(SheetStackContext);
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  }, [close]);
+  useEffect(() => {
+    if (!visible || sheets === null || Platform.OS !== "web") return undefined;
+    return sheets.open(() => closeRef.current());
+  }, [sheets, visible]);
 }
 
 /** Service de toast : `show(message, options?)` et `hide()` (identités stables). */

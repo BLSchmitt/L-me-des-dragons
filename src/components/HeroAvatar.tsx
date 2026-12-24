@@ -6,7 +6,7 @@ import { border, color, heroPalette, typography } from "../theme";
 import { AppText } from "./AppText";
 import { Emblem, Icon, isEmblemName } from "./Icon";
 
-export type HeroAvatarSize = 40 | 44 | 56 | 72;
+export type HeroAvatarSize = 40 | 44 | 56 | 72 | 96 | 120 | 152;
 
 export interface HeroAvatarProps {
   /** Identifiant du héros (`pierre`, `chamane`, `prince`) : choisit l'accent et l'emblème. */
@@ -21,6 +21,8 @@ export interface HeroAvatarProps {
   checked?: boolean;
   /** Avatar atténué (carte « À venir »). */
   dimmed?: boolean;
+  /** Personnage pas encore jouable : gris, avec une pastille cadenas. */
+  locked?: boolean;
   /** À mettre quand le parent porte déjà un libellé composé : l'avatar n'est plus lu à part. */
   decorative?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -37,10 +39,11 @@ export function HeroAvatar({
   busy = false,
   checked = false,
   dimmed = false,
+  locked = false,
   decorative = false,
   style,
 }: HeroAvatarProps): React.JSX.Element {
-  const palette = heroPalette(heroId);
+  const palette = locked ? { accent: color.disabled, tint: color.ink800 } : heroPalette(heroId);
   const emblemSize = Math.round(size * EMBLEM_RATIO);
   const veiled = busy && !checked;
   return (
@@ -70,7 +73,11 @@ export function HeroAvatar({
         )}
         {veiled && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.veil]} />}
       </View>
-      {checked ? (
+      {locked ? (
+        <View style={[styles.pip, styles.pipBusy]}>
+          <Icon name="lock" size={12} color={color.parch300} />
+        </View>
+      ) : checked ? (
         <View style={[styles.pip, styles.pipChecked]}>
           <Icon name="check" size={12} color={color.ink900} />
         </View>

@@ -5,14 +5,16 @@ import {
   CHANCE_BAND_LABELS,
   CHRONICLE_CATEGORIES,
   EQUIPMENT_SLOTS,
+  START_FLAG,
   accessCondition,
-  activeInstanceOfMission,
   activeInstancesOfMission,
   arcOf,
+  arcSteps,
   canHeroUse,
+  canLaunch,
   chanceBand,
-  checkStart,
   chroniclesOfCategory,
+  effectiveMission,
   eligibleHeroes,
   estimateChance,
   evalCondition,
@@ -20,18 +22,24 @@ import {
   formatDuration,
   freeCopies,
   heroNameInSentence,
+  heroPower,
+  idleTroops,
   instanceHeroIds,
   isChronicleRevealed,
-  isHeroBusy,
+  isCheating,
   isMaxLevel,
+  isRepeatable,
   launchOptions,
   lookup,
+  missionChest,
   missionLocation,
   missionStatus,
   ownedCopies,
+  partyDurationMs,
   spokenDuration,
   splitParagraphs,
   statsOf,
+  troopPower,
   xpForLevel,
 } from "../game/engine";
 import type {
@@ -41,6 +49,7 @@ import type {
   ChronicleId,
   Condition,
   EquipmentSlot,
+  FullParty,
   GameContent,
   GameState,
   HeroId,
@@ -50,12 +59,15 @@ import type {
   MissionId,
   MissionInstance,
   MissionResult,
-  OptionId,
+  Rarity,
   StartError,
+  Stat,
+  Stats,
   Unlocks,
 } from "../game/engine";
 import type { Tab } from "../nav/nav";
 import type { NotificationPermission } from "../services/missionNotifications";
+import { STAT_LOOK, statGains } from "./statView";
 
 const NBSP = "\u00A0";
 
@@ -100,10 +112,28 @@ export function spokenGold(amount: number): string {
   return `${piecesLabel(amount)} d'or`;
 }
 
-/** Sur-titre d'une mission : « Contrat », ou « Pierre · Chapitre 3 » pour une mission d'histoire rangée dans un arc. */
+/** « +3 Force », « +2 Force · +1 Meneur » : ce qu'apporte un objet ou un don, du plus fort au plus faible. */
+export function statsText(stats: Partial<Stats> | undefined): string {
+  return statGains(stats)
+    .map(({ stat, amount }) => `${amount > 0 ? "+" : "−"}${Math.abs(amount)}${NBSP}${STAT_LOOK[stat].label}`)
+    .join(" · ");
+}
+
+/** Durée affichée, avec le réglage de développement « missions plus courtes » : le calcul du lancement (moteur). */
+export function scaledDurationMs(durationMs: number, timeScale: number): number {
+  return Math.max(1000, Math.round(durationMs * timeScale));
+}
+
+/**
+ * Sur-titre d'une mission : « Mission secondaire » (« · Pierre » si elle lui est propre), ou
+ * « Pierre · Chapitre 3 » pour un chapitre de la quête principale.
+ */
 export function missionOverline(content: GameContent, missionId: MissionId): string {
   const mission = lookup(content.missions, missionId);
-  if (mission === undefined || mission.kind === "contrat") return "Contrat";
+  if (mission === undefined || mission.kind === "contrat") {
+    const owner = lookup(content.heroes, mission?.requiredHeroId)?.name;
+    return owner !== undefined ? `Mission secondaire · ${owner}` : "Mission secondaire";
+  }
   const arc = arcOf(content, mission.id);
   if (arc === undefined) return "Histoire";
   const hero = lookup(content.heroes, arc.heroId);
@@ -141,17 +171,22 @@ function describeCondition(content: GameContent, condition: Condition): string {
     const hero = lookup(content.heroes, condition.heroId);
     if (hero !== undefined) return `amener ${heroNameInSentence(hero.name)} au niveau${NBSP}${condition.atLeast}`;
   }
+  if (condition.type === "heroOwned") {
+    const hero = lookup(content.heroes, condition.heroId);
+    if (hero !== undefined) return `avoir ${heroNameInSentence(hero.name)} dans l'équipe`;
+  }
   return "avancer dans l'histoire";
 }
 
 /**
- * Verrou écrit en clair : « Pour débloquer : réussir « Le camp des gnolls ». » (contrat) ou
- * « Pour continuer : … » (chapitre). null si la condition d'accès de la mission est remplie.
+ * Verrou écrit en clair : « Pour débloquer : réussir « Le camp des gnolls ». » (mission secondaire) ou
+ * « Pour continuer : … » (chapitre). null si la condition d'accès de la mission est remplie, et en mode
+ * triche, où rien n'est verrouillé.
  * La condition vient du moteur (`accessCondition`) ; seule sa traduction en phrase est faite ici.
  */
 export function describeLock(content: GameContent, state: GameState, mission: MissionDef): string | null {
   const access = accessCondition(content, mission);
-  if (access === undefined) return null;
+  if (access === undefined || isCheating(state)) return null;
   const unmet = firstUnmet(access, state);
   if (unmet === null) return null;
   const prefix = mission.kind === "histoire" ? "Pour continuer" : "Pour débloquer";
@@ -354,13 +389,13 @@ export function tabBadges(
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Contrats : lieu, objet, libellés lus (liste et détail)
+// Missions : lieu, objet, chance, durée, libellés lus (liste et détail)
 // ---------------------------------------------------------------------------------------------------
 
-/** Légende d'un contrat dont l'équipe possède déjà l'objet (il ne sera pas donné une seconde fois). */
+/** Légende d'une mission dont l'équipe possède déjà l'objet (il ne sera pas donné une seconde fois). */
 export const ITEM_ALREADY_OWNED_NOTE = "Objet déjà obtenu";
 
-/** Légende du détail d'un contrat à objet : l'inventaire est commun, l'objet n'est donné qu'une fois. */
+/** Légende du détail d'une mission à objet : l'inventaire est commun, l'objet n'est donné qu'une fois. */
 export const ITEM_ONCE_NOTE = `Objet${NBSP}: une seule fois.`;
 
 /**
@@ -387,56 +422,133 @@ export function rewardAlreadyOwned(content: GameContent, state: GameState, missi
   return ownedCopies(state, mission.itemReward) > 0;
 }
 
-/** Héros qui peuvent partir SEULS sur cette mission à l'instant `now` (libres, pas blessés, autorisés). */
-function soloCandidates(content: GameContent, state: GameState, mission: MissionDef, now: number): HeroId[] {
-  return eligibleHeroes(content, state, mission.id, now).filter(
-    (id) => mission.requiredHeroId === undefined || mission.requiredHeroId === id,
+/** Parmi des équipes parties, celle qui revient la première (l'approche change la durée : ce n'est pas forcément la première partie). */
+export function soonestInstance(instances: readonly MissionInstance[]): MissionInstance | undefined {
+  return instances.reduce<MissionInstance | undefined>(
+    (soonest, instance) => (soonest === undefined || instance.endTime < soonest.endTime ? instance : soonest),
+    undefined,
   );
 }
 
-/**
- * Meilleure chance de réussite d'un héros SEUL parmi les héros disponibles (et, s'il y a un choix, parmi
- * les approches) : c'est le calcul du moteur, simplement comparé. null si aucun héros ne peut partir.
- */
-export function bestChance(content: GameContent, state: GameState, mission: MissionDef, now: number): number | null {
-  const optionIds: (OptionId | null)[] =
-    mission.choice !== undefined ? launchOptions(mission).map((option) => option.id) : [null];
-  let best: number | null = null;
-  for (const heroId of soloCandidates(content, state, mission, now)) {
-    for (const optionId of optionIds) {
-      const chance = estimateChance(content, state, mission.id, heroId, optionId);
-      if (best === null || chance > best) best = chance;
-    }
-  }
-  return best;
+/** Du plus fort au plus faible ; à égalité, l'ordre de départ. */
+function strongestFirst<T>(members: readonly T[], power: (member: T) => number): T[] {
+  return members
+    .map((member) => ({ member, power: power(member) }))
+    .sort((a, b) => b.power - a.power)
+    .map(({ member }) => member);
 }
 
-/** « Durée : 45 secondes. Récompenses : 30 XP, 8 pièces d'or, un objet » (sans point final). */
+/**
+ * La meilleure équipe pour cette mission (telle que l'approche la fait : `effectiveMission`), prise parmi
+ * `heroIds` et les bataillons au camp : les plus forts dans la caractéristique demandée, dans la limite des
+ * places, sans consommable. Le héros imposé a sa place d'office. C'est le haut de la réserve de la fiche.
+ */
+export function bestTeam(content: GameContent, state: GameState, mission: MissionDef, heroIds: readonly HeroId[]): FullParty {
+  const ranked = strongestFirst(heroIds, (id) => heroPower(content, state, id, mission.stat));
+  const imposed = ranked.filter((id) => id === mission.requiredHeroId);
+  const team = [...imposed, ...ranked.filter((id) => id !== mission.requiredHeroId)].slice(0, mission.heroSlots);
+  const troops = team.length > 0 ? idleTroops(state).filter((troop) => lookup(content.troopTypes, troop.typeId) !== undefined) : [];
+  return {
+    heroIds: team,
+    troopIds: strongestFirst(troops, (troop) => troopPower(content, troop, mission.stat))
+      .slice(0, mission.troopSlots)
+      .map((troop) => troop.id),
+    consumableIds: [],
+  };
+}
+
+/** De quoi dessiner la carte d'une mission. Chance, durée, coffre et récompenses sont ceux d'UNE même approche. */
+export interface MissionOffer {
+  /** Caractéristiques demandées, sans doublon : celle de la mission, ou celles de toutes ses approches. */
+  stats: Stat[];
+  /** L'approche montrée : celle de la meilleure chance. null si la mission n'en propose pas plusieurs. */
+  approach: ChoiceOptionDef | null;
+  /** La mission telle que cette approche la fait. */
+  played: MissionDef;
+  chest: Rarity;
+  /** « 1 min » */
+  duration: string;
+  /** La même, pour le lecteur d'écran. */
+  spokenDuration: string;
+  /** Chance de la meilleure équipe disponible (voir `bestTeam`) ; null si aucun héros ne peut partir. */
+  chance: number | null;
+}
+
+function computeOffer(content: GameContent, state: GameState, mission: MissionDef, free: readonly HeroId[], timeScale: number): MissionOffer {
+  const options = launchOptions(mission);
+  // Personne de libre : l'approche est choisie avec toute l'équipe, pour que la carte ne change pas à chaque départ.
+  const heroIds = free.length > 0 ? free : allowedHeroes(content, state, mission);
+  const variants = (options.length > 0 ? options : [null]).map((option) => {
+    const played = effectiveMission(mission, option?.id ?? null);
+    const chance = estimateChance(content, state, mission.id, bestTeam(content, state, played, heroIds), option?.id ?? null);
+    return { option, played, chance };
+  });
+  const best = variants.reduce((a, b) => (b.chance > a.chance ? b : a));
+  const seconds = Math.round(scaledDurationMs(partyDurationMs(content, best.played, []), timeScale) / 1000);
+  return {
+    stats: [...new Set(variants.map(({ played }) => played.stat))],
+    approach: options.length > 1 ? best.option : null,
+    played: best.played,
+    chest: missionChest(content, state, best.played),
+    duration: formatDuration(seconds),
+    spokenDuration: spokenDuration(seconds),
+    chance: free.length > 0 ? best.chance : null,
+  };
+}
+
+/**
+ * Dernière offre calculée de chaque mission, pour un état donné. Les cartes sont redessinées chaque seconde,
+ * mais l'heure ne change qu'une chose : quels héros sont remis de leurs blessures.
+ */
+const offers = new WeakMap<GameState, WeakMap<MissionDef, { content: GameContent; key: string; offer: MissionOffer }>>();
+
+export function missionOffer(content: GameContent, state: GameState, mission: MissionDef, now: number, timeScale = 1): MissionOffer {
+  const free = eligibleHeroes(content, state, mission.id, now);
+  const key = [timeScale, ...free].join("|");
+  let known = offers.get(state);
+  if (known === undefined) offers.set(state, (known = new WeakMap()));
+  const last = known.get(mission);
+  if (last !== undefined && last.content === content && last.key === key) return last.offer;
+  const offer = computeOffer(content, state, mission, free, timeScale);
+  known.set(mission, { content, key, offer });
+  return offer;
+}
+
+/** « Récompenses : 30 XP, 8 pièces d'or, un objet » (sans point final). */
 export function spokenRewards(content: GameContent, mission: MissionDef): string {
   const rewards = [`${mission.xpReward}${NBSP}XP`];
   if (mission.goldReward > 0) rewards.push(spokenGold(mission.goldReward));
   if (hasItemReward(content, mission)) rewards.push("un objet");
-  return `Durée${NBSP}: ${spokenDuration(mission.durationSec)}. Récompenses${NBSP}: ${rewards.join(", ")}`;
+  return `Récompenses${NBSP}: ${rewards.join(", ")}`;
+}
+
+/** « À répétition », « Une seule fois ». */
+export function repeatLabel(mission: MissionDef): string {
+  return isRepeatable(mission) ? "À répétition" : "Une seule fois";
 }
 
 /**
- * Libellé lu d'une carte de contrat ouverte : nom, « Contrat », lieu, durée, récompenses, choix,
- * meilleure chance, réussites, instances en vol. Une carte = un seul élément pour le lecteur d'écran.
+ * Libellé lu d'une carte de mission ouverte : nom, genre, niveau, lieu, caractéristique demandée, approche
+ * montrée s'il y en a plusieurs, puis sa durée, ses récompenses et sa chance ; réussites, équipes parties.
+ * Une carte = un seul élément pour le lecteur d'écran.
  */
-export function contractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef, now: number): string {
-  const spoken: string[] = [mission.name, "Contrat"];
+export function contractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef, now: number, timeScale = 1): string {
+  const offer = missionOffer(content, state, mission, now, timeScale);
+  const spoken: string[] = [mission.name, missionOverline(content, mission.id), `Niveau${NBSP}${mission.level}`];
+  if (mission.kind === "contrat") spoken.push(repeatLabel(mission));
   const location = missionLocationName(content, mission.id);
   if (location !== undefined) spoken.push(spokenLocation(location));
-  spoken.push(spokenRewards(content, mission));
-  if (mission.choice !== undefined) spoken.push("Un choix à faire");
-  const best = bestChance(content, state, mission, now);
+  spoken.push(`Demande${NBSP}: ${offer.stats.map((stat) => STAT_LOOK[stat].label).join(" ou ")}`);
+  if (offer.approach !== null) spoken.push(`Approche${NBSP}: ${offer.approach.label}`);
+  spoken.push(`Durée${NBSP}: ${offer.spokenDuration}`);
+  spoken.push(spokenRewards(content, offer.played));
   spoken.push(
-    best !== null
-      ? `Meilleure chance${NBSP}: ${formatChance(best)}, ${CHANCE_BAND_LABELS[chanceBand(best)]}`
+    offer.chance !== null
+      ? `Meilleure chance${NBSP}: ${formatChance(offer.chance)}, ${CHANCE_BAND_LABELS[chanceBand(offer.chance)]}`
       : "Aucun héros libre pour l'instant",
   );
   const successes = statsOf(state, mission.id).successes;
-  if (successes > 0) spoken.push(`Réussi ${successes}${NBSP}fois`);
+  if (successes > 0) spoken.push(isRepeatable(mission) ? `Réussie ${successes}${NBSP}fois` : "Déjà réussie");
   for (const instance of activeInstancesOfMission(state, mission.id)) {
     const heroName = lookup(content.heroes, instance.heroId)?.name ?? "Un héros";
     spoken.push(`${instance.status === "ready" ? "Coffre à ouvrir" : "En cours"}${NBSP}: ${heroName}`);
@@ -444,24 +556,104 @@ export function contractSpokenLabel(content: GameContent, state: GameState, miss
   return `${spoken.join(". ")}.`;
 }
 
-/** Libellé lu d'une carte de contrat verrouillée : nom, lieu, condition écrite en clair. */
+/** Libellé lu d'une mission verrouillée : nom, genre, niveau, lieu, condition écrite en clair. */
 export function lockedContractSpokenLabel(content: GameContent, state: GameState, mission: MissionDef): string {
-  const spoken: string[] = [mission.name, "Contrat verrouillé"];
+  const spoken: string[] = [mission.name, `${missionOverline(content, mission.id)}, verrouillée`, `Niveau${NBSP}${mission.level}`];
   const location = missionLocationName(content, mission.id);
   if (location !== undefined) spoken.push(spokenLocation(location));
   return `${spoken.join(". ")}. ${lockReason(content, state, mission)}`;
 }
 
-/** Condition d'un contrat verrouillé, écrite en clair (phrase de repli si le moteur n'en donne pas). */
+/** Condition d'une mission verrouillée, écrite en clair (phrase de repli si le moteur n'en donne pas). */
 export function lockReason(content: GameContent, state: GameState, mission: MissionDef): string {
-  return describeLock(content, state, mission) ?? "Ce contrat n'est pas encore disponible.";
+  return describeLock(content, state, mission) ?? START_ERROR_TEXT.locked;
 }
 
-/** Contrats de l'onglet Missions : ordre des données, les contrats verrouillés en dernier. */
+// ---------------------------------------------------------------------------------------------------
+// Onglet Missions : la quête, puis les missions secondaires rangées d'après le niveau du joueur
+// ---------------------------------------------------------------------------------------------------
+
+/** Le personnage principal : celui du départ ; à défaut, le premier héros de l'équipe. */
+export function mainHeroId(state: GameState): HeroId | undefined {
+  const start = state.flags[START_FLAG];
+  return lookup(state.heroes, start) !== undefined ? start : Object.keys(state.heroes)[0];
+}
+
+/** Niveau du personnage principal (1 sans héros) : il range les missions. */
+export function mainHeroLevel(state: GameState): number {
+  return lookup(state.heroes, mainHeroId(state))?.level ?? 1;
+}
+
+/** Vrai si cette condition attend un héros que le joueur n'a pas (jamais rencontré, ou refusé). */
+function awaitsHero(condition: Condition | undefined, state: GameState): boolean {
+  switch (condition?.type) {
+    case "heroOwned":
+      return !evalCondition(condition, state);
+    case "all":
+      return condition.of.some((child) => awaitsHero(child, state));
+    case "any":
+      return condition.of.length > 0 && condition.of.every((child) => awaitsHero(child, state));
+    default:
+      return false;
+  }
+}
+
+/**
+ * Missions secondaires à montrer, dans l'ordre des données : ouvertes (ou en cours), puis verrouillées.
+ * Une mission unique déjà faite n'y est plus ; celle d'un héros qu'on n'a pas n'y est jamais.
+ */
 export function contractList(content: GameContent, state: GameState): { open: MissionDef[]; locked: MissionDef[] } {
-  const contracts = Object.values(content.missions).filter((mission) => mission.kind === "contrat");
-  const isLocked = (mission: MissionDef): boolean => missionStatus(content, state, mission.id) === "locked";
-  return { open: contracts.filter((mission) => !isLocked(mission)), locked: contracts.filter(isLocked) };
+  const contracts = Object.values(content.missions).filter(
+    (mission) => mission.kind === "contrat" && !awaitsHero(accessCondition(content, mission), state),
+  );
+  const withStatus = (...wanted: string[]) => contracts.filter((mission) => wanted.includes(missionStatus(content, state, mission.id)));
+  return { open: withStatus("available", "active"), locked: withStatus("locked") };
+}
+
+export interface MissionBoard {
+  /** Niveau du personnage principal. */
+  level: number;
+  /** Quête principale : le chapitre en attente de chaque récit (ouvert, en cours, ou verrouillé). */
+  main: MissionDef[];
+  /** À son niveau et au-dessus, les plus proches d'abord. */
+  near: MissionDef[];
+  /** D'un niveau plus bas, les plus proches d'abord. */
+  below: MissionDef[];
+  /** Verrouillées, des plus faciles aux plus dures. */
+  locked: MissionDef[];
+  /** Mode triche seulement : les missions uniques déjà faites, à relancer. */
+  replay: MissionDef[];
+}
+
+/** Tout l'onglet Missions, rangé. À niveau égal, l'ordre des données est gardé. */
+export function missionBoard(content: GameContent, state: GameState): MissionBoard {
+  const level = mainHeroLevel(state);
+  const { open, locked } = contractList(content, state);
+  const main = content.arcs.flatMap((arc) => {
+    if (lookup(state.heroes, arc.heroId) === undefined) return [];
+    const step = arcSteps(content, state, arc.id).find((s) => s.status !== "done");
+    return step !== undefined ? [step.mission] : [];
+  });
+  const replay = isCheating(state)
+    ? Object.values(content.missions).filter(
+        (mission) => missionStatus(content, state, mission.id) === "done" && !awaitsHero(accessCondition(content, mission), state),
+      )
+    : [];
+  const rising = (a: MissionDef, b: MissionDef): number => a.level - b.level;
+  return {
+    level,
+    main,
+    near: open.filter((mission) => mission.level >= level).sort(rising),
+    below: open.filter((mission) => mission.level < level).sort((a, b) => rising(b, a)),
+    locked: [...locked].sort(rising),
+    replay,
+  };
+}
+
+/** Rangées de tuiles de héros de l'Accueil : une seule jusqu'à quatre héros, sinon deux rangées. */
+export function tileRows<T>(tiles: readonly T[]): T[][] {
+  const columns = tiles.length <= 4 ? tiles.length : Math.ceil(tiles.length / 2);
+  return columns === 0 ? [] : [tiles.slice(0, columns), tiles.slice(columns)].filter((row) => row.length > 0);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -473,9 +665,9 @@ export interface GainedItemView {
   itemId: ItemId;
   name: string;
   slot: EquipmentSlot;
-  /** « Bijou · +3 Puissance » */
+  /** « Bijou · +3 Force » */
   detail: string;
-  /** « Objet gagné : Dent de golem, Bijou · +3 Puissance » */
+  /** « Objet gagné : Dent de golem, Bijou · +3 Force » */
   spoken: string;
   /** Le héros porte l'objet, ou peut le prendre dans l'inventaire commun (exemplaire libre, objet permis) : le bouton est proposé. */
   canEquip: boolean;
@@ -494,7 +686,7 @@ export function gainedItemView(content: GameContent, state: GameState, heroId: H
   const hero = lookup(state.heroes, heroId);
   const equipped = hero !== undefined && hero.equipped[item.slot] === itemId;
   const canEquip = hero !== undefined && (equipped || (canHeroUse(content, heroId, itemId) && freeCopies(state, itemId) > 0));
-  const detail = `${SLOT_LABELS[item.slot]} · +${item.powerBonus}${NBSP}Puissance`;
+  const detail = [SLOT_LABELS[item.slot], statsText(item.stats)].filter((part) => part !== "").join(" · ");
   return {
     itemId,
     name: item.name,
@@ -520,44 +712,45 @@ export function duplicateItemLine(content: GameContent, result: MissionResult): 
 /**
  * Réserve de la fiche d'un héros : les objets de l'inventaire COMMUN qu'il peut équiper maintenant
  * (un exemplaire libre, objet permis à ce héros, pas déjà porté par lui), triés par emplacement, puis
- * du plus fort au plus faible, puis par nom. Un objet exclusif à un autre héros n'y figure jamais.
+ * du plus fort au plus faible (somme de ses points), puis par nom. Un objet exclusif à un autre héros n'y figure jamais.
  */
 export function heroReserve(content: GameContent, state: GameState, heroId: HeroId): ItemDef[] {
   const hero = lookup(state.heroes, heroId);
   if (hero === undefined) return [];
+  const points = (item: ItemDef): number => statGains(item.stats).reduce((sum, gain) => sum + gain.amount, 0);
   return Object.values(content.items)
     .filter((item) => hero.equipped[item.slot] !== item.id && canHeroUse(content, heroId, item.id) && freeCopies(state, item.id) > 0)
     .sort(
       (a, b) =>
         EQUIPMENT_SLOTS.indexOf(a.slot) - EQUIPMENT_SLOTS.indexOf(b.slot) ||
-        b.powerBonus - a.powerBonus ||
+        points(b) - points(a) ||
         a.name.localeCompare(b.name),
     );
 }
 
-/** « contrat « Le troll des ruines » », ou « chapitre 3 — Titre » pour une mission d'histoire. */
+/** « mission « Le troll des ruines » », ou « chapitre 3 — Titre » pour un chapitre de la quête. */
 function unlockedMissionLabel(content: GameContent, mission: MissionDef): string {
-  if (mission.kind === "contrat") return `contrat «${NBSP}${mission.name}${NBSP}»`;
+  if (mission.kind === "contrat") return `mission «${NBSP}${mission.name}${NBSP}»`;
   const arc = arcOf(content, mission.id);
   if (arc === undefined) return `«${NBSP}${mission.name}${NBSP}»`;
   return `chapitre${NBSP}${arc.missionIds.indexOf(mission.id) + 1} — ${mission.name}`;
 }
 
-export type UnlockLineKind = "chapter" | "contract" | "chronicle";
+export type UnlockLineKind = "chapter" | "contract" | "troop" | "chronicle";
 
 /** Une ligne de la section « Débloqué » de l'écran Résultat. */
 export interface UnlockLine {
-  /** Clé stable (« mission:… », « chronicle:… »). */
+  /** Clé stable (« mission:… », « troop:… », « chronicle:… »). */
   key: string;
   kind: UnlockLineKind;
-  /** « Débloqué : contrat « … » » ou « Nouvelle chronique : … » */
+  /** « Débloqué : mission « … » », « Nouveau bataillon : … » ou « Nouvelle chronique : … » */
   text: string;
 }
 
 /**
  * Section « Débloqué » : ce que la collecte vient d'ouvrir, d'après la différence avant / après calculée
  * par le moteur (`MissionResult.unlocked`, ou `diffUnlocks(unlockSnapshot(avant), unlockSnapshot(après))`).
- * Missions d'abord, chroniques ensuite ; un identifiant disparu du contenu est ignoré. Vide = pas de section.
+ * Missions, puis bataillons, puis chroniques ; un identifiant disparu du contenu est ignoré. Vide = pas de section.
  */
 export function unlockLines(content: GameContent, unlocked: Unlocks): UnlockLine[] {
   const lines: UnlockLine[] = [];
@@ -570,6 +763,10 @@ export function unlockLines(content: GameContent, unlocked: Unlocks): UnlockLine
       text: `Débloqué${NBSP}: ${unlockedMissionLabel(content, mission)}`,
     });
   }
+  for (const id of unlocked.troopTypeIds) {
+    const type = lookup(content.troopTypes, id);
+    if (type !== undefined) lines.push({ key: `troop:${type.id}`, kind: "troop", text: `Nouveau bataillon${NBSP}: ${type.name}` });
+  }
   for (const id of unlocked.chronicleIds) {
     const chronicle = lookup(content.chronicles, id);
     if (chronicle === undefined) continue;
@@ -579,7 +776,7 @@ export function unlockLines(content: GameContent, unlocked: Unlocks): UnlockLine
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Détail d'une mission : approche, pied (résumé + bouton), toast de lancement
+// Détail d'une mission : raisons d'un refus, indice d'une approche
 // ---------------------------------------------------------------------------------------------------
 
 /** Raison affichée quand le moteur refuse un lancement (table exhaustive : une erreur ajoutée ne compile pas). */
@@ -587,7 +784,7 @@ export const START_ERROR_TEXT: Record<StartError, string> = {
   unknown_mission: "Cette mission n'existe plus.",
   unknown_hero: "Ce héros est introuvable.",
   locked: "Cette mission n'est pas encore disponible.",
-  done: "Cette mission est terminée.",
+  done: `Mission déjà réussie${NBSP}: elle ne se refait pas.`,
   already_active: "Cette mission est déjà en cours.",
   wrong_hero: "Ce héros ne peut pas mener cette mission.",
   hero_busy: "Ce héros est déjà en mission.",
@@ -618,12 +815,18 @@ export function heroLabel(content: GameContent, heroId: HeroId): string {
 
 export type OptionHintTone = "safer" | "riskier" | "neutral";
 
-/** Indication d'une approche, déduite du seul modificateur de difficulté (jamais de son identifiant). */
-export function optionHint(option: ChoiceOptionDef): { hint?: string; tone: OptionHintTone } {
-  const modifier = option.difficultyModifier ?? 0;
-  if (modifier < 0) return { hint: "Plus sûr", tone: "safer" };
-  if (modifier > 0) return { hint: "Plus risqué", tone: "riskier" };
-  return { tone: "neutral" };
+/**
+ * Indice d'une approche, déduit de ses chiffres (jamais de son identifiant) : « Plus sûr, plus long ».
+ * Si l'approche demande une AUTRE caractéristique que la mission, tout dépend de l'équipe : rien n'est dit
+ * du risque, c'est la chance affichée qui compte.
+ */
+export function optionHint(mission: MissionDef, option: ChoiceOptionDef): { hint?: string; tone: OptionHintTone } {
+  const sameStat = option.stat === undefined || option.stat === mission.stat;
+  const modifier = sameStat ? (option.difficultyModifier ?? 0) : 0;
+  const factor = option.durationFactor ?? 1;
+  const words = [modifier < 0 ? "plus sûr" : modifier > 0 ? "plus risqué" : "", factor > 1 ? "plus long" : factor < 1 ? "plus court" : ""];
+  const hint = words.filter((word) => word !== "").join(", ");
+  return { hint: hint === "" ? undefined : hint.charAt(0).toUpperCase() + hint.slice(1), tone: modifier < 0 ? "safer" : modifier > 0 ? "riskier" : "neutral" };
 }
 
 /** Héros que la mission autorise (imposé ou tous), présents dans la partie, dans l'ordre des données. */
@@ -634,71 +837,13 @@ export function allowedHeroes(content: GameContent, state: GameState, mission: M
 }
 
 /**
- * Pied du détail d'une mission : la phrase écrite au-dessus de « Lancer la mission » et l'état du bouton.
- * Le bouton n'est actif que si `checkStart` (moteur) ne renvoie aucune raison ; sinon la raison est écrite.
- * `heroId` : héros choisi (ou imposé), null si aucun ; `optionId` : approche choisie, null si aucune ;
- * `now` : l'heure courante (un héros blessé ne part pas tant qu'il n'a pas récupéré).
- * Ce pied décrit l'envoi d'un héros SEUL ; pour une équipe, voir `teamBreakdown` (moteur).
- */
-export function launchSummary(
-  content: GameContent,
-  state: GameState,
-  mission: MissionDef,
-  heroId: HeroId | null,
-  optionId: OptionId | null,
-  now: number,
-): { summary: string; canLaunch: boolean } {
-  const blocked = (summary: string) => ({ summary, canLaunch: false });
-  const status = missionStatus(content, state, mission.id);
-  if (status === "locked") return blocked(describeLock(content, state, mission) ?? START_ERROR_TEXT.locked);
-  if (status === "done") return blocked(START_ERROR_TEXT.done);
-  if (status === "active") {
-    const flying = activeInstanceOfMission(state, mission.id);
-    if (flying === undefined) return blocked(START_ERROR_TEXT.already_active);
-    return blocked(`${heroLabel(content, flying.heroId)} ${flying.status === "ready" ? "est de retour." : "est en route."}`);
-  }
-  const allowed = allowedHeroes(content, state, mission);
-  const free = allowed.filter((id) => !isHeroBusy(state, id));
-  if (free.length === 0) {
-    return blocked(allowed.length === 1 ? `${heroLabel(content, allowed[0])} est déjà en mission.` : "Tous tes héros sont en mission.");
-  }
-  if (soloCandidates(content, state, mission, now).length === 0) {
-    // Des héros sont au camp, mais tous blessés : ils récupèrent avec le temps.
-    return blocked(free.length === 1 ? woundedLine(content, free[0]) : "Tes héros ont besoin de repos avant de repartir.");
-  }
-  const awaitingOption = mission.choice !== undefined && optionId === null;
-  if (awaitingOption && heroId === null) return blocked("Choisis une approche et un héros.");
-  if (awaitingOption) return blocked(START_ERROR_TEXT.choice_required);
-  if (heroId === null) return blocked("Choisis un héros.");
-  const error = checkStart(content, state, mission.id, heroId, optionId, now);
-  if (error !== null) {
-    if (error === "hero_busy") return blocked(`${heroLabel(content, heroId)} est déjà en mission.`);
-    if (error === "hero_wounded") return blocked(woundedLine(content, heroId));
-    return blocked(START_ERROR_TEXT[error]);
-  }
-  const chance = estimateChance(content, state, mission.id, heroId, optionId);
-  return {
-    summary: `${heroLabel(content, heroId)} · ${formatChance(chance)} de réussite · retour dans ${formatDuration(mission.durationSec)}`,
-    canLaunch: true,
-  };
-}
-
-/**
- * Toast affiché après un lancement : « Mission lancée — Pierre · retour dans 30 s ». Il donne aussi le
- * contexte de la demande système de notification, qui s'ouvre juste après le premier lancement.
- */
-export function launchToast(content: GameContent, heroId: HeroId, mission: MissionDef): string {
-  return `Mission lancée — ${heroLabel(content, heroId)} · retour dans ${formatDuration(mission.durationSec)}`;
-}
-
-/**
  * Pied de l'écran Résultat : vrai s'il propose « Réessayer » / « Plus tard » au lieu de « Continuer ».
- * Seulement pour un CHAPITRE (mission d'histoire) échoué que le moteur dit de nouveau lançable ;
- * un contrat, réussi ou échoué, n'a que « Continuer ».
+ * Seulement pour une mission UNIQUE (chapitre ou secondaire) échouée que le moteur dit de nouveau
+ * lançable ; une mission répétable n'a que « Continuer ».
  */
 export function resultOffersRetry(content: GameContent, state: GameState, result: MissionResult): boolean {
   const mission = lookup(content.missions, result.missionId);
-  return !result.success && mission?.kind === "histoire" && missionStatus(content, state, mission.id) === "available";
+  return !result.success && mission !== undefined && !isRepeatable(mission) && canLaunch(content, state, mission.id);
 }
 
 // ---------------------------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import { content } from "../data";
 import { lookup } from "../game/engine";
 import type { HeroId } from "../game/engine";
 import { useNavActions } from "../nav";
+import { playSound } from "../services/gameSound";
 import { collectMission, useGame } from "../state/store";
 import { HeroSplit } from "./HeroesScreen";
 
@@ -18,6 +19,10 @@ export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.E
   const game = useGame();
   const { pop, push, replace } = useNavActions();
   const [shownId, setShownId] = useState<HeroId>(heroId);
+  const close = (): void => {
+    playSound("back");
+    pop();
+  };
 
   if (lookup(content.heroes, shownId) === undefined || lookup(game.heroes, shownId) === undefined) {
     return (
@@ -27,7 +32,7 @@ export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.E
           title="Contenu introuvable"
           text="Cet élément n'existe plus."
           actionLabel="Retour"
-          onAction={pop}
+          onAction={close}
         />
       </ScreenFrame>
     );

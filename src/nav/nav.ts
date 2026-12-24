@@ -29,14 +29,17 @@ export type MissionDetailRoute = { name: "missionDetail"; missionId: string };
  */
 export type ResultRoute = { name: "result"; result: MissionResult; fromRoute?: Route };
 
-/** Lecture (à partir du Jalon 1) : une chronique OU la relecture d'un chapitre, jamais les deux. */
+/** Lecture : une chronique OU la relecture d'une mission réussie, jamais les deux. */
 export type ReaderRoute =
   | { name: "reader"; chronicleId: string; missionId?: undefined }
   | { name: "reader"; missionId: string; chronicleId?: undefined };
 
 export type SettingsRoute = { name: "settings" };
 
-export type Route = HeroDetailRoute | MissionDetailRoute | ResultRoute | ReaderRoute | SettingsRoute;
+/** Rencontre d'un compagnon : le joueur choisit, une fois pour toutes. */
+export type EncounterRoute = { name: "encounter"; heroId: string };
+
+export type Route = HeroDetailRoute | MissionDetailRoute | ResultRoute | ReaderRoute | SettingsRoute | EncounterRoute;
 
 export type RouteName = Route["name"];
 
@@ -86,11 +89,38 @@ export function routeKey(route: Route): string {
         : `reader:chapter:${route.missionId}`;
     case "settings":
       return "settings";
+    case "encounter":
+      return `encounter:${route.heroId}`;
     default: {
       const unreachable: never = route;
       return unreachable;
     }
   }
+}
+
+/** Un écran de la pile à garder monté : visible (le sommet) ou caché dessous. */
+export interface MountedRoute {
+  /** Clé React : profondeur + route. Un écran remplacé ou rouvert repart d'un état local neuf. */
+  readonly key: string;
+  readonly route: Route;
+  readonly visible: boolean;
+}
+
+/**
+ * Les écrans montés, du plus profond au sommet. Fermer un écran ne ferme QUE lui : celui d'en dessous
+ * doit reparaître tel quel. Restent donc montés, cachés :
+ *   - un résultat (coffre ouvert), quoi qu'on ouvre par-dessus : page, rencontre, mission ;
+ *   - une rencontre décidée (ce qu'on vient de recevoir), pendant qu'on regarde la mission qu'elle ouvre ;
+ *   - l'écran d'où l'on a ouvert une lecture (son défilement, son équipe en préparation).
+ * Les autres écrans recouverts sont démontés et repartent à neuf.
+ */
+export function mountedRoutes(nav: Nav): MountedRoute[] {
+  const last = nav.stack.length - 1;
+  return nav.stack.flatMap((route, index) => {
+    const visible = index === last;
+    const kept = route.name === "result" || route.name === "encounter" || nav.stack[index + 1]?.name === "reader";
+    return visible || kept ? [{ key: `${index + 1}:${routeKey(route)}`, route, visible }] : [];
+  });
 }
 
 /** Deux routes désignent-elles le même écran ? (un résultat : le même objet résultat) */
@@ -139,7 +169,7 @@ export function selectTab(nav: Nav, tab: Tab): Nav {
 
 /**
  * Bouton Retour d'Android (DECISIONS §4) :
- *   - un écran est empilé (détail, résultat, lecture, réglages) ⇒ dépile ;
+ *   - un écran est empilé (détail, résultat, lecture, rencontre, réglages) ⇒ dépile ;
  *   - racine d'un onglet autre qu'Accueil ⇒ Accueil ;
  *   - racine de l'Accueil ⇒ non géré : comportement système.
  */

@@ -1,19 +1,21 @@
-// Racine de l'application : marges système, barre d'état, démarrage du jeu, porte de chargement,
-// navigation maison (onglets + pile), barre d'onglets, toasts globaux, appui sur une notification.
+// Racine de l'application : marges système, barre d'état, démarrage du jeu, portes (chargement, choix du
+// personnage), navigation maison (onglets + pile), barre d'onglets, toasts globaux, appui sur une notification.
 // Aucune logique de jeu ici : l'état vient de src/state/store, les calculs de src/game.
 import React, { useEffect, useRef } from "react";
 import type { RefObject } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { AppState, Platform, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
 
 import { TabBar } from "./src/components";
 import type { ScreenScrollRef } from "./src/components";
 import { content } from "./src/data";
+import { needsStart } from "./src/game/engine";
 import type { MissionInstance } from "./src/game/engine";
-import { NavProvider, routeKey, topRoute, useNav, useNavActions, useToast } from "./src/nav";
+import { NavProvider, isAtRoot, mountedRoutes, useNav, useNavActions, useToast } from "./src/nav";
 import type { Route, Tab } from "./src/nav";
 import { CampScreen } from "./src/screens/CampScreen";
+import { EncounterScreen } from "./src/screens/EncounterScreen";
 import { HeroDetailScreen } from "./src/screens/HeroDetailScreen";
 import { HeroesScreen } from "./src/screens/HeroesScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
@@ -24,8 +26,10 @@ import { MissionsScreen } from "./src/screens/MissionsScreen";
 import { ReaderScreen } from "./src/screens/ReaderScreen";
 import { ResultScreen } from "./src/screens/ResultScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
+import { StartScreen } from "./src/screens/StartScreen";
 import { StoryScreen } from "./src/screens/StoryScreen";
 import { permissionToast, readyToast, tabBadges } from "./src/screens/shared";
+import { playSound } from "./src/services/gameSound";
 import {
   collectMission,
   initGame,
@@ -37,6 +41,8 @@ import {
   usePrefs,
 } from "./src/state/store";
 import { color } from "./src/theme";
+
+const onSystemBack = (): void => playSound("back");
 
 export default function App(): React.JSX.Element {
   // Canal de notification, écoute du premier plan, lecture des préférences et de la sauvegarde.
@@ -50,7 +56,7 @@ export default function App(): React.JSX.Element {
       <StatusBar style="light" />
       <View style={styles.page}>
         <View style={[styles.root, Platform.OS === "web" && styles.webColumn]}>
-          <NavProvider>
+          <NavProvider onSystemBack={onSystemBack}>
             <Gate />
           </NavProvider>
           {/* Au-dessus de tous les écrans : l'effet continue quand l'écran de mission se ferme. */}
@@ -61,21 +67,28 @@ export default function App(): React.JSX.Element {
   );
 }
 
-/** Porte de chargement : aucun écran de jeu tant que la sauvegarde n'est pas lue. */
+/**
+ * Portes du jeu : aucun écran tant que la sauvegarde n'est pas lue, puis le choix du personnage tant que
+ * la partie n'en a pas (partie neuve, ou remise à zéro). Le compte rendu d'une sauvegarde illisible
+ * attend sur l'Accueil : il s'y affiche dès que le personnage est choisi.
+ */
 function Gate(): React.JSX.Element {
   const hydration = useHydration();
+  const starting = needsStart(useGame());
   const { resetTo } = useNavActions();
+  const playing = hydration === "ready" && !starting;
 
-  // Hors du jeu (chargement, erreur de lecture), la navigation repart de l'Accueil : le Retour
-  // d'Android garde alors son comportement système.
+  // Hors du jeu (chargement, erreur de lecture, choix du personnage), la navigation repart de l'Accueil :
+  // le Retour d'Android garde alors son comportement système.
   useEffect(() => {
-    if (hydration !== "ready") resetTo("home");
-  }, [hydration, resetTo]);
+    if (!playing) resetTo("home");
+  }, [playing, resetTo]);
 
-  return hydration === "ready" ? <Shell /> : <LoadingScreen />;
+  if (hydration !== "ready") return <LoadingScreen />;
+  return starting ? <StartScreen /> : <Shell />;
 }
 
-/** Le jeu : racine de l'onglet courant (gardée montée sous un écran empilé) + écran du sommet de la pile. */
+/** Le jeu : racine de l'onglet courant (gardée montée sous un écran empilé) + écrans de la pile. */
 function Shell(): React.JSX.Element {
   const { nav } = useNav();
   const { push, resetTo, selectTab } = useNavActions();
@@ -91,6 +104,7 @@ function Shell(): React.JSX.Element {
     () =>
       onGameEvent((event) => {
         if (event.type !== "ready" || event.instances.length === 0) return;
+        if (AppState.currentState === "active") playSound("ready");
         const message = readyToast(content, event.instances);
         if (event.instances.length > 1) {
           toast.show(message, {
@@ -135,7 +149,10 @@ function Shell(): React.JSX.Element {
   };
   const onSelectTab = (tab: Tab): void => {
     if (tab === nav.tab) scrollOfTab[tab].current?.scrollTo({ y: 0, animated: true });
-    else selectTab(tab);
+    else {
+      playSound("tap");
+      selectTab(tab);
+    }
   };
 
   const renderTab = (tab: Tab): React.JSX.Element => {
@@ -169,6 +186,8 @@ function Shell(): React.JSX.Element {
         return <ReaderScreen chronicleId={route.chronicleId} missionId={route.missionId} />;
       case "settings":
         return <SettingsScreen />;
+      case "encounter":
+        return <EncounterScreen heroId={route.heroId} />;
       default: {
         const unreachable: never = route;
         return unreachable;
@@ -176,26 +195,23 @@ function Shell(): React.JSX.Element {
     }
   };
 
-  const top = topRoute(nav);
-  const stacked = top !== null;
-
   return (
     <View style={styles.root}>
       {/* Racine de l'onglet : masquée sous un écran empilé, jamais démontée (le défilement est retrouvé au retour).
           La barre d'onglets est dessinée ici, sous l'écran : elle prend la marge basse du système, que les
           racines d'onglet ne réservent donc pas (`bottomInset={false}` dans leur cadre). */}
-      <View style={stacked ? styles.hidden : styles.fill}>
+      <View style={isAtRoot(nav) ? styles.fill : styles.hidden}>
         <View key={nav.tab} style={styles.fill}>
           {renderTab(nav.tab)}
         </View>
         <TabBar active={nav.tab} onSelect={onSelectTab} badges={badges} />
       </View>
-      {top !== null && (
-        // Clé = profondeur + route : un écran remplacé ou rouvert repart d'un état local neuf.
-        <View key={`${nav.stack.length}:${routeKey(top)}`} style={styles.fill}>
-          {renderRoute(top)}
+      {/* L'écran du sommet et, cachés dessous, ceux qu'il faut retrouver tels quels (voir `mountedRoutes`). */}
+      {mountedRoutes(nav).map(({ key, route, visible }) => (
+        <View key={key} style={visible ? styles.fill : styles.hidden}>
+          {renderRoute(route)}
         </View>
-      )}
+      ))}
     </View>
   );
 }

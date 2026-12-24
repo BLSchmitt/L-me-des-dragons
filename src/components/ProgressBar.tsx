@@ -130,7 +130,12 @@ export function ProgressBar(props: ProgressBarProps): React.JSX.Element {
   const look = TONE[tone];
   return (
     <View
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => {
+        // Navigateur : un écran caché (display: none) annonce une largeur 0. Le remplissage reste monté,
+        // sinon son animation s'arrêterait à mi-course pour toujours.
+        const measured = event.nativeEvent.layout.width;
+        if (measured > 0) setWidth(measured);
+      }}
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={accessibilityLabel}
