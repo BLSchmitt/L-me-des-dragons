@@ -71,7 +71,7 @@ function ReadyCard({ instance, featured, onCollect }: ReadyCardProps): React.JSX
     <Card
       variant={featured ? "highlight" : "default"}
       onPress={() => onCollect(instance.id)}
-      accessibilityLabel={`${missionName}. ${crewBackLine(content, instance)}. Résultat disponible.`}
+      accessibilityLabel={`${missionName}. ${crewBackLine(content, instance)}. Coffre à ouvrir.`}
       accessibilityHint="Affiche le résultat de la mission"
     >
       <View style={styles.cardRow}>
@@ -81,7 +81,7 @@ function ReadyCard({ instance, featured, onCollect }: ReadyCardProps): React.JSX
             <AppText variant="overline" color={color.parch300} numberOfLines={1} style={styles.flex}>
               {missionOverline(content, instance.missionId)}
             </AppText>
-            <Badge tone="brass" variant="solid" label="Résultat dispo" />
+            <Badge tone="brass" variant="solid" label="Coffre" />
           </View>
           <AppText variant={featured ? "h3" : "bodyStrong"} numberOfLines={2}>
             {missionName}
@@ -96,7 +96,7 @@ function ReadyCard({ instance, featured, onCollect }: ReadyCardProps): React.JSX
         // Habillage seulement : toute la carte est le bouton (pas de zone cliquable imbriquée).
         <View style={styles.fauxButton}>
           <AppText variant="button" color={color.ink900} align="center">
-            Voir le résultat
+            Ouvrir le coffre
           </AppText>
         </View>
       )}

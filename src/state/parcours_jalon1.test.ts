@@ -117,12 +117,24 @@ function phone(seed: Record<string, string> = {}) {
 type Phone = ReturnType<typeof phone>;
 type App = Awaited<ReturnType<Phone["boot"]>>;
 
+/**
+ * Depuis le Jalon 2, les mêmes réussites ouvrent AUSSI d'autres fiches (src/data/jalon2.test.ts en donne la
+ * liste exacte, contrat par contrat). Ce parcours suit les sept lieux du Jalon 1 : la partie se joue sur le
+ * contenu réel, complet ; seules les chroniques REGARDÉES sont limitées à ces lieux.
+ */
+const JALON1_PLACES = ["chr_pays_de_pierre", ...CONTRACT_PLACES.map(([missionId]) => content.missions[missionId].locationId!)];
+const jalon1 = { ...content, chronicles: Object.fromEntries(JALON1_PLACES.map((id) => [id, content.chronicles[id]])) };
+const onlyPlaces = (result: MissionResult): MissionResult => ({
+  ...result,
+  unlocked: { ...result.unlocked, chronicleIds: result.unlocked.chronicleIds.filter((id) => JALON1_PLACES.includes(id)) },
+});
+
 /** Ce que montre l'onglet Histoire. */
-const story = (app: App) => chronicleList(content, app.store.getState(), app.prefs.get().seenChronicleIds);
+const story = (app: App) => chronicleList(jalon1, app.store.getState(), app.prefs.get().seenChronicleIds);
 /** Les lignes de l'onglet Histoire (un seul groupe au Jalon 1 : les lieux). */
 const storyRows = (app: App) => story(app).groups.flatMap((group) => group.rows);
 /** Les pastilles de la barre d'onglets. */
-const badges = (app: App) => tabBadges(content, app.store.getState(), app.prefs.get().seenChronicleIds);
+const badges = (app: App) => tabBadges(jalon1, app.store.getState(), app.prefs.get().seenChronicleIds);
 const STORY_DOT = { dot: true, label: "du nouveau à lire" };
 
 /** Ouvre une chronique dans le lecteur, comme `ReaderScreen` : elle doit être lisible, puis elle est notée « vue ». */
@@ -150,7 +162,7 @@ function play(t: Phone, app: App, missionId: string, heroId: string, optionId: s
   const result = app.store.collectMission(instance.id);
   if (result === null) throw new Error(`résultat introuvable (${missionId}, ${heroId})`);
   expect(checkInvariants(content, app.store.getState())).toEqual([]);
-  return result;
+  return onlyPlaces(result);
 }
 
 /** Écrit tout ce qui est en attente, puis redémarre l'application sur le même stockage. */
@@ -169,7 +181,7 @@ describe("Jalon 1 — à l'ouverture d'une partie neuve", () => {
     const state = app.store.getState();
     expect(state).toEqual(newGame(content));
     const { open, locked } = contractList(content, state);
-    expect(locked).toEqual([]);
+    expect(locked.map((mission) => mission.id)).toEqual(["mille_autels"]); // Jalon 2 : ouvert par l'histoire de Pierre
     expect(open.map((mission) => [mission.id, missionLocationName(content, mission.id)])).toEqual(CONTRACT_PLACES);
     for (const mission of open) {
       expect(missionStatus(content, state, mission.id)).toBe("available");
@@ -318,7 +330,7 @@ describe("Jalon 1 — parcours officiel : gnolls de nuit, Pierre, 30 s", () => {
     // Accueil : un résultat à récupérer ; la fiche n'est PAS révélée tant que le résultat n'est pas récupéré.
     expect(badges(app).home).toEqual({ count: 1, label: `1${NBSP}résultat à récupérer` });
     expect(story(app).counter).toBe(`1${NBSP}/${NBSP}7`);
-    const result = app.store.collectMission(launched.instance.id);
+    const result = onlyPlaces(app.store.collectMission(launched.instance.id)!);
     expect(result).toMatchObject({ success: true, itemsGained: ["armure_cuir"], unlocked: { chronicleIds: ["lieu_route_des_messagers"] } });
     expect(badges(app).home).toBeUndefined();
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
@@ -473,13 +485,13 @@ describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7
     // Les deux résultats attendent : rien n'est révélé tant qu'aucun n'est récupéré.
     expect(story(app).counter).toBe(`1${NBSP}/${NBSP}7`);
 
-    const first = app.store.collectMission(pierre.instance.id)!;
+    const first = onlyPlaces(app.store.collectMission(pierre.instance.id)!);
     expect(first).toMatchObject({ success: true, itemsGained: ["dent_de_golem"], duplicateItem: null });
     // L'autre instance du MÊME contrat, encore à récupérer, ne compte pas comme une réussite déjà acquise.
     expect(unlockLines(content, first.unlocked).map((line) => line.text)).toEqual([`Nouvelle chronique${NBSP}: Les plaines`]);
     expect(story(app).counter).toBe(`2${NBSP}/${NBSP}7`);
 
-    const second = app.store.collectMission(prince.instance.id)!;
+    const second = onlyPlaces(app.store.collectMission(prince.instance.id)!);
     expect(second).toMatchObject({ success: true, goldGained: 8, itemsGained: [], duplicateItem: "dent_de_golem" });
     expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, dent_de_golem: 1 });
     expect(unlockLines(content, second.unlocked)).toEqual([]);
@@ -501,11 +513,11 @@ describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7
     app.store.tick();
 
     // Le Prince (réussite) est récupéré d'abord, alors que le résultat de Pierre (échec) attend toujours.
-    const won = app.store.collectMission(prince.instance.id)!;
+    const won = onlyPlaces(app.store.collectMission(prince.instance.id)!);
     expect(won).toMatchObject({ success: true, itemsGained: ["relique_du_culte"] });
     expect(unlockLines(content, won.unlocked).map((line) => line.text)).toEqual([`Nouvelle chronique${NBSP}: Le territoire du dragon voleur`]);
 
-    const lost = app.store.collectMission(pierre.instance.id)!;
+    const lost = onlyPlaces(app.store.collectMission(pierre.instance.id)!);
     expect(lost).toMatchObject({ success: false, itemsGained: [], duplicateItem: null });
     expect(unlockLines(content, lost.unlocked)).toEqual([]);
     expect(app.store.getState().inventory).toEqual({ ...START_ITEMS, relique_du_culte: 1 }); // celle du Prince, et elle seule
@@ -523,12 +535,12 @@ describe("Jalon 1 — deux héros sur le même contrat en même temps (règle A7
     t.clock.now = T0 + 90_000;
     app.store.tick();
 
-    const lost = app.store.collectMission(pierre.instance.id)!;
+    const lost = onlyPlaces(app.store.collectMission(pierre.instance.id)!);
     expect(lost.success).toBe(false);
     expect(unlockLines(content, lost.unlocked)).toEqual([]);
     expect(isChronicleRevealed(content, app.store.getState(), "lieu_lunasplendida")).toBe(false);
 
-    const won = app.store.collectMission(prince.instance.id)!;
+    const won = onlyPlaces(app.store.collectMission(prince.instance.id)!);
     expect(unlockLines(content, won.unlocked).map((line) => line.text)).toEqual([`Nouvelle chronique${NBSP}: Lunasplendida`]);
     expect(isChronicleRevealed(content, app.store.getState(), "lieu_lunasplendida")).toBe(true);
   });

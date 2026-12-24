@@ -38,4 +38,8 @@ export const RULES: GameRules = {
   troopLossMinFactor: 0.5,
   // Une mission raccourcie par un consommable dure au moins 5 secondes.
   minBoostedDurationSec: 5,
+
+  // ----- Coffres -----
+  // La couleur d'un coffre suit sa meilleure récompense : l'objet à gagner, ou l'or qu'il contient.
+  chestGold: { bleu: 12, violet: 25, or: 60 },
 };

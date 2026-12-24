@@ -1,7 +1,7 @@
 // Réglages : état des notifications (et accès aux réglages du téléphone), remise à zéro de la partie
 // avec confirmation native, à propos (version).
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Switch, View } from "react-native";
 import Constants from "expo-constants";
 
 import {
@@ -21,7 +21,9 @@ import {
   refreshNotificationPermission,
   requestNotificationPermission,
   resetGame,
+  setChestAnimation,
   useNotificationPermission,
+  usePrefs,
 } from "../state/store";
 import type { NotificationPermissionStatus } from "../state/store";
 import { color, space } from "../theme";
@@ -39,6 +41,7 @@ const STATUS_TONE: Record<NotificationPermissionStatus, string> = {
 export function SettingsScreen(): React.JSX.Element {
   const { pop, resetTo } = useNavActions();
   const toast = useToast();
+  const { chestAnimation } = usePrefs();
   const permission = useNotificationPermission();
   const [resetting, setResetting] = useState(false);
   const mounted = useRef(true);
@@ -124,6 +127,29 @@ export function SettingsScreen(): React.JSX.Element {
         )}
       </Card>
 
+      <SectionHeader title="Coffres" />
+      <Card>
+        <Pressable
+          onPress={() => setChestAnimation(!chestAnimation)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: chestAnimation }}
+          accessibilityLabel="Ouverture animée des coffres"
+          style={styles.switchRow}
+          testID="setting-chest-animation"
+        >
+          <View style={styles.statusTexts}>
+            <AppText variant="bodyStrong">Ouverture animée</AppText>
+            <AppText variant="caption" color={color.parch300}>
+              Sans elle, un appui montre tout de suite les récompenses.
+            </AppText>
+          </View>
+          {/* Le bouton entier bascule : l'interrupteur n'en est que l'image. */}
+          <View style={styles.switch}>
+            <Switch value={chestAnimation} trackColor={{ false: color.ink600, true: color.brass500 }} thumbColor={color.parch100} />
+          </View>
+        </Pressable>
+      </Card>
+
       <SectionHeader title="Partie" />
       <Card>
         <AppText variant="body" color={color.parch300}>
@@ -158,6 +184,8 @@ const styles = StyleSheet.create({
   firstSection: { marginTop: space.s8 },
   statusRow: { flexDirection: "row", alignItems: "flex-start", gap: space.s12 },
   statusTexts: { flex: 1, gap: space.s4 },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: space.s12 },
+  switch: { pointerEvents: "none" },
   action: { marginTop: space.s16 },
   link: { marginTop: space.s4, alignSelf: "flex-start" },
   aboutLine: { marginTop: space.s4 },

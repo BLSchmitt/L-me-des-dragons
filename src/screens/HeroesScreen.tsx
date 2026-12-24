@@ -1,10 +1,10 @@
 // Onglet Héros, en maître-détail : les jetons des héros à gauche (toujours visibles), la fiche du héros
-// choisi à droite. On change de héros d'un appui, sans navigation.
+// choisi à droite, l'inventaire commun en bas. On change de héros d'un appui, sans navigation.
 import React, { useState } from "react";
 import type { Ref } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Vibration, View } from "react-native";
 
-import { AppHeader, AppText, HeroAvatar, HpBar, ScreenFrame } from "../components";
+import { AppHeader, AppText, DragBoard, HeroAvatar, HpBar, ScreenFrame } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
 import { lookup } from "../game/engine";
@@ -12,9 +12,9 @@ import type { HeroDef, HeroId } from "../game/engine";
 import { useNavActions } from "../nav";
 import { collectMission, useGame, useNow } from "../state/store";
 import { border, color, heroPalette, size, space } from "../theme";
-import { CONDITION_COLOR, HeroPanel } from "./HeroPanel";
+import { CONDITION_COLOR, HeroBag, HeroPanel } from "./HeroPanel";
 import { heroConditionView } from "./campView";
-import { HEROES_SUBTITLE } from "./shared";
+import { shortName } from "./teamView";
 
 interface HeroTokenProps {
   def: HeroDef;
@@ -36,14 +36,14 @@ function HeroToken({ def, selected, onSelect }: HeroTokenProps): React.JSX.Eleme
       style={[styles.token, selected && styles.tokenSelected]}
     >
       {selected && <View style={[styles.marker, { backgroundColor: heroPalette(def.id).accent }]} />}
-      <HeroAvatar heroId={def.id} name={def.name} size={56} busy={view.condition === "in_mission"} decorative />
+      <HeroAvatar heroId={def.id} name={def.name} size={44} busy={view.condition === "in_mission"} decorative />
       <AppText
         variant={selected ? "smallStrong" : "small"}
         color={selected ? color.parch100 : color.parch300}
         align="center"
-        numberOfLines={2}
+        numberOfLines={1}
       >
-        {def.name}
+        {shortName(def.name)}
       </AppText>
       <HpBar value={view.hp} max={view.maxHp} />
       <AppText variant="small" color={CONDITION_COLOR[view.condition]} align="center" numberOfLines={1} style={styles.tabular}>
@@ -61,34 +61,37 @@ export interface HeroSplitProps {
   scrollRef?: Ref<ScreenScrollRef>;
 }
 
-/** Colonne de jetons + fiche : le corps commun de l'onglet Héros et de la route `heroDetail`. */
+/** Colonne de jetons, fiche, inventaire commun : le corps commun de l'onglet Héros et de la route `heroDetail`. */
 export function HeroSplit({ heroId, onSelect, onCollect, scrollRef }: HeroSplitProps): React.JSX.Element | null {
   const game = useGame();
   const def = lookup(content.heroes, heroId);
   const hero = lookup(game.heroes, heroId);
   if (def === undefined || hero === undefined) return null;
   return (
-    <View style={styles.split}>
-      <ScrollView style={styles.rail} contentContainerStyle={styles.railContent} showsVerticalScrollIndicator={false}>
-        <View accessibilityRole="tablist" accessibilityLabel="Tes héros">
-          {Object.values(content.heroes).map((other) =>
-            lookup(game.heroes, other.id) === undefined ? null : (
-              <HeroToken key={other.id} def={other} selected={other.id === heroId} onSelect={onSelect} />
-            ),
-          )}
-        </View>
-      </ScrollView>
-      {/* Clé = héros : la fiche d'un autre héros s'ouvre en haut, avec un état local neuf. */}
-      <ScrollView
-        key={heroId}
-        ref={scrollRef}
-        style={styles.panel}
-        contentContainerStyle={styles.panelContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <HeroPanel def={def} hero={hero} onCollect={onCollect} />
-      </ScrollView>
-    </View>
+    <DragBoard onDragStart={() => Platform.OS === "android" && Vibration.vibrate(12)}>
+      <View style={styles.split}>
+        <ScrollView style={styles.rail} contentContainerStyle={styles.railContent} showsVerticalScrollIndicator={false}>
+          <View accessibilityRole="tablist" accessibilityLabel="Tes héros">
+            {Object.values(content.heroes).map((other) =>
+              lookup(game.heroes, other.id) === undefined ? null : (
+                <HeroToken key={other.id} def={other} selected={other.id === heroId} onSelect={onSelect} />
+              ),
+            )}
+          </View>
+        </ScrollView>
+        {/* Clé = héros : la fiche d'un autre héros s'ouvre en haut, avec un état local neuf. */}
+        <ScrollView
+          key={heroId}
+          ref={scrollRef}
+          style={styles.panel}
+          contentContainerStyle={styles.panelContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <HeroPanel def={def} hero={hero} onCollect={onCollect} />
+        </ScrollView>
+      </View>
+      <HeroBag key={`bag-${heroId}`} heroId={heroId} />
+    </DragBoard>
   );
 }
 
@@ -118,14 +121,14 @@ export function HeroesScreen({ scrollRef }: HeroesScreenProps): React.JSX.Elemen
       scroll={false}
       padded={false}
       bottomInset={false}
-      header={<AppHeader large title="Héros" subtitle={HEROES_SUBTITLE} />}
+      header={<AppHeader large title="Héros" />}
     >
       <HeroSplit heroId={heroId} onSelect={select} onCollect={collect} scrollRef={scrollRef} />
     </ScreenFrame>
   );
 }
 
-const RAIL_WIDTH = 88;
+const RAIL_WIDTH = 76;
 
 const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
@@ -135,7 +138,7 @@ const styles = StyleSheet.create({
   token: {
     minHeight: size.touch * 2,
     paddingHorizontal: space.s8,
-    paddingVertical: space.s12,
+    paddingVertical: space.s8,
     alignItems: "center",
     gap: space.s4,
     overflow: "hidden",

@@ -24,6 +24,9 @@ export interface InventedEntry {
 const FICHE_A_GAGNER =
   "Convention de jeu du Jalon 1 : le nom du lieu se voit dès le départ sur le contrat, la fiche se gagne à la première réussite ; l'indice est un texte d'interface, absent du livre.";
 
+/** La convention de jeu commune aux fiches ouvertes au Jalon 2. */
+const FICHE_JALON_2 = "Convention de jeu du Jalon 2 : la fiche s'ouvre par l'histoire, un contrat ou un niveau ; l'indice est un texte d'interface, absent du livre.";
+
 export const INVENTED: InventedEntry[] = [
   // ---------- Inventions (absentes du livre) ----------
   {
@@ -187,6 +190,26 @@ export const INVENTED: InventedEntry[] = [
     pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « D'un point d'eau à l'autre » (p. 22), que le livre situe en forêt.",
   },
 
+  // ---------- Inventions du Jalon 2 : décors ----------
+  {
+    ref: "decor:temple_tempete",
+    nature: "invente",
+    quoi: "Le décor « Le temple sous l'orage » (identifiant d'image et nom lu par le lecteur d'écran).",
+    pourquoi: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le serment sous l'orage » (p. 6-7) et le contrat « Un millier d'autels ».",
+  },
+  {
+    ref: "decor:montagnes",
+    nature: "invente",
+    quoi: "Le décor « Les montagnes » (identifiant d'image et nom lu par le lecteur d'écran).",
+    pourquoi: "Décor de jeu du Jalon 2 : il illustre les chapitres « Franchir l'infranchissable » (p. 7-9) et « Les deux grolls » (p. 53-54).",
+  },
+  {
+    ref: "decor:temple_nuit",
+    nature: "invente",
+    quoi: "Le décor « Le temple de la nuit » (identifiant d'image et nom lu par le lecteur d'écran).",
+    pourquoi: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le Bâtisseur » (p. 12).",
+  },
+
   // ---------- Règles chiffrées du lot « Équipes » (src/data/balance.ts) ----------
   {
     ref: "regle:startingGold",
@@ -272,6 +295,12 @@ export const INVENTED: InventedEntry[] = [
     quoi: "Une mission raccourcie par un consommable dure au moins 5 secondes.",
     pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un plancher technique, pour qu'une mission ne soit jamais instantanée.",
   },
+  {
+    ref: "regle:chestGold",
+    nature: "regle",
+    quoi: "Les coffres de récompense et leurs couleurs : vert, bleu, violet, or. La couleur est celle de la meilleure récompense : la rareté de l'objet encore à gagner (champ `rarity` de src/data/items.ts), ou l'or (12, 25 et 60 pièces).",
+    pourquoi: "Règle absente du livre. Demande de l'auteur (coffre coloré selon la récompense) ; la répartition des objets et les seuils d'or sont des propositions : vert jusqu'à +2, bleu de +2 à +4, violet de +4 à +6, or pour la Relique du culte et la Bénédiction de la nuit (+8).",
+  },
 
   // ---------- Écarts : héros ----------
   {
@@ -343,6 +372,20 @@ export const INVENTED: InventedEntry[] = [
     pourquoi: "Dans le livre (p. 74), la relique est aux mains de sectateurs, lors d'un autre rituel : c'est l'objet qui leur permet de lancer un sort qui n'est pas le leur. Rien ne dit que les ogres en ont une, ni ce qu'elle apporte à qui la porte. Lien objet-contrat inventé (variante possible : aucun objet pour ce contrat).",
   },
 
+  // ---------- Écarts du Jalon 2 : objets de l'histoire de Pierre ----------
+  {
+    ref: "objet:cape_toute_epreuve",
+    nature: "ecart",
+    quoi: "La cape est une armure (+4, coffre violet), gagnée au premier chapitre ; elle ne peut être équipée que par Pierre.",
+    pourquoi: "Dans le livre (p. 9), Pierre met la cape, orgueil de sa famille, avant de repartir vers le temple ; elle n'est la récompense de rien et n'a pas de chiffre. Le bonus et le choix d'en faire un objet exclusif sont des règles de jeu du Jalon 2.",
+  },
+  {
+    ref: "objet:benediction_nuit",
+    nature: "ecart",
+    quoi: "La bénédiction de la déesse de la nuit est un bijou (+8, coffre or), gagné au chapitre « Le Bâtisseur » ; elle ne peut être équipée que par Pierre.",
+    pourquoi: "Dans le livre (p. 12), c'est un don et non un objet : Pierre y gagne de voir un peu dans le noir. En faire un bijou, le chiffrer (autant que la Relique du culte, le meilleur bijou déjà accessible) et en faire un objet exclusif sont des règles de jeu du Jalon 2.",
+  },
+
   // ---------- Écarts : contrats ----------
   {
     ref: "mission:bandits_ravin",
@@ -379,6 +422,62 @@ export const INVENTED: InventedEntry[] = [
     nature: "ecart",
     quoi: "Contrat ouvert aux trois héros, rejouable, sans choix ; il donne la « Relique du culte » ; le texte dit « le culte », sans complément. Lot « Équipes » : une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « Solides » et « En grand nombre » ; décor « Le point d'eau ».",
     pourquoi: "Dans le livre (p. 21-23), c'est un épisode unique de Pierre et de l'inconnue, qui s'achève aux ruines d'Eleniusos : le contrat n'en garde que la traque des ogres, pour laisser la scène des ruines à l'histoire de Pierre. Le livre écrit ici « culte des nuits » (p. 22) et ailleurs « culte des ombres » (p. 19), « assassins du culte » (p. 13) ou « la secte » (p. 10), pour la même organisation. Le jeu dit « le culte » (ogres, relique, « sectateurs » du rituel) et « la secte » (assassins, comme à la p. 10), jamais « culte des nuits », pour ne pas le confondre avec la déesse de la nuit. À trancher par l'auteur : un seul mot dans tout le jeu, ou les deux. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
+  },
+
+  // ---------- Écarts du Jalon 2 : l'histoire de Pierre ----------
+  {
+    ref: "arc:arc_pierre",
+    nature: "ecart",
+    quoi: "L'histoire de Pierre en sept chapitres, tous réservés à Pierre, dans cet ordre ; son titre, « Le marteau et la pierre » ; la ligne « Autels relevés : n / 1 000 ».",
+    pourquoi: "Le titre est celui d'une partie du livre (p. 32) ; le découpage, l'ordre des chapitres 6 et 7 et les contrats à réussir entre deux chapitres sont des choix du jeu. Le compte des autels additionne les réussites du chapitre « L'autel de RustaKuchek » et du contrat « Un millier d'autels » : le livre promet mille autels (p. 7) sans les compter.",
+  },
+  {
+    ref: "mission:pierre_01_serment",
+    nature: "ecart",
+    quoi: "Chapitre 1 de l'histoire de Pierre. Le texte resserre en une seule prière les trois promesses ; le texte d'échec et la réplique finale sur la cape.",
+    pourquoi: "Dans le livre (p. 5-9), Pierre surenchérit trois fois avant que l'éclair ne tombe, puis rentre après trois jours et trois nuits ; le jeu garde l'ordre et la voix (« je »), et regroupe. Le livre ne raconte aucun échec : ici, Pierre se relève et recommence. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:pierre_02_montagnes",
+    nature: "ecart",
+    quoi: "Chapitre 2. La glissade rattrapée par une rafale, l'étape au premier village racontée comme une scène, et le texte d'échec (un sentier effondré).",
+    pourquoi: "Le livre (p. 7-9) dit seulement que le pouvoir de Pierre se réveille dans les montagnes sans qu'il le remarque, puis que la tempête se calme au premier village : la glissade est inventée pour le montrer. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:pierre_03_butin",
+    nature: "ecart",
+    quoi: "Chapitre 3, ouvert par la réussite du contrat « Le camp des gnolls ». Le retour au village devient une mission, avec ses gains en pièces et un texte d'échec (la sangle qui casse) ; le passage à Obscuraluna suit aussitôt.",
+    pourquoi: "Dans le livre (p. 10), la bataille et le butin rendu tiennent en quelques lignes ; le jeu laisse la bataille au contrat. Pierre y reçoit de l'argent, que le jeu compte en or. La rencontre du nécromancien, située entre les deux, est renvoyée à une chronique. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:pierre_04_rustakuchek",
+    nature: "ecart",
+    quoi: "Chapitre 4, ouvert par la réussite du contrat « Le troll des ruines » ; il ouvre le contrat « Un millier d'autels ». Le troll s'y est rendormi ; le compte « neuf cent quatre-vingt-dix-neuf » ; le texte d'échec.",
+    pourquoi: "Dans le livre (p. 11), la rencontre du troll et la réparation du temple forment une seule scène ; le jeu en fait un contrat puis un chapitre, d'où un troll qui se réveille une seconde fois. Le livre ne dit pas que cet autel est le premier des mille : c'est la ligne « Autels relevés » du jeu qui commence là. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:pierre_05_batisseur",
+    nature: "ecart",
+    quoi: "Chapitre 5, ouvert par une réussite du contrat « Un millier d'autels ». Le joueur peut refuser (« Ne pas faire cette mission ») sans rien perdre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte d'échec.",
+    pourquoi: "Dans le livre (p. 12), Pierre accepte, et ce sont les tribuns de la nuit qui se battent avec lui. Le refus est une règle de jeu demandée pour toutes les propositions. Le nom de la déesse de la nuit, provisoire dans le livre, n'est jamais écrit : le jeu garde cette périphrase, et dit « les prêtres de la lune » et « le champion ». Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:pierre_06_grolls",
+    nature: "ecart",
+    quoi: "Chapitre 6, placé entre le temple de la nuit et les ruines d'Eleniusos. Pierre y attend la pluie ; le texte d'échec.",
+    pourquoi: "Dans le livre, l'épisode est raconté bien plus loin (p. 53-54), sans date : sa place dans l'arc est un choix du jeu, à valider par l'auteur. Le livre précise que l'odorat des grolls ne les sert que par temps sec ; le jeu en tire l'idée d'attendre la pluie. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:pierre_07_eleniusos",
+    nature: "ecart",
+    quoi: "Chapitre 7, dernier de l'arc. Le choix « Sauter dans le tas » (plus difficile) ou « S'occuper des tireurs » (plus facile), sans récompense propre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte de réussite du premier choix et le texte d'échec.",
+    pourquoi: "Dans le livre (p. 21-23), c'est l'inconnue qui saute dans la mêlée et Pierre qui s'occupe des tireurs : l'autre option est inventée. Pierre et elle y sont seuls. Le jeu ne dit rien de plus sur l'inconnue, dont l'identité est réservée à la suite. Finir l'arc sur cette scène est un choix du jeu, à valider par l'auteur. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:mille_autels",
+    nature: "ecart",
+    quoi: "Contrat réservé à Pierre et rejouable, ouvert par le chapitre « L'autel de RustaKuchek » ; il ne donne aucun objet. Lot « Équipes » : une équipe de 1 héros, sans bataillon, et 1 consommable au plus ; décor « Le temple sous l'orage ».",
+    pourquoi: "Dans le livre, Pierre promet mille autels (p. 7) et relève d'anciens temples à la lisière des villages (p. 11) : le jeu en fait un contrat qu'on peut refaire. Il se passe toujours à RustaKuchek, faute d'autre village nommé par le livre. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
 
   // ---------- Écarts : fiches de lieu ----------
@@ -423,5 +522,175 @@ export const INVENTED: InventedEntry[] = [
     nature: "ecart",
     quoi: "Fiche composée pour le jeu ; elle nomme les ruines d'Eleniusos ; l'indice et la condition de révélation (réussir « D'un point d'eau à l'autre »).",
     pourquoi: `${FICHE_A_GAGNER} Le livre n'emploie « le territoire du dragon voleur » qu'une fois (p. 21) et ne le décrit pas : la fiche assemble ce que la scène en montre (p. 21-23 : forêt, points d'eau, rivière et ruines au nord-ouest, rencontre de Pierre et de l'inconnue). Elle ne dit pas si le dragon voleur est le dragon du pays cité dans la fiche de Lunasplendida. À trancher : nommer Eleniusos dès maintenant, ou attendre l'histoire de Pierre.`,
+  },
+
+  // ---------- Écarts du Jalon 2 : chroniques ----------
+  {
+    ref: "chronique:lieu_temple_de_zekrom",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 1) ; le titre est une périphrase.",
+    pourquoi: `${FICHE_JALON_2} Le livre ne nomme pas ce temple (p. 6) ; qu'il soit le dernier sanctuaire du dieu vient de la p. 8.`,
+  },
+  {
+    ref: "chronique:lieu_montagnes_bleues",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 2).",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble la réputation des montagnes (p. 7) et la traversée (p. 9).`,
+  },
+  {
+    ref: "chronique:chr_obscuraluna",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 3).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 10 ; les signes par lesquels la guilde se comprend viennent des p. 52 et 71.`,
+  },
+  {
+    ref: "chronique:chr_anciens_temples",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 4) ; la fiche est rangée dans les lieux.",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 11 : des tas de roche que les habitants ne s'expliquent plus.`,
+  },
+  {
+    ref: "chronique:lieu_temple_de_la_nuit",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 5) ; le titre est une périphrase.",
+    pourquoi: `${FICHE_JALON_2} Le livre ne nomme ni le temple ni la ville (p. 12).`,
+  },
+  {
+    ref: "chronique:lieu_ville_des_pretres_du_soleil",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 6) ; le titre est une périphrase.",
+    pourquoi: `${FICHE_JALON_2} Le livre ne nomme pas cette ville du nord-ouest (p. 53).`,
+  },
+  {
+    ref: "chronique:lieu_ruines_eleniusos",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 7) ; les ruines sont dites sur les terres du dragon voleur.",
+    pourquoi: `${FICHE_JALON_2} Le livre situe la scène de la forêt chez le dragon voleur (p. 21) et les ruines au nord-ouest, vers la rivière (p. 22) : le rapprochement est déduit.`,
+  },
+  {
+    ref: "chronique:chr_serment",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 1).",
+    pourquoi: `${FICHE_JALON_2} Le texte récapitule les trois promesses des p. 6 et 7.`,
+  },
+  {
+    ref: "chronique:chr_gnolls",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir « Le camp des gnolls »).",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble l'attaque du camp (p. 10) et la description des gnolls (p. 74).`,
+  },
+  {
+    ref: "chronique:chr_necromancien",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 3) ; le silence de Pierre, et l'annonce que l'histoire n'est pas finie.",
+    pourquoi: `${FICHE_JALON_2} Le livre ne lui consacre que deux phrases (p. 10), sans raconter l'issue : la fiche reste en attente de la suite.`,
+  },
+  {
+    ref: "chronique:chr_vent_de_face",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 4) ; la fiche est rangée dans les personnages.",
+    pourquoi: `${FICHE_JALON_2} Le livre en fait une courte scène (p. 11), après la séparation d'avec la Chamane.`,
+  },
+  {
+    ref: "chronique:chr_lothaire",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir « Les golems de sable », ou le Prince au niveau 2) ; le frère est dit retrouvé.",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 15, 16 et 34. Le livre laisse planer le doute sur ce qui lui est arrivé : la fiche aussi.`,
+  },
+  {
+    ref: "chronique:chr_ulbear",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir deux fois « Les golems de sable », ou le Prince au niveau 3).",
+    pourquoi: `${FICHE_JALON_2} Le texte résume la légende de la p. 17, sans nommer le pays, dont la graphie n'est pas arrêtée.`,
+  },
+  {
+    ref: "chronique:chr_deux_soeurs",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (la Chamane au niveau 3).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit les p. 13 et 14. Dans le livre, la Chamane cache la mort de sa jumelle à Pierre (p. 10) : la fiche n'est donc pas liée à l'histoire de Pierre, et dit seulement qu'une seule a continué. À valider par l'auteur.`,
+  },
+  {
+    ref: "chronique:chr_grolls",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 6).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit les p. 53 et 54.`,
+  },
+  {
+    ref: "chronique:chr_inconnue",
+    nature: "ecart",
+    quoi: "Le titre « L'inconnue de la forêt » est une périphrase ; l'indice et la condition de révélation (chapitre 7).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit les p. 21 à 23 et s'arrête à ce que Pierre a vu ; l'identité de l'inconnue est réservée à la suite.`,
+  },
+  {
+    ref: "chronique:chr_zekrom",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 1).",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 8, 9 et 12 (un dieu qui ne venge que les injustices).`,
+  },
+  {
+    ref: "chronique:chr_deesse_de_la_nuit",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 5) ; la déesse de la nuit n'est pas nommée.",
+    pourquoi: `${FICHE_JALON_2} Le nom de la p. 12 est provisoire, l'auteur l'a noté : le jeu attend le nom définitif.`,
+  },
+  {
+    ref: "chronique:chr_temple_des_tempetes",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 6).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit les p. 53 et 54 ; « quelqu'un à revoir » reste sans nom, comme dans le livre.`,
+  },
+  {
+    ref: "chronique:chr_culte",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir « Rituel dans la clairière »).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 20 et dit « le culte », sans complément ; il ne dit pas qui le dirige.`,
+  },
+  {
+    ref: "chronique:chr_double_rituel",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir « Rituel dans la clairière », quel que soit le choix).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 20. Dans le livre, il faut avoir observé pour comprendre : le jeu ne l'exige pas, pour qu'aucune fiche ne se perde.`,
+  },
+  {
+    ref: "chronique:chr_pieces_manquantes",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 7).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 23 : des informations incomplètes, et chacun repart de son côté.`,
+  },
+  {
+    ref: "chronique:chr_magie_du_vent",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 2).",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble la p. 80 (la magie du vent) et la p. 9 (Pierre ne s'aperçoit de rien).`,
+  },
+  {
+    ref: "chronique:chr_dragon_du_pays",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir « Les assassins de la secte »).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 36 ; il dit que la guilde paierait pour connaître le nom du dragon, sans donner ce nom.`,
+  },
+  {
+    ref: "chronique:chr_chevaliers_dragons",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (réussir deux fois « Les assassins de la secte »).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 24 et ne nomme aucun des sept chevaliers.`,
+  },
+  {
+    ref: "chronique:chr_chamanisme",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (la Chamane au niveau 2).",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 3 (le fil de cuivre et les crampons) et 69 (le prix du chamanisme).`,
+  },
+  {
+    ref: "chronique:chr_necromancie",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 3).",
+    pourquoi: `${FICHE_JALON_2} Le texte suit la p. 70 ; il s'ouvre avec la fiche du nécromancien.`,
+  },
+  {
+    ref: "chronique:chr_contrecoup",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (un héros au niveau 2).",
+    pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 68 à 71.`,
   },
 ];

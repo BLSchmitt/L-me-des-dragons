@@ -39,6 +39,13 @@ const J0_IDS = ["bandits_ravin", "troll_montagne", "culte_ombres"];
 const J1_IDS = ["golems_de_sable", "assassins_secte", "ogres_points_eau"];
 const T0 = 1_800_000_000_000;
 
+/** Les six contrats ouverts dès le départ. (`mille_autels`, ouvert par l'histoire : jalon2.test.ts.) */
+const OPEN_IDS = ["bandits_ravin", "golems_de_sable", "troll_montagne", "assassins_secte", "culte_ombres", "ogres_points_eau"];
+const OPEN_CONTRACTS = CONTRACTS.filter((m) => OPEN_IDS.includes(m.id));
+/** Les sept fiches du Jalon 1, en tête de liste ; celles que les mêmes contrats ouvrent en plus : jalon2.test.ts. */
+const PLACES = CHRONICLES.slice(0, 7);
+const placesAmong = (ids: string[]) => ids.filter((id) => PLACES.some((place) => place.id === id));
+
 /** Joue une mission jusqu'à la collecte. `roll` = tirage du hasard (0 : réussite assurée ; 0,999 : échec assuré). */
 function play(state: GameState, missionId: string, heroId: string, optionId: string | null, roll: number, now = T0) {
   const started = startMission(content, state, missionId, heroId, optionId, now, () => roll);
@@ -63,16 +70,15 @@ describe("Jalon 1 — table des valeurs arrêtées par le lead (JALON1.md §2)",
   });
 
   it("objets : emplacement, bonus, nom affiché", () => {
-    expect(ITEMS.slice(6).map((i) => [i.id, i.slot, i.powerBonus, i.name])).toEqual([
+    expect(ITEMS.slice(6, 9).map((i) => [i.id, i.slot, i.powerBonus, i.name])).toEqual([
       ["dent_de_golem", "trinket", 3, "Dent de golem"],
       ["poignard_fiole", "weapon", 4, "Poignard à fiole"],
       ["relique_du_culte", "trinket", 8, "Relique du culte"],
     ]);
-    expect(ITEMS).toHaveLength(9);
   });
 
   it("échelle des bijoux après ce jalon : gant +2, dent +3, fiole +4, totem +6, relique +8", () => {
-    const trinkets = ITEMS.filter((i) => i.slot === "trinket").sort((a, b) => a.powerBonus - b.powerBonus);
+    const trinkets = ITEMS.slice(0, 9).filter((i) => i.slot === "trinket").sort((a, b) => a.powerBonus - b.powerBonus);
     expect(trinkets.map((i) => [i.id, i.powerBonus])).toEqual([
       ["gant_cuivre", 2],
       ["dent_de_golem", 3],
@@ -92,10 +98,10 @@ describe("Jalon 1 — table des valeurs arrêtées par le lead (JALON1.md §2)",
     ]);
   });
 
-  it("ordre d'affichage de CONTRACTS : les gnolls en tête, puis du plus facile au plus difficile", () => {
-    expect(CONTRACTS.map((m) => m.id)).toEqual(["bandits_ravin", "golems_de_sable", "troll_montagne", "assassins_secte", "culte_ombres", "ogres_points_eau"]);
-    expect(Object.keys(content.missions)).toEqual(CONTRACTS.map((m) => m.id));
-    const difficulties = CONTRACTS.map((m) => m.difficulty);
+  it("ordre d'affichage de OPEN_CONTRACTS : les gnolls en tête, puis du plus facile au plus difficile", () => {
+    expect(CONTRACTS.slice(0, 6).map((m) => m.id)).toEqual(OPEN_IDS);
+    expect(Object.keys(content.missions).slice(0, 6)).toEqual(OPEN_IDS);
+    const difficulties = OPEN_CONTRACTS.map((m) => m.difficulty);
     expect(difficulties).toEqual([...difficulties].sort((a, b) => a - b));
   });
 
@@ -247,7 +253,7 @@ describe("Jalon 1 — équilibrage : aucun nouveau contrat ne domine (règles du
 
 describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu par contrat", () => {
   it("les sept fiches : id, titre, mission qui la révèle", () => {
-    const rows = CHRONICLES.map((c) => [c.id, c.category, c.title, c.revealedWhen ?? null]);
+    const rows = PLACES.map((c) => [c.id, c.category, c.title, c.revealedWhen ?? null]);
     expect(rows).toEqual([
       ["chr_pays_de_pierre", "lieu", "Le pays de Pierre", null],
       ["lieu_route_des_messagers", "lieu", "La route des Messagers", { type: "missionSucceeded", missionId: "bandits_ravin" }],
@@ -258,12 +264,11 @@ describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu 
       ["lieu_territoire_dragon_voleur", "lieu", "Le territoire du dragon voleur", { type: "missionSucceeded", missionId: "ogres_points_eau" }],
     ]);
     expect(Object.keys(content.chronicles)).toEqual(CHRONICLES.map((c) => c.id));
-    expect(chroniclesOfCategory(content, "lieu")).toHaveLength(7);
-    for (const category of ["personnage", "culte", "magie"] as const) expect(chroniclesOfCategory(content, category)).toEqual([]);
+    expect(chroniclesOfCategory(content, "lieu").slice(0, 7)).toEqual(PLACES); // en tête de leur catégorie
   });
 
   it("chaque contrat a un locationId qui désigne une chronique « lieu »", () => {
-    expect(CONTRACTS.map((m) => [m.id, m.locationId])).toEqual([
+    expect(OPEN_CONTRACTS.map((m) => [m.id, m.locationId])).toEqual([
       ["bandits_ravin", "lieu_route_des_messagers"],
       ["golems_de_sable", "lieu_plaines"],
       ["troll_montagne", "lieu_rustakuchek"],
@@ -271,7 +276,7 @@ describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu 
       ["culte_ombres", "lieu_clairiere_en_creux"],
       ["ogres_points_eau", "lieu_territoire_dragon_voleur"],
     ]);
-    for (const mission of CONTRACTS) {
+    for (const mission of OPEN_CONTRACTS) {
       const place = missionLocation(content, mission.id);
       expect(place?.category).toBe("lieu");
       expect(place?.id).toBe(mission.locationId);
@@ -279,8 +284,8 @@ describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu 
   });
 
   it("chaque lieu, hors « Le pays de Pierre », est le lieu d'UN contrat et se révèle par la réussite de CE contrat (une fois suffit)", () => {
-    for (const chronicle of CHRONICLES) {
-      const missions = CONTRACTS.filter((m) => m.locationId === chronicle.id);
+    for (const chronicle of PLACES) {
+      const missions = OPEN_CONTRACTS.filter((m) => m.locationId === chronicle.id);
       if (chronicle.id === "chr_pays_de_pierre") {
         expect(missions).toEqual([]);
         expect(chronicle.revealedWhen).toBeUndefined();
@@ -294,18 +299,18 @@ describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu 
   });
 
   it("les fiches suivent l'ordre des contrats (les fiches verrouillées se lisent du plus facile au plus difficile)", () => {
-    expect(CHRONICLES.slice(1).map((c) => c.id)).toEqual(CONTRACTS.map((m) => m.locationId));
+    expect(PLACES.slice(1).map((c) => c.id)).toEqual(OPEN_CONTRACTS.map((m) => m.locationId));
   });
 
-  it("partie neuve : seule « Le pays de Pierre » est lisible ; les six autres attendent leur contrat", () => {
+  it("partie neuve : seule « Le pays de Pierre » est lisible ; toutes les autres attendent", () => {
     const state = newGame(content);
     expect(revealedChronicles(content, state).map((c) => c.id)).toEqual(["chr_pays_de_pierre"]);
     for (const chronicle of CHRONICLES.slice(1)) expect(isChronicleRevealed(content, state, chronicle.id)).toBe(false);
   });
 
   it("indice d'une fiche verrouillée : il tutoie et nomme le contrat à réussir, entre guillemets", () => {
-    for (const chronicle of CHRONICLES.slice(1)) {
-      const mission = CONTRACTS.find((m) => m.locationId === chronicle.id)!;
+    for (const chronicle of PLACES.slice(1)) {
+      const mission = OPEN_CONTRACTS.find((m) => m.locationId === chronicle.id)!;
       expect(chronicle.hint).toBe(`Réussis le contrat «\u00A0${mission.name}\u00A0».`);
       // L'écran affiche « Indice : … » devant, et « ??? » à la place du titre : l'indice ne doit ni
       // commencer par « Indice », ni donner le titre de la fiche.
@@ -316,9 +321,9 @@ describe("Jalon 1 — lieux : sept chroniques de catégorie « lieu », un lieu 
 });
 
 describe("Jalon 1 — révélation par la réussite de SA mission, objet donné une seule fois (inventaire commun)", () => {
-  const cases = CONTRACTS.flatMap((mission) => HERO_IDS.map((heroId): [string, string] => [mission.id, heroId]));
+  const cases = OPEN_CONTRACTS.flatMap((mission) => HERO_IDS.map((heroId): [string, string] => [mission.id, heroId]));
 
-  it.each(cases)("%s réussi par %s : l'objet du contrat et la fiche de son lieu, rien d'autre", (missionId, heroId) => {
+  it.each(cases)("%s réussi par %s : l'objet du contrat et la fiche de son lieu, aucun autre lieu", (missionId, heroId) => {
     const mission = content.missions[missionId];
     const { state, result } = play(newGame(content), missionId, heroId, anyOption(mission), 0);
     expect(result.success).toBe(true);
@@ -326,8 +331,9 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
     expect(result.goldGained).toBe(mission.goldReward);
     expect(result.itemsGained).toEqual([mission.itemReward]);
     expect(result.duplicateItem).toBeNull();
-    expect(result.unlocked).toEqual({ missionIds: [], chronicleIds: [mission.locationId] });
-    expect(revealedChronicles(content, state).map((c) => c.id)).toEqual(["chr_pays_de_pierre", mission.locationId]);
+    expect(result.unlocked.missionIds).toEqual([]);
+    expect(placesAmong(result.unlocked.chronicleIds)).toEqual([mission.locationId]);
+    expect(placesAmong(revealedChronicles(content, state).map((c) => c.id))).toEqual(["chr_pays_de_pierre", mission.locationId]);
     expect(state.inventory[mission.itemReward!]).toBe(1);
     expect(state.gold).toBe(33 + mission.goldReward);
     expect(checkInvariants(content, state)).toEqual([]);
@@ -356,10 +362,11 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
   });
 
   it("deuxième réussite du même héros : pas de doublon d'objet (« déjà obtenu »), pas de nouvelle fiche", () => {
-    for (const mission of CONTRACTS) {
+    for (const mission of OPEN_CONTRACTS) {
       const first = play(newGame(content), mission.id, "prince", anyOption(mission), 0);
       const second = play(first.state, mission.id, "prince", anyOption(mission), 0, T0 + 600_000);
-      expect(second.result).toMatchObject({ success: true, itemsGained: [], duplicateItem: mission.itemReward, unlocked: { missionIds: [], chronicleIds: [] } });
+      expect(second.result).toMatchObject({ success: true, itemsGained: [], duplicateItem: mission.itemReward, unlocked: { missionIds: [] } });
+      expect(placesAmong(second.result.unlocked.chronicleIds)).toEqual([]);
       expect(second.state.inventory[mission.itemReward!]).toBe(1);
       expect(second.state.stats[mission.id].successes).toBe(2);
     }
@@ -367,10 +374,11 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
 
   it("l'objet est donné UNE SEULE FOIS, quel que soit le héros (inventaire commun) : un autre héros ne le reçoit pas à son tour", () => {
     // Remplace la règle du Jalon 1 « une fois par héros » : l'équipe n'a qu'un inventaire.
-    for (const mission of CONTRACTS) {
+    for (const mission of OPEN_CONTRACTS) {
       const first = play(newGame(content), mission.id, "pierre", anyOption(mission), 0);
       const second = play(first.state, mission.id, "chamane", anyOption(mission), 0, T0 + 600_000);
-      expect(second.result).toMatchObject({ itemsGained: [], duplicateItem: mission.itemReward, unlocked: { missionIds: [], chronicleIds: [] } });
+      expect(second.result).toMatchObject({ itemsGained: [], duplicateItem: mission.itemReward, unlocked: { missionIds: [] } });
+      expect(placesAmong(second.result.unlocked.chronicleIds)).toEqual([]);
       expect(second.state.inventory[mission.itemReward!]).toBe(1);
       expect(isChronicleRevealed(content, second.state, mission.locationId!)).toBe(true);
     }
@@ -379,11 +387,11 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
   it("tout réussir une fois : les sept fiches sont lisibles, l'inventaire commun contient les six objets des contrats", () => {
     let state = newGame(content);
     let now = T0;
-    for (const mission of CONTRACTS) {
+    for (const mission of OPEN_CONTRACTS) {
       state = play(state, mission.id, "prince", anyOption(mission), 0, now).state;
       now += 600_000;
     }
-    expect(revealedChronicles(content, state).map((c) => c.id)).toEqual(CHRONICLES.map((c) => c.id));
+    expect(placesAmong(revealedChronicles(content, state).map((c) => c.id))).toEqual(PLACES.map((c) => c.id));
     expect(state.inventory).toEqual({
       marteau_fer: 1,
       gant_cuivre: 1,
@@ -395,7 +403,7 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
       fiole_poison: 1,
       relique_du_culte: 1,
     });
-    expect(state.gold).toBe(33 + CONTRACTS.reduce((sum, m) => sum + m.goldReward, 0));
+    expect(state.gold).toBe(33 + OPEN_CONTRACTS.reduce((sum, m) => sum + m.goldReward, 0));
     expect(checkInvariants(content, state)).toEqual([]);
   });
 
@@ -403,7 +411,7 @@ describe("Jalon 1 — révélation par la réussite de SA mission, objet donné 
     const started = startMission(content, newGame(content), "ogres_points_eau", "prince", null, T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     expect(started.instance.endTime).toBe(T0 + 120_000);
-    for (const mission of CONTRACTS) expect(checkStart(content, started.state, mission.id, "prince", anyOption(mission), T0)).toBe("hero_busy");
+    for (const mission of OPEN_CONTRACTS) expect(checkStart(content, started.state, mission.id, "prince", anyOption(mission), T0)).toBe("hero_busy");
     expect(eligibleHeroes(content, started.state, "ogres_points_eau", T0)).toEqual(["pierre", "chamane"]);
   });
 });
@@ -467,9 +475,10 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
         "scenes.oasis.name",
       ]),
     );
-    // 3 héros × 2 + 9 objets × 2 + 7 fiches × 2 + 6 indices + 6 contrats × 2 + 2 questions + 5 libellés d'options.
-    // Lot « Équipes » : 4 caractéristiques × 2 + 7 capacités × 2 + 3 bataillons × 2 (nom, nom d'une unité) + 3 consommables × 2 + 6 décors.
-    expect(texts).toHaveLength(6 + 18 + 14 + 6 + 12 + 2 + 5 + (8 + 14 + 6 + 6 + 6));
+    // 3 héros × 2 + 11 objets × 2 + 35 fiches × 2 + 34 indices + 7 contrats × 2 + 2 questions + 5 libellés d'options.
+    // Lot « Équipes » : 4 caractéristiques × 2 + 7 capacités × 2 + 3 bataillons × 2 (nom, nom d'une unité) + 3 consommables × 2 + 9 décors.
+    // Jalon 2 : 7 chapitres × 5 (nom, description, introduction, réussite, échec) + 2 questions + 4 options + 1 texte d'option + 1 titre d'arc.
+    expect(texts).toHaveLength(6 + 22 + 70 + 34 + 14 + 2 + 5 + (8 + 14 + 6 + 6 + 9) + (35 + 2 + 4 + 1 + 1));
     expect(paths.some((path) => /\.(id|origin|kind|slot|category|locationId|itemReward|missionId|type)$/.test(path))).toBe(false);
   });
 
@@ -502,7 +511,7 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
   // PROPER (noms du livre que le jeu emploie, à faire valider par l'auteur), soit un mot commun en tête
   // de phrase, de paragraphe ou de citation (liste OPENERS). Un nom du livre absent de PROPER ne peut
   // donc entrer dans un texte du jeu sans faire échouer ce test.
-  const PROPER = ["Chamane", "Charpentier", "Dieu", "Eleniusos", "Fioles", "Lunasplendida", "Messagers", "Obscuraluna", "Pierre", "Prince", "RustaKuchek", "Tempête", "Zékrom", "Épée"];
+  const PROPER = ["Bleues", "Bâtisseur", "Chamane", "Charpentier", "Dieu", "Eleniusos", "Fioles", "Lothaire", "Lunasplendida", "Messagers", "Obscuraluna", "Pierre", "Prince", "RustaKuchek", "Tempête", "Ulbear", "Zékrom", "Épée"];
   // Mots communs relevés en tête de phrase, de titre ou de citation (« C », « D », « L », « S » : élisions).
   const OPENERS: string[] = [
     "Alors", "Armure", "Attaquer", "Au", "C", "Ce", "Comment", "Cuir", "D", "Dans", "Dent", "Derrière", "Des",
@@ -512,6 +521,10 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
     // Lot « Équipes » : caractéristiques, capacités, bataillons, consommables.
     "Apprentis", "Archers", "Bandages", "Brise", "Chaque", "De", "Duelliste", "En", "Fantassins", "Foudre", "Furtifs", "Général", "Huile",
     "Leurs", "Mur", "Parchemin", "Pisteurs", "Qui", "Ses", "Solides", "Éclats",
+    // Jalon 2 : chapitres de Pierre, chroniques, deux objets.
+    "Accepter", "Amène", "Appeler", "Après", "Aujourd", "Aux", "Avant", "Bientôt", "Bénédiction", "Cape", "Cela", "Celui", "Cette", "Ceux", "Chacun",
+    "Dessous", "Deux", "Devant", "Elles", "Ensuite", "Et", "Flèches", "Franchir", "J", "Je", "Leur", "Par", "Personne", "Plus",
+    "Restent", "Rien", "Sa", "Sauter", "Sept", "Son", "Surtout", "Tous", "Tout", "Toute", "Trois", "Voilà",
   ];
 
   /** Mots à majuscule d'un texte, avec leur place : en tête (de texte, de phrase, de paragraphe, de citation) ou non. */
@@ -565,11 +578,15 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
   });
 
   it("mots réservés à la suite de l'histoire : absents des textes affichés", () => {
-    const RESERVED = /druide?|s(œ|oe)ur|jumelle/i;
+    // La sœur de la Chamane n'est dite que dans SA fiche, ouverte par son niveau (jamais par l'arc de Pierre,
+    // à qui elle la cache : livre p. 10). « Frères et sœurs » : la famille de Pierre.
+    const ALLOWED = ["chronicles.chr_deux_soeurs.title", "chronicles.chr_deux_soeurs.text"];
+    const RESERVED = /druide?|(?<!frères et )s(œ|oe)ur|jumelle/i;
     expect(RESERVED.test("la Druide")).toBe(true);
     expect(RESERVED.test("sa sœur")).toBe(true);
+    expect(RESERVED.test("mes frères et sœurs")).toBe(false);
     const hits = displayedTexts(content).filter(([, text]) => RESERVED.test(text)).map(([path]) => path);
-    expect(hits).toEqual([]);
+    expect(hits).toEqual(ALLOWED);
     expect(content.chronicles.lieu_territoire_dragon_voleur.text).toContain("une inconnue");
   });
 
@@ -605,7 +622,7 @@ describe("Jalon 1 — mots interdits et noms propres", () => {
 });
 
 describe("Jalon 1 — longueur et voix des textes", () => {
-  it("fiches de lieu : 50 à 90 mots environ (borne large : 45 à 95), troisième personne", () => {
+  it("fiches : 50 à 90 mots environ (borne large : 45 à 95), troisième personne", () => {
     for (const chronicle of CHRONICLES) {
       const words = wordCount(chronicle.text);
       if (words < 45 || words > 95) throw new Error(`${chronicle.id} : ${words} mots`);
@@ -636,7 +653,7 @@ describe("Jalon 1 — longueur et voix des textes", () => {
   });
 
   it("noms affichés : courts, sans point final, tous différents", () => {
-    const names = [...CONTRACTS.map((m) => m.name), ...ITEMS.map((i) => i.name), ...CHRONICLES.map((c) => c.title)];
+    const names = [...Object.values(content.missions).map((m) => m.name), ...ITEMS.map((i) => i.name), ...CHRONICLES.map((c) => c.title)];
     for (const name of names) {
       expect(name.length).toBeLessThanOrEqual(32);
       expect(/[.!?]$/.test(name)).toBe(false);
@@ -680,14 +697,14 @@ describe("Jalon 1 — longueur et voix des textes", () => {
   it("« Les plaines » ne reçoivent aucun nom de pays ; les ogres sont ceux « du culte », sans complément", () => {
     expect(content.chronicles.lieu_plaines.title).toBe("Les plaines");
     expect(/plaines? d['e]/i.test(allStrings(content).join("\n"))).toBe(false);
-    expect(content.missions.ogres_points_eau.description).toContain("ogres du culte vont");
+    expect(content.missions.ogres_points_eau.description).toContain("ogres du culte traversent");
     expect(/culte des (nuits|ombres)/i.test(displayedTexts(content).map(([, text]) => text).join("\n"))).toBe(false);
   });
 });
 
 describe("Jalon 1 — provenance : la page du livre relue pour chaque élément nouveau ou retouché", () => {
   it("contrats", () => {
-    expect(CONTRACTS.map((m) => [m.id, m.origin])).toEqual([
+    expect(OPEN_CONTRACTS.map((m) => [m.id, m.origin])).toEqual([
       ["bandits_ravin", { livre: 10 }],
       ["golems_de_sable", { livre: 17 }],
       ["troll_montagne", { livre: 11 }],
@@ -707,7 +724,7 @@ describe("Jalon 1 — provenance : la page du livre relue pour chaque élément 
   });
 
   it("fiches de lieu", () => {
-    expect(CHRONICLES.map((c) => [c.id, c.origin])).toEqual([
+    expect(PLACES.map((c) => [c.id, c.origin])).toEqual([
       ["chr_pays_de_pierre", { livre: 8 }],
       ["lieu_route_des_messagers", { livre: 10 }],
       ["lieu_plaines", { livre: 16 }],

@@ -12,12 +12,15 @@ export interface Prefs {
   notifPermissionAsked: boolean;
   /** Le joueur a masqué la bannière « Notifications désactivées » de l'Accueil. */
   notifBannerDismissed: boolean;
+  /** Ouverture animée des coffres (secousse, éclat). Désactivée : un appui montre tout de suite les récompenses. */
+  chestAnimation: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = Object.freeze({
   seenChronicleIds: Object.freeze([] as string[]) as string[],
   notifPermissionAsked: false,
   notifBannerDismissed: false,
+  chestAnimation: true,
 });
 
 /** Garde-fou contre une liste abîmée ou démesurée (le contenu compte quelques dizaines de chroniques). */
@@ -56,6 +59,7 @@ export function parsePrefs(raw: string | null | undefined): Prefs {
     seenChronicleIds: cleanIds(source.seenChronicleIds),
     notifPermissionAsked: source.notifPermissionAsked === true,
     notifBannerDismissed: source.notifBannerDismissed === true,
+    chestAnimation: source.chestAnimation !== false,
   };
 }
 
@@ -64,6 +68,7 @@ export function serializePrefs(prefs: Prefs): string {
     seenChronicleIds: prefs.seenChronicleIds,
     notifPermissionAsked: prefs.notifPermissionAsked,
     notifBannerDismissed: prefs.notifBannerDismissed,
+    chestAnimation: prefs.chestAnimation,
   });
 }
 
@@ -75,7 +80,8 @@ function samePrefs(a: Prefs, b: Prefs): boolean {
   return (
     sameIds(a.seenChronicleIds, b.seenChronicleIds) &&
     a.notifPermissionAsked === b.notifPermissionAsked &&
-    a.notifBannerDismissed === b.notifBannerDismissed
+    a.notifBannerDismissed === b.notifBannerDismissed &&
+    a.chestAnimation === b.chestAnimation
   );
 }
 
@@ -87,6 +93,7 @@ export function applyPrefsPatch(prefs: Prefs, patch: Partial<Prefs>): Prefs {
       typeof patch.notifPermissionAsked === "boolean" ? patch.notifPermissionAsked : prefs.notifPermissionAsked,
     notifBannerDismissed:
       typeof patch.notifBannerDismissed === "boolean" ? patch.notifBannerDismissed : prefs.notifBannerDismissed,
+    chestAnimation: typeof patch.chestAnimation === "boolean" ? patch.chestAnimation : prefs.chestAnimation,
   };
   return samePrefs(prefs, next) ? prefs : next;
 }
@@ -98,7 +105,8 @@ export function withChroniclesSeen(prefs: Prefs, ids: readonly string[]): Prefs 
 
 /**
  * Préférences après « Réinitialiser la partie » : tout repart de zéro, SAUF la mémoire de la demande
- * de permission (on ne redemande pas une permission système parce que la partie recommence).
+ * de permission (on ne redemande pas une permission système parce que la partie recommence) et les
+ * réglages d'affichage.
  */
 export function prefsForNewGame(prefs: Prefs): Prefs {
   return applyPrefsPatch(prefs, { seenChronicleIds: [], notifBannerDismissed: false });

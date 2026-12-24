@@ -94,9 +94,10 @@ describe("identifiants gelés (clés de sauvegarde : ne jamais renommer ni retir
     expect(content.missions.culte_ombres.choice?.options.map((o) => o.id)).toEqual(["intervenir", "observer", "ignorer"]);
   });
 
-  it("« ignorer » est l'option de refus de culte_ombres, et c'est la seule option de refus du jeu", () => {
+  it("« ignorer » est l'option de refus de culte_ombres, et la seule des contrats ; le chapitre « Le Bâtisseur » a la même (règle A2)", () => {
     const refusals = Object.values(content.missions).flatMap((m) => (m.choice?.options ?? []).filter((o) => o.decline).map((o) => `${m.id}/${o.id}`));
-    expect(refusals).toEqual(["culte_ombres/ignorer"]);
+    expect(refusals).toEqual(["culte_ombres/ignorer", "pierre_05_batisseur/ignorer"]);
+    expect(declineOption(content.missions.pierre_05_batisseur)).toEqual(declineOption(content.missions.culte_ombres));
     expect(declineOption(content.missions.culte_ombres)).toEqual({ id: "ignorer", label: "Ne pas faire cette mission", decline: true });
     expect(launchOptions(content.missions.culte_ombres).map((o) => o.id)).toEqual(["intervenir", "observer"]);
   });
@@ -188,13 +189,12 @@ describe("chiffres du Jalon 0 : aucun n'est modifié (une seule exception décid
     expect(CONTRACTS.map((m) => m.id).filter((id) => J0_CONTRACT_IDS.includes(id))).toEqual(J0_CONTRACT_IDS);
   });
 
-  it("le Jalon 1 s'arrête aux contrats et aux lieux : ni mission d'histoire, ni arc, ni condition d'accès, ni héros imposé", () => {
-    expect(STORY_MISSIONS).toEqual([]);
-    expect(ARCS).toEqual([]);
-    expect(content.arcs).toEqual([]);
-    expect(Object.values(content.missions).every((m) => m.kind === "contrat")).toBe(true);
-    expect(CHRONICLES.every((c) => c.category === "lieu")).toBe(true);
-    for (const mission of Object.values(content.missions)) {
+  it("les six contrats des Jalons 0 et 1 restent libres : ni condition d'accès, ni héros imposé, ni effet, ni texte de chapitre", () => {
+    const open = CONTRACTS.filter((m) => m.id !== "mille_autels");
+    expect(open.map((m) => m.id)).toEqual([...J0_CONTRACT_IDS, "golems_de_sable", "assassins_secte", "ogres_points_eau"].sort((x, y) => CONTRACTS.findIndex((m) => m.id === x) - CONTRACTS.findIndex((m) => m.id === y)));
+    expect(open).toHaveLength(6);
+    for (const mission of open) {
+      expect(mission.kind).toBe("contrat");
       expect(mission.requires).toBeUndefined();
       expect(mission.requiredHeroId).toBeUndefined();
       expect(mission.intro).toBeUndefined();
@@ -205,7 +205,7 @@ describe("chiffres du Jalon 0 : aucun n'est modifié (une seule exception décid
 
 describe("textes du Jalon 0 : figés, avec les retouches voulues du Jalon 1 (JALON1.md §3)", () => {
   // À mettre à jour quand un lot corrige volontairement un texte. Retouches du Jalon 1, livre à l'appui :
-  //  - marteau_fer : nom « Fidèle marteau » (p. 9 : « son fidèle marteau (un long héritage) ») et description ;
+  //  - marteau_fer : nom « Fidèle marteau » (p. 9) et description ;
   //  - totem_tempete : description neutre, qui ne dit plus d'où vient le totem (voir le registre) ;
   //  - bandits_ravin : « Les villageois réclament de l'aide » (absent du livre) laisse la place à la route
   //    des Messagers et à la mise en déroute (p. 10) ;
@@ -388,8 +388,8 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
       expect(missionStatus(content, state, id)).toBe("available");
       expect(eligibleHeroes(content, state, id, T0)).toEqual(["pierre", "chamane", "prince"]);
     }
-    // Seule fiche lisible d'emblée : « Le pays de Pierre ».
-    expect(unlockSnapshot(content, state)).toEqual({ missionIds: ids, chronicleIds: ["chr_pays_de_pierre"] });
+    // Seule fiche lisible d'emblée : « Le pays de Pierre ». Seul chapitre ouvert : le premier.
+    expect(unlockSnapshot(content, state)).toEqual({ missionIds: [...ids, "pierre_01_serment"], chronicleIds: ["chr_pays_de_pierre"] });
   });
 
   it("chance affichée : 83 %, bande « favorable » ; durée : 30 s", () => {
@@ -431,7 +431,7 @@ describe("parcours de test officiel : gnolls, de nuit, Pierre", () => {
       levelAfter: 1,
       xpAfter: 20,
       leveledUp: false,
-      unlocked: { missionIds: [], chronicleIds: ["lieu_route_des_messagers"] },
+      unlocked: { missionIds: [], chronicleIds: ["lieu_route_des_messagers", "chr_gnolls"] },
     });
     expect(result!.heroes).toEqual([
       { heroId: "pierre", xpGained: 20, levelBefore: 1, xpBefore: 0, levelAfter: 1, xpAfter: 20, leveledUp: false, hpLost: 0, hpAfter: 30 },
@@ -466,7 +466,7 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
   const registered = INVENTED.filter((e) => e.nature === "invente");
   const refsOf = (nature: "invente" | "ecart" | "regle") => INVENTED.filter((e) => e.nature === nature).map((e) => e.ref);
 
-  it("ce que le contenu déclare inventé (origine « invente ») : rien de neuf au Jalon 1 ; tout le lot « Équipes »", () => {
+  it("ce que le contenu déclare inventé (origine « invente ») : rien de neuf au Jalon 1 ; tout le lot « Équipes » ; trois décors au Jalon 2", () => {
     expect(invented.map((e) => e.ref)).toEqual([
       "objet:armure_cuir",
       "option:bandits_ravin/front",
@@ -495,6 +495,10 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
       "decor:ville",
       "decor:clairiere",
       "decor:oasis",
+      // Jalon 2 : trois décors, rien d'autre (les textes et les objets de l'histoire viennent du livre).
+      "decor:temple_tempete",
+      "decor:montagnes",
+      "decor:temple_nuit",
     ]);
     expect(refsOf("invente")).toEqual(invented.map((e) => e.ref)); // le registre les liste tous, dans le même ordre
   });
@@ -502,7 +506,7 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
   it("chaque règle chiffrée du lot « Équipes » a son entrée « regle » (le livre ne donne aucun de ces chiffres)", () => {
     const J0_RULES = ["powerPerLevel", "maxLevel", "xpPerLevel", "failureXpDivisor", "minChance", "maxChance"];
     const added = Object.keys(content.rules).filter((key) => !J0_RULES.includes(key));
-    expect(added).toHaveLength(14);
+    expect(added).toHaveLength(15);
     expect([...refsOf("regle")].sort()).toEqual(added.map((key) => `regle:${key}`).sort());
     for (const entry of INVENTED.filter((e) => e.nature === "regle")) expect(entry.pourquoi).toContain("absente du livre");
   });
@@ -560,12 +564,17 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
       "objet:dent_de_golem",
       "objet:poignard_fiole",
       "objet:relique_du_culte",
+      "objet:cape_toute_epreuve",
+      "objet:benediction_nuit",
       "mission:bandits_ravin",
       "mission:golems_de_sable",
       "mission:troll_montagne",
       "mission:assassins_secte",
       "mission:culte_ombres",
       "mission:ogres_points_eau",
+      "arc:arc_pierre",
+      ...STORY_MISSIONS.map((m) => `mission:${m.id}`), // les sept chapitres, dans l'ordre (liste exacte : jalon2.test.ts)
+      "mission:mille_autels",
       "chronique:chr_pays_de_pierre",
       "chronique:lieu_route_des_messagers",
       "chronique:lieu_plaines",
@@ -573,6 +582,7 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
       "chronique:lieu_lunasplendida",
       "chronique:lieu_clairiere_en_creux",
       "chronique:lieu_territoire_dragon_voleur",
+      ...CHRONICLES.slice(7).map((c) => `chronique:${c.id}`), // Jalon 2, dans l'ordre (liste exacte : jalon2.test.ts)
     ]);
   });
 
@@ -588,6 +598,8 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
       ["marteau_fer", "pierre"],
       ["gant_cuivre", "chamane"],
       ["epee_steampunk", "prince"],
+      ["cape_toute_epreuve", "pierre"],
+      ["benediction_nuit", "pierre"],
     ]);
     for (const item of exclusive) {
       mustHave(`objet:${item.id}`, "objet exclusif");
@@ -612,11 +624,12 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
     if (!entryOf(ref)) throw new Error(`registre incomplet : ${ref} manque (${why})`);
   };
 
-  it("tout contrat y figure : le livre ne connaît ni contrat rejouable, ni scène ouverte aux trois héros", () => {
+  it("tout contrat y figure : le livre ne connaît ni contrat rejouable, ni scène ouverte aux trois héros (ou le contrat dit à qui il est réservé)", () => {
     for (const mission of CONTRACTS) {
       mustHave(`mission:${mission.id}`, "contrat ouvert aux trois héros et rejouable");
       const entry = entryOf(`mission:${mission.id}`)!;
-      expect(entry.quoi).toMatch(/ouvert aux trois héros/);
+      if (mission.requiredHeroId === undefined) expect(entry.quoi).toMatch(/ouvert aux trois héros/);
+      else expect(entry.quoi).toContain(`réservé à ${content.heroes[mission.requiredHeroId].name}`);
       expect(entry.quoi).toMatch(/rejouable/);
       expect(entry.pourquoi).toMatch(/p\. \d+/); // la page du livre, pour que l'auteur puisse trancher
     }
@@ -630,14 +643,16 @@ describe("registre des éléments inventés, déduits ou modifiés (src/data/inv
       if (!entry.quoi.includes(`« ${item.name} »`)) throw new Error(`registre : l'entrée de ${mission.id} ne dit pas qu'il donne « ${item.name} »`);
     }
     // La liste vient des contrats eux-mêmes : aucun objet de récompense ne peut manquer au registre.
-    const rewards = CONTRACTS.map((m) => m.itemReward!);
+    const rewards = CONTRACTS.flatMap((m) => (m.itemReward === undefined ? [] : [m.itemReward]));
     expect(rewards).toEqual(["armure_cuir", "dent_de_golem", "totem_tempete", "poignard_fiole", "fiole_poison", "relique_du_culte"]);
     for (const id of rewards) mustHave(`objet:${id}`, "objet donné par un contrat");
     expect(entryOf("objet:fiole_poison")!.quoi).toContain("bijou");
     expect(entryOf("objet:fiole_poison")!.pourquoi).toContain("p. 2");
     expect(entryOf("objet:totem_tempete")!.quoi).toContain("troll");
     expect(entryOf("objet:totem_tempete")!.pourquoi).toContain("p. 14");
-    expect(CONTRACTS.every((m) => m.itemReward !== undefined)).toBe(true); // depuis le Jalon 1, chaque contrat a son objet
+    // Depuis le Jalon 1, chaque contrat ouvert dès le départ a son objet ; « Un millier d'autels » n'en donne pas, et le registre le dit.
+    expect(CONTRACTS.filter((m) => m.itemReward === undefined).map((m) => m.id)).toEqual(["mille_autels"]);
+    expect(entryOf("mission:mille_autels")!.quoi).toContain("ne donne aucun objet");
   });
 
   it("les assassins situés à Lunasplendida : la déduction est consignée, pages à l'appui", () => {

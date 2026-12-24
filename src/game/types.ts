@@ -22,6 +22,10 @@ export type SceneId = string;
 export type EquipmentSlot = "weapon" | "armor" | "trinket";
 export const EQUIPMENT_SLOTS: readonly EquipmentSlot[] = ["weapon", "armor", "trinket"];
 
+/** Rareté d'un objet ou d'un coffre, de la plus courante à la plus précieuse. */
+export type Rarity = "vert" | "bleu" | "violet" | "or";
+export const RARITIES: readonly Rarity[] = ["vert", "bleu", "violet", "or"];
+
 // ---------- Traçabilité vis-à-vis du livre ----------
 /** `livre` = page du manuscrit ; `invente` = ce qui est inventé et pourquoi (à valider par l'auteur). */
 export type Origin = { livre: number } | { invente: string };
@@ -85,6 +89,10 @@ export interface GameRules {
   troopLossMinFactor: number;
   /** Durée minimale (secondes) d'une mission raccourcie par un consommable. */
   minBoostedDurationSec: number;
+
+  // ----- Coffres -----
+  /** Or à partir duquel un coffre monte à chaque rareté (en dessous de `bleu` : vert). */
+  chestGold: Record<Exclude<Rarity, "vert">, number>;
 }
 
 export interface ItemDef {
@@ -92,6 +100,8 @@ export interface ItemDef {
   name: string;
   slot: EquipmentSlot;
   powerBonus: number;
+  /** Donne sa couleur à l'objet et au coffre qui le contient. */
+  rarity: Rarity;
   description: string;
   /** Objet exclusif : seul ce héros peut l'équiper. Absent = tout le monde. */
   exclusiveTo?: HeroId;

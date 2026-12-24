@@ -1,255 +1,168 @@
-// Résultat d'une mission. Le résultat affiché est celui renvoyé par `collectMission` (paramètre de
-// route) : les récompenses sont DÉJÀ créditées, l'écran ne recalcule rien. Il ne lit le contenu que pour
-// les noms, et l'état que pour savoir si la mission peut être retentée et si un objet gagné est équipé.
-import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+// Retour d'une mission, en deux temps.
+// 1. Le coffre, fermé, avec le verdict : coche verte ou croix rouge. On appuie dessus.
+// 2. Il s'ouvre (secousse, éclat) : les récompenses en jetons, l'équipe qui rentre, l'histoire. Une page
+//    révélée se lit tout de suite, ou plus tard dans l'onglet Histoire.
+// Le résultat affiché est celui renvoyé par `collectMission` (paramètre de route) : tout est DÉJÀ crédité,
+// quitter l'écran avant d'ouvrir le coffre ne perd rien. L'écran ne recalcule rien.
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Easing, Platform, Pressable, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
 
-import type { IconName } from "../components";
 import {
   AppText,
-  Badge,
   Button,
-  Card,
-  HeroAvatar,
-  HpBar,
+  Chest,
+  ChestBurst,
   Icon,
   ProgressBar,
+  SceneBanner,
   ScreenFrame,
-  SectionHeader,
-  StatRow,
   TextButton,
   Token,
+  USE_NATIVE_DRIVER,
+  isSceneName,
   useReduceMotion,
 } from "../components";
 import { content } from "../data";
-import { findOption, heroMaxHp, isMaxLevel, lookup, splitParagraphs, xpForLevel } from "../game/engine";
-import type { GameState, ItemId, MissionResult } from "../game/engine";
-import { useNav } from "../nav";
+import { lookup, resultChest, splitParagraphs } from "../game/engine";
+import type { GameState, MissionResult } from "../game/engine";
+import { useNav, useToast } from "../nav";
 import type { Route } from "../nav";
-import { equip, useGame } from "../state/store";
-import { border, color, motion, space } from "../theme";
-import { duplicateItemLine, gainedItemView, missionOverline, piecesLabel, resultOffersRetry, unlockLines } from "./shared";
-import type { UnlockLineKind } from "./shared";
-import { emblemOf, hasTeamReport, partyLabel, troopReportLine } from "./teamView";
+import { equip, useGame, usePrefs } from "../state/store";
+import { border, color, radius, rarity as rarityLook, size, space, verdict } from "../theme";
+import { rewardTone, toneOf } from "./RewardRow";
+import { discoveries, extraPagesLine, resultRewards, returnViews, spokenRewardList } from "./chestView";
+import type { DiscoveryView, ReturnView, RewardView } from "./chestView";
+import { duplicateItemLine, gainedItemView, resultOffersRetry } from "./shared";
+import { emblemOf } from "./teamView";
 
-const NBSP = "\u00A0";
+const SHAKE_MS = 420;
+const REWARD_TOKEN = 60;
+const RETURN_TOKEN = 44;
+/** Décalage entre deux récompenses qui sortent du coffre. */
+const STAGGER_MS = 140;
+const XP_DELAY_MS = 500;
 
-/** Taille des pictogrammes de ligne (celle des lignes `StatRow` du kit). */
-const ROW_ICON = 20;
+/** « closed » attend l'appui ; « shaking » le coffre tremble ; « open » tout est montré. */
+type Phase = "closed" | "shaking" | "open";
 
-/** Pictogramme d'une ligne « Débloqué » : livre pour un chapitre ou une chronique, fanion pour un contrat. */
-const UNLOCK_ICON: Record<UnlockLineKind, IconName> = { chapter: "story", chronicle: "story", contract: "missions" };
-
-// ---------------------------------------------------------------------------------------------------
-// Expérience : barre animée de l'état d'avant vers l'état d'après (valeurs fournies par le moteur)
-// ---------------------------------------------------------------------------------------------------
-
-type XpPhase = "before" | "filling" | "emptied" | "after";
-
-const XP_START_DELAY_MS = 350;
-const XP_HOLD_MS = 250;
-
-function ratio(xp: number, needed: number): number {
-  return needed > 0 ? Math.min(1, Math.max(0, xp / needed)) : 0;
-}
-
-function XpGain({ result, heroName }: { result: MissionResult; heroName: string }): React.JSX.Element {
-  const reduceMotion = useReduceMotion();
-  const maxedBefore = isMaxLevel(content, result.levelBefore);
-  const maxedAfter = isMaxLevel(content, result.levelAfter);
-  const leveled = result.levelAfter > result.levelBefore;
-  const [phase, setPhase] = useState<XpPhase>(maxedBefore ? "after" : "before");
-  const finished = useRef(maxedBefore);
-
+/** Apparition en rebond, à son tour. Immédiate si l'ouverture est sans animation. */
+function PopIn({ index, animated, children }: { index: number; animated: boolean; children: React.ReactNode }): React.JSX.Element {
+  const value = useRef(new Animated.Value(animated ? 0 : 1)).current;
   useEffect(() => {
-    if (finished.current) return undefined;
-    const finish = (): void => {
-      finished.current = true;
-      setPhase("after");
-    };
-    if (reduceMotion) {
-      finish();
-      return undefined;
-    }
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    if (leveled) {
-      // Montée de niveau : remplir, annoncer, vider d'un coup, puis remplir jusqu'à la nouvelle valeur.
-      const emptiedAt = XP_START_DELAY_MS + motion.progressValueMs + XP_HOLD_MS;
-      timers.push(setTimeout(() => setPhase("filling"), XP_START_DELAY_MS));
-      timers.push(setTimeout(() => setPhase("emptied"), emptiedAt));
-      timers.push(setTimeout(finish, emptiedAt + XP_HOLD_MS));
-    } else {
-      timers.push(setTimeout(finish, XP_START_DELAY_MS));
-    }
-    return () => timers.forEach(clearTimeout);
-  }, [leveled, reduceMotion]);
+    if (!animated) return undefined;
+    const run = Animated.timing(value, {
+      toValue: 1,
+      delay: index * STAGGER_MS,
+      duration: 380,
+      easing: Easing.out(Easing.back(1.8)),
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    run.start();
+    return () => run.stop();
+  }, [animated, index, value]);
+  const transform = useMemo(
+    () => [
+      { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [-60, 0] }) },
+      { scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) },
+    ],
+    [value],
+  );
+  return <Animated.View style={{ opacity: value.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }), transform }}>{children}</Animated.View>;
+}
 
-  const neededBefore = xpForLevel(content, result.levelBefore);
-  const neededAfter = xpForLevel(content, result.levelAfter);
-  const showAfter = phase === "emptied" || phase === "after";
-  const barValue =
-    phase === "before"
-      ? ratio(result.xpBefore, neededBefore)
-      : phase === "filling"
-        ? 1
-        : phase === "emptied"
-          ? 0
-          : maxedAfter
-            ? 1
-            : ratio(result.xpAfter, neededAfter);
-
-  const level = showAfter ? result.levelAfter : result.levelBefore;
-  const maxed = showAfter ? maxedAfter : maxedBefore;
-  const progressText = maxed
-    ? "Niveau maximum"
-    : showAfter
-      ? `${result.xpAfter} / ${neededAfter}${NBSP}XP`
-      : `${result.xpBefore} / ${neededBefore}${NBSP}XP`;
-  const levelUpText = `${heroName} passe au niveau${NBSP}${result.levelAfter}${NBSP}!`;
-
-  // Lu d'un bloc, avec l'état FINAL (le lecteur d'écran n'a pas à suivre l'animation).
-  const spoken = [
-    maxedBefore ? `Expérience${NBSP}: niveau maximum` : `Expérience${NBSP}: +${result.xpGained}${NBSP}XP`,
-    maxedAfter
-      ? `Niveau${NBSP}${result.levelAfter}, niveau maximum`
-      : `Niveau${NBSP}${result.levelAfter}, ${result.xpAfter} sur ${neededAfter}${NBSP}XP`,
-  ];
-  // La phrase de montée de niveau finit déjà par « ! » : pas de point final après elle.
-  const spokenLabel = leveled ? `${spoken.join(". ")}. ${levelUpText}` : `${spoken.join(". ")}.`;
-
-  // Un seul élément lu : le bloc porte le libellé complet, et son contenu (ligne « Expérience » et barre,
-  // eux-mêmes accessibles ailleurs) est retiré de l'arbre d'accessibilité pour ne pas être lu une seconde fois.
+/** Le verdict : coche verte, croix rouge. */
+function Verdict({ success, big }: { success: boolean; big: boolean }): React.JSX.Element {
+  const side = big ? 72 : 36;
+  const tone = success ? verdict.success : verdict.failure;
   return (
-    <View accessible accessibilityLabel={spokenLabel} testID="result-xp">
-      <View importantForAccessibility="no-hide-descendants" style={styles.xp}>
-        <StatRow
-          label="Expérience"
-          value={maxedBefore ? "Niveau maximum" : `+${result.xpGained}${NBSP}XP`}
-          valueStyle={maxedBefore ? "strong" : "stat"}
-          icon="xp"
-          iconColor={color.verd300}
-        />
-        <ProgressBar tone="xp" value={barValue} animated={phase !== "emptied"} testID="result-xp-bar" />
-        <View style={styles.xpLegend}>
-          <AppText variant="caption" color={color.parch300}>
-            {`Niveau${NBSP}${level}`}
-          </AppText>
-          <AppText variant="caption" color={color.parch300} style={styles.tabular}>
-            {progressText}
-          </AppText>
-        </View>
-        {leveled && showAfter && (
-          <AppText variant="bodyStrong" color={color.brass300} testID="result-level-up">
-            {levelUpText}
-          </AppText>
-        )}
-      </View>
+    <View
+      accessible
+      accessibilityLabel={success ? "Mission réussie" : "Mission échouée"}
+      testID={success ? "verdict-success" : "verdict-failure"}
+      style={[styles.verdict, { width: side, height: side, backgroundColor: tone }]}
+    >
+      <Icon name={success ? "check" : "close"} size={Math.round(side * 0.6)} color={color.flash} />
     </View>
   );
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Objet gagné
-// ---------------------------------------------------------------------------------------------------
-
-function GainedItem({ itemId, heroId, state }: { itemId: ItemId; heroId: string; state: GameState }): React.JSX.Element | null {
-  const view = gainedItemView(content, state, heroId, itemId);
-  if (view === null) return null;
+function RewardToken({ reward, result, state }: { reward: RewardView; result: MissionResult; state: GameState }): React.JSX.Element {
+  const gained = reward.itemId !== undefined ? gainedItemView(content, state, result.heroId, reward.itemId) : null;
+  const tone = rewardTone(reward);
   return (
-    <View style={[styles.item, styles.divider]} testID={`result-item-${itemId}`}>
-      <Icon name={view.slot} size={ROW_ICON} color={color.parch300} />
-      <View accessible accessibilityLabel={view.spoken} style={styles.fill}>
-        <AppText variant="bodyStrong">{view.name}</AppText>
-        <AppText variant="caption" color={color.parch300}>
-          {view.detail}
-        </AppText>
-      </View>
-      {view.canEquip && (
+    <View style={styles.reward} testID={`reward-${reward.key}`}>
+      <Token icon={reward.icon} tone={tone} size={REWARD_TOKEN} />
+      <AppText variant="bodyStrong" align="center" color={tone} numberOfLines={2}>
+        {reward.kind === "item" ? reward.name : reward.value}
+      </AppText>
+      {gained !== null && gained.canEquip && reward.itemId !== undefined && (
         <TextButton
-          label={view.buttonLabel}
+          label={gained.buttonLabel}
           onPress={() => {
-            equip(heroId, itemId);
+            if (reward.itemId !== undefined) equip(result.heroId, reward.itemId);
           }}
-          disabled={view.equipped}
-          accessibilityLabel={view.buttonSpoken}
-          testID={`result-equip-${itemId}`}
+          disabled={gained.equipped}
+          accessibilityLabel={gained.buttonSpoken}
+          testID={`result-equip-${reward.itemId}`}
         />
       )}
     </View>
   );
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Bilan de l'équipe : une ligne par héros, une par bataillon, les consommables utilisés
-// ---------------------------------------------------------------------------------------------------
-
-const REPORT_TOKEN = 40;
-
-function TeamReport({ result }: { result: MissionResult }): React.JSX.Element {
-  const used = result.consumableIds.flatMap((id) => lookup(content.consumables, id)?.name ?? []);
+function ReturnToken({ view, animated }: { view: ReturnView; animated: boolean }): React.JSX.Element {
+  const [filled, setFilled] = useState(!animated);
+  useEffect(() => {
+    if (filled) return undefined;
+    const timer = setTimeout(() => setFilled(true), XP_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [filled]);
+  const member = { family: view.family, id: view.emblemId } as const;
   return (
-    <Card testID="result-team">
-      {result.heroes.map((hero, index) => {
-        const name = lookup(content.heroes, hero.heroId)?.name ?? "Un héros";
-        const maxHp = heroMaxHp(content, hero.heroId);
-        const line = [`+${hero.xpGained}${NBSP}XP`];
-        if (hero.leveledUp) line.push(`niveau${NBSP}${hero.levelAfter}${NBSP}!`);
-        line.push(hero.hpLost > 0 ? `−${hero.hpLost} points de vie` : "indemne");
-        return (
-          <View key={hero.heroId} style={[styles.member, index > 0 && styles.divider]}>
-            <HeroAvatar heroId={hero.heroId} name={name} size={REPORT_TOKEN} decorative />
-            <View style={styles.fill}>
-              <AppText variant="bodyStrong">{name}</AppText>
-              <AppText variant="caption" color={hero.hpLost > 0 ? color.rust300 : color.parch300}>
-                {line.join(" · ")}
-              </AppText>
-              <HpBar value={hero.hpAfter} max={maxHp} showValue accessibilityLabel={`Points de vie, ${name}`} style={styles.memberHp} />
-            </View>
-          </View>
-        );
-      })}
-      {result.troops.map((troop) => {
-        const type = lookup(content.troopTypes, troop.typeId);
-        const name = type?.name ?? "Bataillon";
-        const line = [`+${troop.xpGained}${NBSP}XP`];
-        if (troop.levelAfter > troop.levelBefore && !troop.disbanded) line.push(`niveau${NBSP}${troop.levelAfter}${NBSP}!`);
-        line.push(troopReportLine(content, troop));
-        return (
-          <View key={troop.troopId} style={[styles.member, styles.divider]}>
-            <Token
-              emblem={emblemOf({ family: "troop", id: troop.typeId })}
-              tone={color.copper300}
-              size={REPORT_TOKEN}
-              dimmed={troop.disbanded}
-            />
-            <View style={styles.fill}>
-              <AppText variant="bodyStrong">{name}</AppText>
-              <AppText variant="caption" color={troop.losses > 0 ? color.rust300 : color.parch300}>
-                {line.join(" · ")}
-              </AppText>
-              <HpBar
-                value={troop.countAfter}
-                max={type?.size ?? troop.countBefore}
-                showValue
-                accessibilityLabel={`Effectif, ${name}`}
-                style={styles.memberHp}
-              />
-            </View>
-          </View>
-        );
-      })}
-      {used.length > 0 && (
-        <AppText variant="caption" color={color.parch300} style={[styles.note, styles.divider]}>
-          {`Utilisé${NBSP}: ${used.join(", ")}.`}
+    <View accessible accessibilityLabel={view.spoken} style={styles.member}>
+      <Token emblem={emblemOf(member)} tone={toneOf(member)} size={RETURN_TOKEN} dimmed={view.loss === "Dissous"} />
+      {view.family === "hero" && <ProgressBar tone="xp" value={filled ? view.xpAfter : view.xpBefore} animated={animated} style={styles.memberXp} />}
+      {view.levelUp !== null && (
+        <AppText variant="smallStrong" color={color.brass300} align="center">
+          {view.levelUp}
         </AppText>
       )}
-    </Card>
+      {view.loss !== null && (
+        <AppText variant="smallStrong" color={color.rust300} align="center">
+          {view.loss}
+        </AppText>
+      )}
+    </View>
   );
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Écran
-// ---------------------------------------------------------------------------------------------------
+const DISCOVERY_LABEL: Record<DiscoveryView["kind"], string> = {
+  page: "Une page à lire",
+  tale: "Ton histoire",
+  chapter: "La suite de l'histoire",
+  contract: "Nouveau contrat",
+};
+
+function DiscoveryRow({ view, onPress }: { view: DiscoveryView; onPress: () => void }): React.JSX.Element {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${DISCOVERY_LABEL[view.kind]}\u00A0: ${view.title}`}
+      android_ripple={{ color: color.ripple }}
+      style={styles.discovery}
+      testID={`discovery-${view.key}`}
+    >
+      <Icon name={view.kind === "contract" ? "missions" : "story"} color={color.copper300} />
+      <View style={styles.fill}>
+        <AppText variant="small" color={color.parch300}>
+          {DISCOVERY_LABEL[view.kind]}
+        </AppText>
+        <AppText variant="bodyStrong">{view.title}</AppText>
+      </View>
+    </Pressable>
+  );
+}
 
 export interface ResultScreenProps {
   /** Paramètre de route : le résultat rendu par `collectMission`. */
@@ -260,146 +173,166 @@ export interface ResultScreenProps {
 
 export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
   const state = useGame();
+  const { chestAnimation } = usePrefs();
+  const reduceMotion = useReduceMotion();
   const { nav, pop, replace } = useNav();
-  /** Vrai dès que l'écran se ferme : un double appui sur « Continuer » ne dépile pas deux écrans. */
+  const { width, height } = useWindowDimensions();
+  const [phase, setPhase] = useState<Phase>("closed");
+  /** Vrai dès que l'écran se ferme : un double appui ne dépile pas deux écrans. */
   const leaving = useRef(false);
 
+  const animated = chestAnimation && !reduceMotion;
   const mission = lookup(content.missions, result.missionId);
-  const heroName = lookup(content.heroes, result.heroId)?.name ?? "Ton héros";
-  const missionName = mission?.name ?? "Mission";
-  const option = mission !== undefined ? findOption(mission, result.optionId) : undefined;
-  const overline = missionOverline(content, result.missionId);
-  const paragraphs = result.text !== null ? splitParagraphs(result.text) : [];
-  const outcomeLabel = result.success ? "Succès" : "Échec";
-
-  // Pied (ux_ui §2.8) : « Continuer » seul, sauf pour un CHAPITRE échoué que le moteur dit de nouveau
-  // lançable : « Réessayer » (principal) et « Plus tard ». Un contrat échoué n'a que « Continuer ».
+  const chest = resultChest(content, result);
+  const rewards = resultRewards(content, result);
+  const isStory = mission?.kind === "histoire";
+  // Un chapitre réussi se lit en plein écran (« Lire maintenant ») : son récit serait coupé ici.
+  const paragraphs = result.text !== null && !(isStory && result.success) ? splitParagraphs(result.text) : [];
+  const found = discoveries(content, state, result);
+  const reading = found.find((view) => view.kind === "page" || view.kind === "tale");
+  const extraPages = extraPagesLine(content, result);
+  const duplicate = duplicateItemLine(content, result);
   const canRetry = resultOffersRetry(content, state, result);
-  const close = (): void => {
+
+  // L'annonce « … est de retour · Voir » parle de ce coffre-ci : elle n'a plus rien à annoncer.
+  const { hide: hideToast } = useToast();
+  useEffect(() => hideToast(), [hideToast]);
+
+  useEffect(() => {
+    if (phase !== "shaking") return undefined;
+    const timer = setTimeout(() => {
+      if (Platform.OS === "android") Vibration.vibrate(30);
+      setPhase("open");
+    }, SHAKE_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  const leave = (go: () => void): void => {
     if (leaving.current) return;
     leaving.current = true;
-    pop();
+    go();
   };
-  const retry = (): void => {
-    if (leaving.current) return;
-    leaving.current = true;
-    const below = nav.stack.length >= 2 ? nav.stack[nav.stack.length - 2] : null;
-    // Le détail de cette mission est déjà juste dessous (collecte faite depuis lui) : on y retourne.
-    if (below !== null && below.name === "missionDetail" && below.missionId === result.missionId) pop();
-    else replace({ name: "missionDetail", missionId: result.missionId });
-  };
+  const close = (): void => leave(pop);
+  const retry = (): void =>
+    leave(() => {
+      const below = nav.stack.length >= 2 ? nav.stack[nav.stack.length - 2] : null;
+      // Le détail de cette mission est déjà juste dessous (collecte faite depuis lui) : on y retourne.
+      if (below !== null && below.name === "missionDetail" && below.missionId === result.missionId) pop();
+      else replace({ name: "missionDetail", missionId: result.missionId });
+    });
+  // La page ou la mission PREND la place du résultat : en la fermant, on revient d'où l'on venait.
+  const discover = (view: DiscoveryView): void =>
+    leave(() => {
+      if (view.kind === "page") replace({ name: "reader", chronicleId: view.chronicleId });
+      else if (view.kind === "tale") replace({ name: "reader", missionId: view.missionId });
+      else replace({ name: "missionDetail", missionId: view.missionId });
+    });
 
-  // « Débloqué » : la différence avant / après calculée par le moteur à la collecte, mise en phrases.
-  const unlocked = unlockLines(content, result.unlocked);
-  const duplicateLine = duplicateItemLine(content, result);
+  const backdrop = <SceneBanner scene={isSceneName(mission?.scene) ? mission.scene : "ravin"} style={styles.backdrop} />;
 
-  const party = { heroIds: result.heroes.map((hero) => hero.heroId), troopIds: result.troops.map((troop) => troop.troopId) };
-  const alone = party.heroIds.length + party.troopIds.length <= 1;
-  const backLine = alone ? `${heroName} est de retour` : `${partyLabel(content, party)} sont de retour`;
-  const plateSpoken = [outcomeLabel, overline, missionName, backLine];
-  if (option !== undefined) plateSpoken.push(`Ton choix${NBSP}: ${option.label}`);
+  if (phase !== "open") {
+    const chestSize = Math.min(width * 0.72, height * 0.42, 300);
+    return (
+      <ScreenFrame padded={false} contentStyle={styles.stage} testID="result-screen">
+        {backdrop}
+        <View style={styles.ceremony}>
+          <AppText variant="h1" align="center" accessibilityRole="header">
+            {mission?.name ?? "Mission"}
+          </AppText>
+          <Verdict success={result.success} big />
+          <Pressable
+            onPress={() => setPhase(animated ? "shaking" : "open")}
+            disabled={phase === "shaking"}
+            accessibilityRole="button"
+            accessibilityLabel="Ouvrir le coffre"
+            testID="result-chest"
+          >
+            <Chest rarity={chest} size={chestSize} idle={phase === "closed" && animated} shaking={phase === "shaking"} dimmed={!result.success} />
+          </Pressable>
+          <AppText variant="bodyStrong" color={rarityLook[chest].color} align="center" style={phase === "shaking" && styles.gone}>
+            Touche le coffre
+          </AppText>
+        </View>
+      </ScreenFrame>
+    );
+  }
 
+  const openSize = Math.min(width * 0.46, height * 0.24, 190);
   return (
     <ScreenFrame
+      padded={false}
+      contentStyle={styles.stage}
       footer={
-        <>
-          {canRetry ? (
-            <>
-              <Button label="Réessayer" size="lg" onPress={retry} testID="result-retry" />
-              <Button label="Plus tard" variant="secondary" onPress={close} testID="result-continue" />
-            </>
-          ) : (
-            <Button label="Continuer" size="lg" onPress={close} testID="result-continue" />
-          )}
-        </>
+        canRetry ? (
+          <>
+            <Button label="Réessayer" size="lg" onPress={retry} testID="result-retry" />
+            <Button label="Plus tard" variant="secondary" onPress={close} testID="result-continue" />
+          </>
+        ) : reading !== undefined ? (
+          <>
+            <Button label="Lire maintenant" icon="story" size="lg" onPress={() => discover(reading)} testID="result-read" />
+            <Button label="Plus tard, dans Histoire" variant="secondary" onPress={close} testID="result-continue" />
+          </>
+        ) : (
+          <Button label="Continuer" size="lg" onPress={close} testID="result-continue" />
+        )
       }
       testID="result-screen"
     >
-      <Card variant="plate" accessibilityLabel={`${plateSpoken.join(". ")}.`} style={styles.plate}>
-        <Badge label={outcomeLabel} tone={result.success ? "verd" : "rust"} variant="solid" />
-        <View style={styles.plateRow}>
-          <HeroAvatar heroId={result.heroId} name={heroName} size={56} decorative />
-          <View style={styles.fill}>
-            <AppText variant="overline" color={color.parch300}>
-              {overline}
-            </AppText>
-            <AppText variant="h2">{missionName}</AppText>
-          </View>
-        </View>
-        <AppText variant="body">{`${backLine}.`}</AppText>
-        {option !== undefined && (
-          <AppText variant="caption" color={color.parch300}>
-            {`Ton choix${NBSP}: ${option.label}`}
-          </AppText>
-        )}
-      </Card>
+      {backdrop}
+      <View style={styles.heading}>
+        <Verdict success={result.success} big={false} />
+        <AppText variant="h2" accessibilityRole="header" style={styles.shrink}>
+          {mission?.name ?? "Mission"}
+        </AppText>
+      </View>
+
+      <View style={styles.chest}>
+        {animated && result.success && <ChestBurst rarity={chest} size={Math.min(width, 420)} />}
+        {/* Échec : ni or ni objet, le coffre reste fermé. */}
+        <Chest rarity={chest} size={openSize} open={result.success} dimmed={!result.success} />
+      </View>
+
+      <View accessibilityLabel={spokenRewardList(rewards)} style={styles.rewards}>
+        {rewards.map((reward, index) => (
+          <PopIn key={reward.key} index={index} animated={animated}>
+            <RewardToken reward={reward} result={result} state={state} />
+          </PopIn>
+        ))}
+      </View>
+      {duplicate !== null && (
+        <AppText variant="caption" color={color.parch300} align="center" style={styles.note} testID="result-duplicate">
+          {duplicate}
+        </AppText>
+      )}
+
+      <View style={styles.team} testID="result-team">
+        {returnViews(content, result).map((view) => (
+          <ReturnToken key={view.key} view={view} animated={animated} />
+        ))}
+      </View>
 
       {paragraphs.length > 0 && (
         <View style={styles.story}>
           {paragraphs.map((paragraph, index) => (
-            <AppText
-              key={index}
-              variant="reading"
-              align={mission?.kind === "histoire" ? "left" : "center"}
-              style={mission?.kind === "histoire" ? undefined : styles.italic}
-            >
+            <AppText key={index} variant="reading" align={isStory ? "left" : "center"} style={!isStory && styles.italic}>
               {paragraph}
             </AppText>
           ))}
         </View>
       )}
 
-      <SectionHeader title="Récompenses" />
-      <Card>
-        <XpGain result={result} heroName={heroName} />
-        {result.success && result.goldGained > 0 && (
-          <StatRow
-            label="Or"
-            value={`+${result.goldGained}`}
-            icon="coin"
-            iconColor={color.brass300}
-            divider
-            accessibilityLabel={`Or${NBSP}: ${piecesLabel(result.goldGained)}`}
-          />
-        )}
-        {result.itemsGained.map((itemId) => (
-          <GainedItem key={itemId} itemId={itemId} heroId={result.heroId} state={state} />
-        ))}
-        {duplicateLine !== null && (
-          <AppText variant="caption" color={color.parch300} style={[styles.note, styles.divider]} testID="result-duplicate">
-            {duplicateLine}
-          </AppText>
-        )}
-        {!result.success && (
-          <AppText variant="caption" color={color.parch300} style={[styles.note, styles.divider]}>
-            {`Mission échouée${NBSP}: ni or ni objet cette fois.`}
-          </AppText>
-        )}
-      </Card>
-
-      {hasTeamReport(result) && (
-        <>
-          <SectionHeader title="Ton équipe" />
-          <TeamReport result={result} />
-        </>
-      )}
-
-      {unlocked.length > 0 && (
-        <>
-          <SectionHeader title="Débloqué" />
-          <Card testID="result-unlocked">
-            <View style={styles.unlocked}>
-              {unlocked.map((line) => (
-                <View key={line.key} accessible accessibilityLabel={line.text} style={styles.unlockedRow}>
-                  <Icon name={UNLOCK_ICON[line.kind]} size={ROW_ICON} color={color.copper300} />
-                  <AppText variant="body" style={styles.fill}>
-                    {line.text}
-                  </AppText>
-                </View>
-              ))}
-            </View>
-          </Card>
-        </>
+      {found.length > 0 && (
+        <View style={styles.found} testID="result-unlocked">
+          {found.map((view) => (
+            <DiscoveryRow key={view.key} view={view} onPress={() => discover(view)} />
+          ))}
+          {extraPages !== null && (
+            <AppText variant="caption" color={color.parch300} align="center" testID="result-extra-pages">
+              {extraPages}
+            </AppText>
+          )}
+        </View>
       )}
     </ScreenFrame>
   );
@@ -407,18 +340,43 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  tabular: { fontVariant: ["tabular-nums"] },
+  shrink: { flexShrink: 1 },
+  gone: { opacity: 0 },
   italic: { fontStyle: "italic" },
-  plate: { marginTop: space.s16, gap: space.s12 },
-  plateRow: { flexDirection: "row", alignItems: "center", gap: space.s12 },
-  story: { marginTop: space.s24, paddingHorizontal: space.s8, gap: space.s12 },
-  xp: { gap: space.s8, paddingBottom: space.s8 },
-  xpLegend: { flexDirection: "row", justifyContent: "space-between", gap: space.s8 },
-  divider: { borderTopWidth: border.thin, borderTopColor: color.ink600 },
-  item: { flexDirection: "row", alignItems: "center", gap: space.s12, paddingVertical: space.s8 },
-  note: { paddingTop: space.s12, marginTop: space.s4 },
-  member: { flexDirection: "row", alignItems: "center", gap: space.s12, paddingVertical: space.s8 },
-  memberHp: { marginTop: space.s4 },
-  unlocked: { gap: space.s12 },
-  unlockedRow: { flexDirection: "row", alignItems: "center", gap: space.s12 },
+  stage: { flexGrow: 1 },
+  backdrop: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, height: "100%", opacity: 0.55 },
+  ceremony: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.s24, paddingHorizontal: space.s24 },
+  verdict: { alignItems: "center", justifyContent: "center", borderRadius: 999, borderWidth: border.medium, borderColor: color.flash },
+  heading: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s12, padding: space.s16 },
+  chest: { alignItems: "center", justifyContent: "center" },
+  rewards: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.s8, paddingTop: space.s8, paddingHorizontal: space.s16 },
+  reward: { width: 104, alignItems: "center", gap: space.s4 },
+  note: { paddingHorizontal: space.s24, paddingTop: space.s4 },
+  team: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignSelf: "center",
+    justifyContent: "center",
+    gap: space.s12,
+    marginTop: space.s12,
+    padding: space.s12,
+    borderRadius: radius.card,
+    backgroundColor: color.scrim,
+  },
+  member: { width: 68, alignItems: "center", gap: space.s4 },
+  memberXp: { alignSelf: "stretch" },
+  story: { margin: size.screenMargin, padding: space.s16, gap: space.s12, borderRadius: radius.card, backgroundColor: color.scrim },
+  found: { gap: space.s8, paddingHorizontal: size.screenMargin, paddingVertical: space.s12 },
+  discovery: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.s12,
+    minHeight: size.touch,
+    padding: space.s12,
+    borderRadius: radius.card,
+    borderWidth: border.thin,
+    borderColor: color.copper300,
+    backgroundColor: color.ink800,
+    overflow: "hidden",
+  },
 });

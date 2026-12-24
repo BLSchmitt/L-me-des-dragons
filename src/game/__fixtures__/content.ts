@@ -49,6 +49,7 @@ export const TEST_RULES: GameRules = {
   troopLossReductionPerLevel: 0.25,
   troopLossMinFactor: 0.6,
   minBoostedDurationSec: 3,
+  chestGold: { bleu: 12, violet: 25, or: 60 },
 };
 
 const HEROES: HeroDef[] = [
@@ -58,11 +59,11 @@ const HEROES: HeroDef[] = [
 ];
 
 const ITEMS: ItemDef[] = [
-  { id: "arme_a", name: "Arme A", slot: "weapon", powerBonus: 2, description: "Essai.", origin: TEST },
-  { id: "bijou_b", name: "Bijou B", slot: "trinket", powerBonus: 1, description: "Essai, exclusif à B.", exclusiveTo: "h_b", origin: TEST },
-  { id: "armure_x", name: "Armure X", slot: "armor", powerBonus: 3, description: "Essai.", origin: { livre: 2 } },
-  { id: "bijou_y", name: "Bijou Y", slot: "trinket", powerBonus: 4, description: "Essai.", origin: { livre: 3 } },
-  { id: "arme_z", name: "Arme Z", slot: "weapon", powerBonus: 6, description: "Essai.", origin: { livre: 4 } },
+  { id: "arme_a", name: "Arme A", slot: "weapon", powerBonus: 2, rarity: "vert", description: "Essai.", origin: TEST },
+  { id: "bijou_b", name: "Bijou B", slot: "trinket", powerBonus: 1, rarity: "vert", description: "Essai, exclusif à B.", exclusiveTo: "h_b", origin: TEST },
+  { id: "armure_x", name: "Armure X", slot: "armor", powerBonus: 3, rarity: "vert", description: "Essai.", origin: { livre: 2 } },
+  { id: "bijou_y", name: "Bijou Y", slot: "trinket", powerBonus: 4, rarity: "bleu", description: "Essai.", origin: { livre: 3 } },
+  { id: "arme_z", name: "Arme Z", slot: "weapon", powerBonus: 6, rarity: "bleu", description: "Essai.", origin: { livre: 4 } },
 ];
 
 const CHRONICLES: ChronicleDef[] = [

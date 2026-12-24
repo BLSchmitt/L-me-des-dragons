@@ -17,6 +17,7 @@ import {
   MissionDef,
   MissionId,
   Origin,
+  RARITIES,
 } from "./types";
 
 const ID_FORMAT = /^[a-z][a-z0-9_]*$/;
@@ -85,6 +86,9 @@ export function validateContent(content: GameContent): string[] {
   check(isRate(rules.troopLossReductionPerLevel) && isRate(rules.troopLossMinFactor), "règles : troopLossReductionPerLevel et troopLossMinFactor doivent être entre 0 et 1");
   check(Number.isInteger(rules.minBoostedDurationSec) && rules.minBoostedDurationSec >= 1, "règles : minBoostedDurationSec doit être un entier ≥ 1");
 
+  const { bleu, violet, or } = rules.chestGold;
+  check([bleu, violet, or].every((n) => Number.isInteger(n) && n > 0) && bleu < violet && violet < or, "règles : chestGold doit donner trois entiers > 0 croissants (bleu, violet, or)");
+
   const tables: [string, Record<string, { id: string; origin: Origin }>][] = [
     ["héros", content.heroes],
     ["objet", content.items],
@@ -132,6 +136,7 @@ export function validateContent(content: GameContent): string[] {
     check(item.name.trim() !== "", `objet ${item.id} : nom vide`);
     check(EQUIPMENT_SLOTS.includes(item.slot), `objet ${item.id} : emplacement inconnu`);
     check(Number.isFinite(item.powerBonus) && item.powerBonus >= 0, `objet ${item.id} : bonus invalide`);
+    check(RARITIES.includes(item.rarity), `objet ${item.id} : rareté inconnue`);
     if (item.exclusiveTo !== undefined) check(!!lookup(content.heroes, item.exclusiveTo), `objet ${item.id} : exclusif à un héros inconnu ${item.exclusiveTo}`);
   }
 

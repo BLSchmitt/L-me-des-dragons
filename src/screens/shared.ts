@@ -62,9 +62,6 @@ const NBSP = "\u00A0";
 /** Nom du jeu tel qu'il est affiché (le même que `expo.name` dans app.json). */
 export const GAME_TITLE = "L'Âme des Dragons";
 
-/** Sous-titre de l'onglet Héros (antécédent pluriel : « tes héros … leur équipement »). */
-export const HEROES_SUBTITLE = "Gère tes héros et leur équipement";
-
 /** Libellés des emplacements d'équipement. */
 export const SLOT_LABELS: Record<EquipmentSlot, string> = { weapon: "Arme", armor: "Armure", trinket: "Bijou" };
 
@@ -442,7 +439,7 @@ export function contractSpokenLabel(content: GameContent, state: GameState, miss
   if (successes > 0) spoken.push(`Réussi ${successes}${NBSP}fois`);
   for (const instance of activeInstancesOfMission(state, mission.id)) {
     const heroName = lookup(content.heroes, instance.heroId)?.name ?? "Un héros";
-    spoken.push(`${instance.status === "ready" ? "Résultat disponible" : "En cours"}${NBSP}: ${heroName}`);
+    spoken.push(`${instance.status === "ready" ? "Coffre à ouvrir" : "En cours"}${NBSP}: ${heroName}`);
   }
   return `${spoken.join(". ")}.`;
 }

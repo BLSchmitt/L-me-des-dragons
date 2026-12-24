@@ -1,7 +1,6 @@
-// Lecture d'une chronique : sur-titre de catégorie, ornement, titre en serif, paragraphes.
-// La chronique est notée « vue » à l'ouverture (la pastille « Nouveau » disparaît).
-// La relecture d'un chapitre (route `reader` avec `missionId`) arrive avec le récit, au Jalon 2 :
-// d'ici là, cette route affiche « Contenu introuvable ».
+// Lecture d'une chronique ou relecture d'un chapitre terminé : sur-titre, ornement, titre en serif, paragraphes.
+// Une chronique est notée « vue » à l'ouverture (la pastille « Nouveau » disparaît).
+// Un chapitre se relit d'un trait : introduction, ornement, choix fait s'il y en a un, texte de réussite.
 import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -11,6 +10,7 @@ import { useNavActions } from "../nav";
 import { markChronicleSeen, useGame } from "../state/store";
 import { border, color, size, space } from "../theme";
 import { readerView } from "./shared";
+import { chapterReading } from "./storyView";
 
 /** Deux filets et un losange cuivre. Décoratif. */
 function Ornament(): React.JSX.Element {
@@ -27,20 +27,36 @@ function Ornament(): React.JSX.Element {
   );
 }
 
+/** Texte fixe, jamais réordonné : l'indice du paragraphe est une clé stable. */
+function Paragraphs({ paragraphs }: { paragraphs: string[] }): React.JSX.Element {
+  return (
+    <View style={styles.body}>
+      {paragraphs.map((paragraph, index) => (
+        <AppText key={index} variant="reading">
+          {paragraph}
+        </AppText>
+      ))}
+    </View>
+  );
+}
+
 export interface ReaderScreenProps {
   /** Chronique à lire. */
   chronicleId?: string;
-  /** Chapitre à relire (Jalon 2). */
+  /** Chapitre terminé à relire. */
   missionId?: string;
 }
 
-export function ReaderScreen({ chronicleId }: ReaderScreenProps): React.JSX.Element {
+export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): React.JSX.Element {
   const game = useGame();
   const { pop } = useNavActions();
 
-  // null : identifiant inconnu, ou chronique encore verrouillée (elle ne se lit pas, même désignée par une route).
-  const view = readerView(content, game, chronicleId);
-  const readableId = view?.id;
+  // null : identifiant inconnu, chronique encore verrouillée ou chapitre pas encore réussi (rien ne se lit
+  // en avance, même désigné par une route).
+  const chronicle = readerView(content, game, chronicleId);
+  const chapter = chapterReading(content, game, missionId);
+  const view = chronicle ?? chapter;
+  const readableId = chronicle?.id;
 
   // Marquée « vue » dès l'ouverture : la pastille « Nouveau » et le point de l'onglet disparaissent.
   useEffect(() => {
@@ -73,14 +89,21 @@ export function ReaderScreen({ chronicleId }: ReaderScreenProps): React.JSX.Elem
       <AppText variant="readingTitle" align="center" accessibilityRole="header" style={styles.title}>
         {view.title}
       </AppText>
-      <View style={styles.body}>
-        {view.paragraphs.map((paragraph, index) => (
-          // Texte fixe, jamais réordonné : l'indice du paragraphe est une clé stable.
-          <AppText key={index} variant="reading">
-            {paragraph}
-          </AppText>
-        ))}
-      </View>
+      {chronicle !== null && <Paragraphs paragraphs={chronicle.paragraphs} />}
+      {chronicle === null && chapter !== null && (
+        <>
+          <Paragraphs paragraphs={chapter.intro} />
+          <Ornament />
+          <View style={styles.outcome}>
+            {chapter.choice !== undefined && (
+              <AppText variant="caption" color={color.copper300} align="center" style={styles.choice}>
+                {chapter.choice}
+              </AppText>
+            )}
+            <Paragraphs paragraphs={chapter.outcome} />
+          </View>
+        </>
+      )}
       <Ornament />
       <Button label="Fermer" variant="secondary" onPress={pop} style={styles.close} testID="reader-close" />
     </ScreenFrame>
@@ -101,5 +124,7 @@ const styles = StyleSheet.create({
   },
   title: { marginTop: space.s20, marginBottom: space.s24 },
   body: { gap: space.s12, marginBottom: space.s32 },
+  outcome: { marginTop: space.s24 },
+  choice: { marginBottom: space.s16 },
   close: { marginTop: space.s24 },
 });

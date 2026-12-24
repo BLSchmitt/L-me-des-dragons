@@ -737,7 +737,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getState().missions).toEqual([]);
     expect([t.fake.presented.size, t.fake.scheduled.size]).toEqual([0, 0]);
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     expect(t.timers.size).toBe(0);
   });
 
@@ -750,7 +750,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getLastLoad()?.origin).toBe("corrupt");
     // Comme après « Réinitialiser la partie » : tout repart de zéro, sauf la mémoire de la demande de permission.
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     const seen = () => t.runtime.prefs.get().seenChronicleIds;
     const rows = () => chronicleList(realContent, t.runtime.store.getState(), seen()).groups[0].rows;
     expect(rows()[0]).toMatchObject({ id: "chr_pays_de_pierre", isNew: true });
@@ -763,7 +763,10 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     t.runtime.store.tick();
     const result = t.runtime.collectMission(launched.instance.id)!;
     await t.runtime.idle();
-    expect(unlockLines(realContent, result.unlocked).map((line) => line.text)).toEqual(["Nouvelle chronique\u00A0: La route des Messagers"]);
+    expect(unlockLines(realContent, result.unlocked).map((line) => line.text)).toEqual([
+      "Nouvelle chronique\u00A0: La route des Messagers",
+      "Nouvelle chronique\u00A0: Les gnolls",
+    ]);
     expect(rows().slice(0, 2).map((row) => [row.id, row.isNew])).toEqual([
       ["chr_pays_de_pierre", true],
       ["lieu_route_des_messagers", true],

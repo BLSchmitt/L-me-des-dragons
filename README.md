@@ -7,13 +7,18 @@ prévient du retour ; le héros revient avec de l'expérience, de l'or et parfoi
 Portrait. Cible : **Android**, hors ligne ; une version web de démonstration existe (voir plus bas).
 Expo SDK 58, React Native, TypeScript strict.
 
-## Ce que contient le jeu après le Jalon 1
+## Ce que contient le jeu
 
-- **3 héros** : Pierre, la Chamane, le Prince. Un seul héros par mission ; un héros envoyé est
-  indisponible jusqu'à ce que son résultat soit récupéré.
-- **6 contrats**, tous ouverts dès le départ et rejouables. Les durées sont des durées de test.
+- **3 héros** : Pierre, la Chamane, le Prince. Points de vie, niveau, équipement (arme, armure,
+  bijou), capacités. Un héros ne meurt jamais : sous la moitié de ses points de vie, il se repose.
+- **Bataillons** achetés avec l'or commun (fantassins, archers-chasseurs, apprentis mages) : ils ne
+  partent qu'avec un héros, gagnent de l'expérience, subissent des pertes, fusionnent. Nombre limité
+  par type ; la limite s'agrandit contre de l'or.
+- **Inventaire commun** à tous les héros ; quelques objets sont réservés à l'un d'eux.
+- **Consommables**, utilisés pour une seule mission.
+- **6 contrats** rejouables dès le départ. Les durées sont des durées de test.
 
-  | Contrat | Lieu | Durée | Objet (une fois pour l'équipe) |
+  | Contrat | Lieu | Durée | Objet (une fois) |
   |---|---|---|---|
   | Le camp des gnolls (choix d'approche) | La route des Messagers | 30 s | Armure de cuir |
   | Les golems de sable | Les plaines | 45 s | Dent de golem |
@@ -22,16 +27,21 @@ Expo SDK 58, React Native, TypeScript strict.
   | Rituel dans la clairière (choix, refus possible) | La clairière en creux | 2 min | Fiole de poison |
   | D'un point d'eau à l'autre | Le territoire du dragon voleur | 2 min | Relique du culte |
 
-- **Issue tirée au lancement** : chance = puissance / (puissance + difficulté), entre 5 et 95 %.
-  Réussite : XP, or, objet. Échec : un tiers de l'XP, ni or ni objet.
-- **9 objets** (arme, armure, bijou) ; chaque héros a son inventaire et son équipement.
-- **Onglet Histoire** : 7 chroniques de lieux. « Le pays de Pierre » se lit dès le départ ; les six
-  autres affichent « ??? » et un indice, et se révèlent à la première réussite du contrat du lieu.
-  Pastille « Nouveau » et point sur l'onglet tant qu'une chronique révélée n'a pas été ouverte.
+- **Mission sur une seule page** : adversaires, durée, coffre, chance de réussite, équipe, choix. On
+  glisse les héros, les bataillons et les objets dans les ronds, ou on les touche.
+- **Coffres** : vert, bleu, violet ou or selon la meilleure récompense (objet, sinon or). Avant de
+  partir, un appui montre le contenu exact. Au retour : coche verte ou croix rouge, puis ouverture du
+  coffre. L'animation se coupe dans les Réglages.
+- **Issue tirée au lancement** : chance = puissance de l'équipe / (puissance + difficulté), entre 5 et
+  95 %. Échec : un tiers de l'XP, ni or ni objet, des blessés et des pertes.
+- **L'histoire de Pierre**, « Le marteau et la pierre » : 7 chapitres à la suite. Trois d'entre eux
+  attendent aussi un contrat, dont « Un millier d'autels », que l'histoire ouvre.
+- **Onglet Histoire** : « Récit » (les chapitres, relisibles une fois terminés) et « Chroniques »
+  (35 pages, révélées par les missions et les niveaux) ; on les lit au retour de mission ou plus tard.
 - **Sauvegarde locale** automatique ; les sauvegardes des versions précédentes sont reprises.
 
-Pas dans le jeu à ce stade : l'histoire de Pierre en chapitres, l'équilibrage final, les visuels
-définitifs, la fiche Play Store. L'or s'accumule mais ne se dépense pas.
+Ce qui ne vient pas du livre (chiffres, bataillons, consommables, raretés) est consigné dans
+`src/data/invented.ts`.
 
 ## Tester sur un téléphone Android
 
@@ -90,38 +100,16 @@ Ce qui change par rapport à l'application Android :
 - le bouton Retour du navigateur recule d'un écran, comme le bouton Retour d'Android ;
 - sur un écran d'ordinateur, le jeu reste une colonne de la largeur d'un téléphone.
 
-## Parcours de test
+## Parcours de test (deux minutes)
 
-### Parcours officiel (environ une minute)
-
-1. Onglet **Missions** → « Le camp des gnolls ».
-2. Approche « Attaquer de nuit, pendant la tempête » → héros **Pierre** (83 % de réussite) →
-   « Lancer la mission » (30 s). Au premier lancement, le jeu demande la permission de notification
-   (Android seulement).
-3. Fermer l'application, attendre la fin des 30 s, la rouvrir (avec Expo Go : rouvrir le projet
-   depuis Expo Go, le serveur `npx expo start` tournant toujours ; manipulation non vérifiée sur
-   téléphone).
-4. Accueil → « À récupérer » → « Voir le résultat » : +20 XP, +5 pièces, « Armure de cuir » et
-   « Nouvelle chronique : La route des Messagers ».
-5. « Équiper » sur l'écran de résultat, ou plus tard : onglet **Héros** → Pierre → Inventaire →
-   « Équiper ». La puissance de Pierre passe de 15 à 17.
-
-En cas d'échec (17 % des cas) : 6 XP, ni or, ni objet, ni chronique. Le contrat se relance tout de suite.
-
-### Parcours du Jalon 1 (moins de 5 minutes)
-
-1. Onglet **Histoire** (il porte un point). Sur une partie neuve : « Chroniques 1 / 7 »,
-   « Le pays de Pierre » avec la pastille « Nouveau », six lignes « ??? » avec leur indice. Ouvrir
-   la chronique, revenir avec le bouton Retour d'Android : la pastille et le point ont disparu.
-2. **Missions** → « Les golems de sable » (lieu « Les plaines », pastille « Objet ») → **Le Prince**
-   (63 %) → « Lancer la mission » (45 s).
-3. Au retour, récupérer le résultat : « Dent de golem » (Bijou · +3 Puissance) et
-   « Nouvelle chronique : Les plaines ». En cas d'échec, relancer.
-4. **Histoire** : le compteur a monté d'un cran, « Les plaines » porte « Nouveau » ; la lire.
-5. Fermer puis rouvrir l'application : héros, or, objets, chroniques révélées et chroniques lues
-   sont retrouvés.
-6. Relancer le même contrat avec le Prince : le détail du contrat indique « Objet déjà obtenu »
-   sous son nom, et le résultat affiche « Objet déjà obtenu : Dent de golem. »
+1. **Missions** → « Le camp des gnolls ». Toucher le coffre : +5 pièces, +20 XP, « Armure de cuir ».
+2. Choisir « Attaquer de nuit », glisser **Pierre** et **la Chamane** dans les grands ronds, puis
+   « Lancer ». Sur Android, le premier lancement demande la permission de notification.
+3. Fermer l'application, attendre 30 s, la rouvrir : **Accueil** → « Ouvrir le coffre ».
+4. Coche verte : toucher le coffre, équiper l'armure, lire la page « La route des Messagers » ou la
+   garder pour l'onglet **Histoire**. Croix rouge : un peu d'expérience, des blessés ; « Réessayer ».
+5. **Héros** : glisser un objet de l'inventaire commun sur le héros ; toucher un rond pour le détail.
+6. **Camp** : « + » recrute un bataillon ; glisser un bataillon sur un autre du même type les fusionne.
 
 Pour repartir de zéro : Accueil → Réglages → « Réinitialiser la partie ».
 
@@ -135,9 +123,8 @@ CI=1 npx expo export --platform android --output-dir /tmp/lmd-export-check
 CI=1 npx expo export --platform web
 ```
 
-Au 24/12/2026, lot « Équipes » : aucune erreur de type, 1 219 tests réussis (32 fichiers) ; au lot précédent, expo-doctor 20/20,
-exports Android et web réussis, APK construit. L'export Android se met hors du dépôt ; `dist/`
-(export web) est ignoré par git.
+Au 24/12/2026 : aucune erreur de type, 1 282 tests réussis, exports Android et web réussis.
+L'export Android se met hors du dépôt ; `dist/` (export web) est ignoré par git.
 
 ## Organisation du code
 
@@ -146,7 +133,8 @@ exports Android et web réussis, APK construit. L'export Android se met hors du 
   s'écarte du livre (`invented.ts`).
 - `src/state/` : état de l'application, sauvegarde, préférences ; `src/services/` : notifications.
 - `src/screens/`, `src/components/`, `src/nav/`, `src/theme.ts` : interface.
-- `scripts/make_icons.py` : génère les pictogrammes de `assets/ui/` et `assets/emblems/`.
+- `scripts/` : `make_icons.py`, `make_scenes.py` et `make_chests.py` génèrent les pictogrammes, les décors
+  et les coffres d'`assets/` ; `--check` vérifie qu'ils sont à jour.
 
 Les tests (`src/**/*.test.ts`) tournent sous Node, sans React Native. Le dossier `doc/` est ignoré
 par git et ne doit jamais être publié.

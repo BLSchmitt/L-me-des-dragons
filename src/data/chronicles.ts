@@ -1,8 +1,10 @@
-// Les chroniques de l'écran Histoire. Jalon 1 : les sept fiches de catégorie « lieu ».
+// Les chroniques de l'écran Histoire. Jalon 1 : sept fiches de catégorie « lieu ». Jalon 2 : les fiches
+// ouvertes par l'histoire de Pierre, par les contrats et par les niveaux, dans les quatre catégories.
 // Un lieu est une chronique de catégorie « lieu » ; c'est elle que désigne `MissionDef.locationId`.
 // Le NOM d'un lieu se voit dès le départ sur son contrat ; c'est la FICHE (le texte) qui se gagne,
 // à la première réussite du contrat, quel que soit le héros. Tant qu'elle est verrouillée, l'écran
-// montre « ??? » et l'indice (`hint`), qui nomme le contrat à réussir.
+// montre « ??? » et l'indice (`hint`), qui nomme le contrat, le niveau, ou le NUMÉRO du chapitre à
+// réussir (jamais son titre : l'écran cache celui des chapitres lointains).
 // Textes : troisième personne, adaptations condensées du livre (paragraphes séparés par une ligne vide).
 // `origin` = page du livre relue pour écrire la fiche. Ordre : « Le pays de Pierre », puis l'ordre des contrats.
 import { ChronicleDef } from "../game/types";
@@ -25,7 +27,7 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "La route des Messagers",
     text: [
       "Au-delà des montagnes, la route qui mène à Lunasplendida, la capitale.",
-      "Pierre la prend après avoir demandé son chemin au premier village humain qu'il rencontre\u00A0: c'est la plus fiable, la moins dangereuse, et surtout la plus courte.",
+      "Pierre la prend après avoir demandé son chemin au premier village humain qu'il rencontre\u00A0: on la dit sûre, et elle fait gagner des jours.",
       "C'est pourtant en chemin, au bord d'un ravin, que des bandits gnolls ont dressé leur camp de tentes.",
     ].join("\n\n"),
     hint: "Réussis le contrat «\u00A0Le camp des gnolls\u00A0».",
@@ -38,7 +40,7 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "Les plaines",
     text: [
       "Des plaines que le Prince arpente, seul face au monde.",
-      "Quand la pluie se lasse et que les nuages partent chercher une autre terre, le pays s'éclaire. Au milieu, un village a l'air de régner sur toute la contrée\u00A0: là où la fumée s'échappe des cheminées, la vie demeure.",
+      "Quand la pluie se lasse et que les nuages partent chercher une autre terre, le pays s'éclaire. Au milieu, un village semble veiller sur toute la contrée\u00A0: tant que ses cheminées fument, on sait que quelqu'un y vit.",
       "Mais sitôt la pluie partie, les rôdeurs de sable sortent\u00A0: d'énormes golems. Que viennent-ils chercher si loin dans les terres\u00A0? On raconte que les monstres se sont mis à bouger en prélude à la guerre.",
     ].join("\n\n"),
     hint: "Réussis le contrat «\u00A0Les golems de sable\u00A0».",
@@ -90,11 +92,383 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "Le territoire du dragon voleur",
     text: [
       "Une forêt, sur les terres du dragon voleur.",
-      "Des ogres du culte s'y déplacent de point d'eau en point d'eau. Au nord-ouest coule une rivière\u00A0; de ce côté se trouvent aussi les ruines d'Eleniusos.",
-      "C'est là que Pierre, au beau milieu d'une tempête, croise une inconnue à l'air féroce et distingué, elle aussi sur la piste du culte. Elle se méfie de ce voyageur si à l'aise dans l'obscurité\u00A0: et si c'était lui, le dragon voleur\u00A0?",
+      "Des ogres du culte la traversent en suivant l'eau, d'une mare à la suivante. Au nord-ouest coule une rivière\u00A0; de ce côté se trouvent aussi les ruines d'Eleniusos.",
+      "C'est là que Pierre, au beau milieu d'une tempête, croise une inconnue aussi élégante que redoutable, qui cherche le culte, comme lui. Elle se méfie de ce voyageur si à l'aise dans l'obscurité\u00A0: et si c'était lui, le dragon voleur\u00A0?",
     ].join("\n\n"),
     hint: "Réussis le contrat «\u00A0D'un point d'eau à l'autre\u00A0».",
     revealedWhen: { type: "missionSucceeded", missionId: "ogres_points_eau" },
     origin: { livre: 21 },
+  },
+
+  // ---------- Jalon 2 : lieux de l'histoire de Pierre ----------
+  {
+    id: "lieu_temple_de_zekrom",
+    category: "lieu",
+    title: "Le temple en ruine de Zékrom",
+    text: [
+      "Des pierres et un nom, au bord d'une falaise.",
+      "Un sentier part du village de Pierre et s'arrête là, face au vide. On n'y priait plus depuis des siècles. De l'autel, il restait un tas de roche un peu plus haut que les autres.",
+      "C'était le dernier sanctuaire du Dieu des tempêtes. Sans lui, le monde aurait fini de l'oublier\u00A0; c'est là que Pierre est venu crier son nom.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A01 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_01_serment" },
+    origin: { livre: 6 },
+  },
+  {
+    id: "lieu_montagnes_bleues",
+    category: "lieu",
+    title: "Les montagnes Bleues",
+    text: [
+      "La chaîne qui sépare le pays de Pierre du reste du monde.",
+      "On les dit infranchissables. La dernière traversée est si vieille qu'on la raconte avec des dragons dedans\u00A0; depuis, il semble surtout que personne n'ait essayé.",
+      "Pierre les trouve jolies. C'est en les passant que son pouvoir se réveille, au hasard, sans qu'il l'ait voulu. Le plus souvent, il ne s'en aperçoit même pas.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A02 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_02_montagnes" },
+    origin: { livre: 7 },
+  },
+  {
+    id: "chr_obscuraluna",
+    category: "lieu",
+    title: "Obscuraluna et la guilde",
+    text: [
+      "La ville que gouverne la guilde des assassins.",
+      "Chacun, ici, entretient son lien avec l'ombre, à sa manière. On y apprend le crime comme ailleurs un métier, et les affaires n'en vont pas plus mal. Les gens de la guilde parlent peu\u00A0: ils se comprennent par signes.",
+      "Quand Pierre est arrivé avec son orage, une moitié de la ville a remercié le ciel. L'autre s'est enfermée en attendant le retour des couleurs.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A03 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_03_butin" },
+    origin: { livre: 10 },
+  },
+  {
+    id: "chr_anciens_temples",
+    category: "lieu",
+    title: "Les anciens temples",
+    text: [
+      "Le monde est plein d'autels que personne ne reconnaît.",
+      "Les habitants passent devant chaque jour et ne savent plus qui les a mis là. Pierre, lui, pose son sac et se met au travail, parfois dans des endroits où nul ne songerait à prier.",
+      "Les gens du pays le laissent faire\u00A0: ils ont l'esprit ouvert. Mais aucun ne le suit. On ne voyage guère, par ici.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A04 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_04_rustakuchek" },
+    origin: { livre: 11 },
+  },
+  {
+    id: "lieu_temple_de_la_nuit",
+    category: "lieu",
+    title: "Le temple de la nuit",
+    text: [
+      "Un temple caché sous un autre.",
+      "Les prêtres de la lune l'ont conquis, puis ils ont élevé leur cathédrale par-dessus. Ils n'ont pas détruit les statues de la déesse de la nuit\u00A0: ils les ont couvertes de plâtre, et leur ont donné un autre visage.",
+      "Pierre et les tribuns ont brisé le plâtre. L'obscurité est de nouveau chez elle entre ces murs.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A05 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_05_batisseur" },
+    origin: { livre: 12 },
+  },
+  {
+    id: "lieu_ville_des_pretres_du_soleil",
+    category: "lieu",
+    title: "La ville des prêtres du soleil",
+    text: [
+      "Une ville du nord-ouest, sous des nuages épais.",
+      "Ses prêtres vont chaque jour aux prismes de lumière, des verres où ils puisent le soleil pour éclairer les quartiers bas. Ils y perdent la vue, peu à peu. Quand leurs yeux sont devenus blancs, les plus âgés siègent au grand conseil.",
+      "Un étranger qui prêche un autre dieu doit d'abord y prouver sa valeur. Surtout s'il amène la pluie.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A06 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_06_grolls" },
+    origin: { livre: 53 },
+  },
+  {
+    id: "lieu_ruines_eleniusos",
+    category: "lieu",
+    title: "Les ruines d'Eleniusos",
+    text: [
+      "Des ruines en forêt, du côté de la rivière.",
+      "Elles se trouvent au nord-ouest, sur les terres du dragon voleur. On croyait les ogres du culte en route vers l'eau\u00A0; c'est là qu'ils se retrouvaient, à la tombée de la nuit, pour leur rituel.",
+      "Pierre et l'inconnue y sont entrés chacun par un côté, pour que personne ne s'échappe.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A07 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_07_eleniusos" },
+    origin: { livre: 22 },
+  },
+
+  // ---------- Jalon 2 : personnages et créatures ----------
+  {
+    id: "chr_serment",
+    category: "personnage",
+    title: "Le serment",
+    text: [
+      "Tout ce que Pierre a promis, un soir d'orage.",
+      "Il avait trois pommes et un peu d'eau à offrir. C'était maigre, pour neuf vies. Il a donc ajouté l'autel à relever, puis les montagnes Bleues à franchir et mille autels à bâtir, puis sa propre vie\u00A0: la passer sous la tempête, jusqu'à ce que le dieu retrouve sa gloire.",
+      "Zékrom n'a pas répondu. Mais les neuf sont rentrés.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A01 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_01_serment" },
+    origin: { livre: 7 },
+  },
+  {
+    id: "chr_gnolls",
+    category: "personnage",
+    title: "Les gnolls",
+    text: [
+      "Des bandits petits, trapus, et qui sentent la charogne.",
+      "Ils campent au bord des routes, sous la tente. De loin, on pourrait les prendre pour des nains\u00A0; de près, l'odeur ne trompe personne.",
+      "Ceux du ravin n'ont pas eu le temps de donner l'alarme. Pierre est passé de tente en tente, en pleine nuit, et les a fait basculer un par un. Le premier l'a regardé avec des yeux tout ronds.",
+    ].join("\n\n"),
+    hint: "Réussis le contrat «\u00A0Le camp des gnolls\u00A0».",
+    revealedWhen: { type: "missionSucceeded", missionId: "bandits_ravin" },
+    origin: { livre: 10 },
+  },
+  {
+    id: "chr_necromancien",
+    category: "personnage",
+    title: "Le nécromancien",
+    text: [
+      "Pierre l'a croisé sur la route, après les gnolls.",
+      "C'est un être qui brûle la vie des autres pour nourrir sa folie. Voilà tout ce que Pierre accepte d'en dire. Ensuite il change de sujet, et reprend son marteau.",
+      "Cette histoire-là n'est pas finie. Elle attend son tour, quelque part sur le chemin.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A03 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_03_butin" },
+    origin: { livre: 10 },
+  },
+  {
+    id: "chr_vent_de_face",
+    category: "personnage",
+    title: "Le vent de face",
+    text: [
+      "Pour une fois, la tempête ne pousse plus Pierre dans le dos.",
+      "C'était après Lunasplendida, après avoir quitté la Chamane. Des chemins de boue, des flaques, et personne à qui parler. Elle porte un message, lui un dieu\u00A0: au fond, ils font presque le même métier. Il aurait dû lui proposer de faire route ensemble.",
+      "Il a donc pris la tempête à témoin\u00A0: la prochaine fois, il posera la question.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A04 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_04_rustakuchek" },
+    origin: { livre: 11 },
+  },
+  {
+    id: "chr_lothaire",
+    category: "personnage",
+    title: "Lothaire",
+    text: [
+      "Le frère du Prince, disparu au soir d'une victoire.",
+      "À la guerre, dans le sud, son bataillon a percé les rangs ennemis. Des rumeurs disent qu'il a ensuite franchi un ruisseau sans nom, derrière un mage noir. C'était peut-être un piège.",
+      "Le Prince a suivi ses traces et l'a retrouvé. Lothaire avait changé de camp, et sa voix semblait revenir de chez les morts.",
+    ].join("\n\n"),
+    hint: "Réussis le contrat «\u00A0Les golems de sable\u00A0», ou amène le Prince au niveau\u00A02.",
+    revealedWhen: { type: "any", of: [{ type: "missionSucceeded", missionId: "golems_de_sable" }, { type: "heroLevel", heroId: "prince", atLeast: 2 }] },
+    origin: { livre: 34 },
+  },
+  {
+    id: "chr_ulbear",
+    category: "personnage",
+    title: "Ulbear",
+    text: [
+      "Un sanglier de légende, grand comme un cheval.",
+      "Quand une armée trop forte a menacé la forêt, un roi du pays du Prince a tenu bon avec les siens. Les sangliers sont venus se battre à ses côtés, sans qu'on les appelle, et plus d'une fois Ulbear lui a sauvé la vie.",
+      "Ils ont gagné, mais Ulbear n'y a pas survécu longtemps. Le blason du pays porte depuis un sanglier, avec des épées en guise de défenses.",
+    ].join("\n\n"),
+    hint: "Réussis deux fois le contrat «\u00A0Les golems de sable\u00A0», ou amène le Prince au niveau\u00A03.",
+    revealedWhen: { type: "any", of: [{ type: "missionSucceeded", missionId: "golems_de_sable", atLeast: 2 }, { type: "heroLevel", heroId: "prince", atLeast: 3 }] },
+    origin: { livre: 17 },
+  },
+  {
+    id: "chr_deux_soeurs",
+    category: "personnage",
+    title: "Les deux sœurs",
+    text: [
+      "Elles étaient deux à porter le message.",
+      "Des jumelles, envoyées par les chamans de leur pays pour avertir les puissants de ce monde. L'une tenait de l'eau et du vent, l'autre de la terre et du feu.",
+      "À peine la frontière passée, on leur a tendu une embuscade. Une seule a continué\u00A0: la Chamane. Des assassins la suivent, et elle n'a pas lâché le message.",
+    ].join("\n\n"),
+    hint: "Amène la Chamane au niveau\u00A03.",
+    revealedWhen: { type: "heroLevel", heroId: "chamane", atLeast: 3 },
+    origin: { livre: 13 },
+  },
+  {
+    id: "chr_grolls",
+    category: "personnage",
+    title: "Les grolls",
+    text: [
+      "Ils ressemblent à des trolls, et le feu ne leur fait rien.",
+      "La magie du soleil non plus, ou si peu\u00A0: même les archiprêtres ne font que les repousser. Ils reviennent, mangent le bétail, parfois les gens, et cassent les arbres en chemin.",
+      "Leur odorat est si fin qu'ils retrouvent n'importe qui dans les rochers. Par temps sec, en tout cas.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A06 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_06_grolls" },
+    origin: { livre: 53 },
+  },
+  {
+    id: "chr_inconnue",
+    category: "personnage",
+    title: "L'inconnue de la forêt",
+    text: [
+      "Pierre ne sait toujours pas son nom.",
+      "Il l'a rencontrée en pleine forêt, sous un orage\u00A0: des manières de cour, et un regard à faire reculer un ogre. Elle court dans le noir aussi bien que lui, et dit connaître un peu le coin. Elle aussi suit la piste du culte.",
+      "Au combat, elle ne fait pas le tour\u00A0: elle saute dans la mêlée. Elle a vu que le vent aidait Pierre, et l'a gardé pour elle.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A07 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_07_eleniusos" },
+    origin: { livre: 21 },
+  },
+
+  // ---------- Jalon 2 : dieux et cultes ----------
+  {
+    id: "chr_zekrom",
+    category: "culte",
+    title: "Zékrom, le Dieu des tempêtes",
+    text: [
+      "Un dieu que presque tout le monde a oublié.",
+      "Ses fidèles sont rares, ses temples encore plus. Il est vengeur, mais pas à la légère\u00A0: il ne venge que les injustices. C'est une drôle de règle, pour un orage.",
+      "Personne ne savait qu'il écoutait. Pierre l'a appelé depuis son dernier sanctuaire, et la tempête ne l'a plus quitté. Elle suit maintenant un charpentier.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A01 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_01_serment" },
+    origin: { livre: 9 },
+  },
+  {
+    id: "chr_deesse_de_la_nuit",
+    category: "culte",
+    title: "La déesse de la nuit",
+    text: [
+      "Elle a deux ennemis\u00A0: la lune et le soleil.",
+      "Son champion n'a presque rien demandé à Pierre\u00A0: la respecter, et ne laisser personne l'insulter devant lui. C'était déjà son habitude. Elle, en retour, lui a donné de voir un peu dans le noir.",
+      "Elle a les yeux dorés, pour qui tombe assez près. Sa première leçon tient en peu de mots\u00A0: l'ombre n'est pas à craindre.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A05 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_05_batisseur" },
+    origin: { livre: 12 },
+  },
+  {
+    id: "chr_temple_des_tempetes",
+    category: "culte",
+    title: "Le temple des tempêtes",
+    text: [
+      "Un temple de l'orage, dans la ville du soleil.",
+      "Pierre l'a bâti avec l'accord du grand conseil, une fois les grolls vaincus. Il a montré aux villages des environs comment prier Zékrom. Les jeunes prêtres l'ont regardé faire d'un œil noir\u00A0; ils ont tout de même écouté.",
+      "Puis il est reparti. Il avait réfléchi, et quelqu'un à revoir.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A06 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_06_grolls" },
+    origin: { livre: 54 },
+  },
+  {
+    id: "chr_culte",
+    category: "culte",
+    title: "Le culte",
+    text: [
+      "Des capuches, des torches, et peu de bagages.",
+      "Ils quittent les villages par petits groupes et se retrouvent la nuit, loin de tout. Leur magie demande du sang, le leur d'abord\u00A0: une entaille au bras, tous ensemble, au milieu d'un chant que personne ne comprend.",
+      "Des ogres marchent avec eux, des assassins aussi. Ce qu'ils préparent, nul ne le sait encore.",
+    ].join("\n\n"),
+    hint: "Réussis le contrat «\u00A0Rituel dans la clairière\u00A0».",
+    revealedWhen: { type: "missionSucceeded", missionId: "culte_ombres" },
+    origin: { livre: 20 },
+  },
+  {
+    id: "chr_double_rituel",
+    category: "culte",
+    title: "Le double rituel",
+    text: [
+      "Un cercle peut en cacher un autre.",
+      "Dans la clairière, on regarde d'abord les runes de pierre posées au sol. Le vrai cercle est ailleurs\u00A0: ce sont les torches. Deux sorts se jouent à la fois, et ceux qui chantent ne le savent peut-être pas.",
+      "Quand le chant s'arrête, un froid passe sur les flammes, et un visage paraît dans la brume verte. Puis il éclate.",
+    ].join("\n\n"),
+    hint: "Réussis le contrat «\u00A0Rituel dans la clairière\u00A0».",
+    revealedWhen: { type: "missionSucceeded", missionId: "culte_ombres" },
+    origin: { livre: 20 },
+  },
+  {
+    id: "chr_pieces_manquantes",
+    category: "culte",
+    title: "Les pièces manquantes",
+    text: [
+      "Aux ruines, ils n'ont trouvé qu'un morceau de la vérité.",
+      "Ce que Pierre et l'inconnue ont appris des ogres est précieux, et incomplet. Il manque des pièces, et personne ne sait encore combien.",
+      "Chacun est reparti de son côté pour les chercher. Ils n'ont pas fixé de jour\u00A0: ils se retrouveront quand l'énigme sera entière.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A07 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_07_eleniusos" },
+    origin: { livre: 23 },
+  },
+
+  // ---------- Jalon 2 : magie et dragons ----------
+  {
+    id: "chr_magie_du_vent",
+    category: "magie",
+    title: "La magie du vent",
+    text: [
+      "La plus douce des magies, ou presque.",
+      "Elle n'est pas bien puissante, elle s'apprend vite et ne blesse guère celui qui s'en sert. Elle le rend seulement un peu plus sage. À force, certains ne voient plus de raison de se battre, et s'en vont vivre à l'écart.",
+      "Pierre n'en est pas là. Le vent court avec lui et accompagne son marteau\u00A0; il croit encore que c'est de la chance.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A02 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_02_montagnes" },
+    origin: { livre: 80 },
+  },
+  {
+    id: "chr_dragon_du_pays",
+    category: "magie",
+    title: "Le dragon du pays",
+    text: [
+      "Il paraît à l'heure sanglante, avec le feu.",
+      "Dans ce pays, nul ne lui parle\u00A0: ni prêtre, ni roi, ni chaman. On l'aurait vu rôder au nord, près du bastion d'un seigneur. La guilde paierait une fortune pour savoir comment il s'appelle.",
+      "La Chamane, elle, veut seulement qu'il l'écoute\u00A0: son message est aussi pour lui.",
+    ].join("\n\n"),
+    hint: "Réussis le contrat «\u00A0Les assassins de la secte\u00A0».",
+    revealedWhen: { type: "missionSucceeded", missionId: "assassins_secte" },
+    origin: { livre: 36 },
+  },
+  {
+    id: "chr_chevaliers_dragons",
+    category: "magie",
+    title: "Les sept chevaliers dragons",
+    text: [
+      "Sept dragons gardent la paix du monde.",
+      "À vrai dire, ce sont des humains. Chacun a accompli de grands exploits, puis tué un dragon en un lieu précis. Il y a gagné le pouvoir d'en prendre la forme, et une très longue vie.",
+      "Leurs domaines se partagent le monde. Celui de la lumière est au nord-ouest, celui du guerrier au sud-ouest, et celui de l'assassin entre les deux, à l'ouest.",
+    ].join("\n\n"),
+    hint: "Réussis deux fois le contrat «\u00A0Les assassins de la secte\u00A0».",
+    revealedWhen: { type: "missionSucceeded", missionId: "assassins_secte", atLeast: 2 },
+    origin: { livre: 24 },
+  },
+  {
+    id: "chr_chamanisme",
+    category: "magie",
+    title: "Totems et chamanisme",
+    text: [
+      "Appeler la foudre coûte des années.",
+      "Plus un chaman use de son art, plus il vieillit. Il laisse donc faire ses totems\u00A0: ce sont eux qui appellent la pluie et secouent la terre, et ce sont eux qui s'usent les premiers.",
+      "Un totem n'agit que les pieds sur terre. Voilà pourquoi un fil de cuivre descend du gant de la Chamane jusqu'aux crampons de ses chaussures.",
+    ].join("\n\n"),
+    hint: "Amène la Chamane au niveau\u00A02.",
+    revealedWhen: { type: "heroLevel", heroId: "chamane", atLeast: 2 },
+    origin: { livre: 69 },
+  },
+  {
+    id: "chr_necromancie",
+    category: "magie",
+    title: "La nécromancie",
+    text: [
+      "Une magie qui vide le cœur sans prévenir.",
+      "Celui qui la pratique perd un à un les sentiments qui le retenaient\u00A0: un ami, un remords, une envie de rentrer chez soi. Il ne s'en rend pas compte. Bientôt, il n'a plus que son but, et il y va tout droit.",
+      "Et quand il l'atteint, la victoire ne le réchauffe pas. Rien ne le réchauffe plus.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A03 de Pierre.",
+    revealedWhen: { type: "missionSucceeded", missionId: "pierre_03_butin" },
+    origin: { livre: 70 },
+  },
+  {
+    id: "chr_contrecoup",
+    category: "magie",
+    title: "La magie et son contrecoup",
+    text: [
+      "Toute magie se paie.",
+      "Une petite flamme, un caillou qui flotte\u00A0: chacun en est capable. Au-delà, il faut un maître, et deux savoirs\u00A0: lancer le sort, puis encaisser ce qu'il rend. Le feu brûle qui le jette, la brume rend sourd, le chamanisme fait vieillir.",
+      "On dit parfois qu'elle copie les dieux, et que le contrecoup est la part qu'ils réclament.",
+    ].join("\n\n"),
+    hint: "Amène un héros au niveau\u00A02.",
+    revealedWhen: { type: "any", of: [{ type: "heroLevel", heroId: "pierre", atLeast: 2 }, { type: "heroLevel", heroId: "chamane", atLeast: 2 }, { type: "heroLevel", heroId: "prince", atLeast: 2 }] },
+    origin: { livre: 68 },
   },
 ];

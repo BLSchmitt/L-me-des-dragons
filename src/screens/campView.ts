@@ -47,6 +47,7 @@ import type {
   ItemId,
   MergeError,
   MissionInstance,
+  Rarity,
   RecruitError,
   TroopState,
   TroopTypeDef,
@@ -78,7 +79,7 @@ export function toHero(content: GameContent, heroId: HeroId): string {
   return /^le[ \u00A0]/.test(name) ? `au${name.slice(2)}` : `à ${name}`;
 }
 
-/** « Réservé à Pierre » : un objet exclusif, vu depuis un autre héros ou depuis le camp. */
+/** « Réservé à Pierre » : un objet exclusif, vu depuis un autre héros. */
 export function reservedLabel(content: GameContent, heroId: HeroId): string {
   return `Réservé ${toHero(content, heroId)}`;
 }
@@ -204,6 +205,23 @@ export interface AbilityRow {
   description: string;
   /** « +6 de puissance · mission « Solides » » */
   effect: string;
+  /** Même chose sur une pastille : « +6 · Solides ». */
+  short: string;
+}
+
+function abilityShort(content: GameContent, effect: AbilityEffect): string {
+  switch (effect.type) {
+    case "vsTrait":
+      return `+${effect.power} · ${lookup(content.traits, effect.trait)?.name ?? effect.trait}`;
+    case "perTroop":
+      return `+${effect.power} par bataillon`;
+    case "withHero":
+      return `+${effect.power} avec ${heroInSentence(content, effect.heroId)}`;
+    default: {
+      const unreachable: never = effect;
+      return unreachable;
+    }
+  }
 }
 
 /** Capacités d'un héros ou d'un type de bataillon (identifiants inconnus ignorés). */
@@ -212,13 +230,13 @@ export function abilityRows(content: GameContent, abilityIds: readonly AbilityId
   for (const id of abilityIds) {
     const ability = lookup(content.abilities, id);
     if (ability === undefined) continue;
-    rows.push({ id, name: ability.name, description: ability.description, effect: abilityEffectLine(content, ability.effect) });
+    rows.push({ id, name: ability.name, description: ability.description, effect: abilityEffectLine(content, ability.effect), short: abilityShort(content, ability.effect) });
   }
   return rows;
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Inventaire commun : vu par un héros, puis vu du camp
+// Inventaire commun, vu par un héros
 // ---------------------------------------------------------------------------------------------------
 
 export type NoteTone = "better" | "worse" | "same" | "blocked";
@@ -257,6 +275,8 @@ function comparison(item: ItemDef, equipped: ItemDef | undefined): { note: strin
 export interface HeroItemRow {
   id: ItemId;
   slot: EquipmentSlot;
+  rarity: Rarity;
+  powerBonus: number;
   name: string;
   description: string;
   /** « Arme · +4 de puissance », complété par « · 2 libres » s'il y a plusieurs exemplaires libres. */
@@ -280,6 +300,8 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
     return {
       id: item.id,
       slot: item.slot,
+      rarity: item.rarity,
+      powerBonus: item.powerBonus,
       name: item.name,
       description: item.description,
       detail: free > 1 ? `${itemDetail(item)} · ${free}${NBSP}libres` : itemDetail(item),
@@ -313,6 +335,8 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
     rows.push({
       id: item.id,
       slot: item.slot,
+      rarity: item.rarity,
+      powerBonus: item.powerBonus,
       name: item.name,
       description: item.description,
       detail: itemDetail(item),
@@ -322,46 +346,6 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
     });
   }
   return rows;
-}
-
-export interface CampItemRow {
-  id: ItemId;
-  slot: EquipmentSlot;
-  name: string;
-  detail: string;
-  /** « Porté par Pierre », « Libre », « Porté par la Chamane · 1 libre ». */
-  whereabouts: string;
-  isFree: boolean;
-  /** « Réservé à Pierre » ; null pour un objet que tout le monde peut porter. */
-  reserved: string | null;
-  spoken: string;
-}
-
-/** Inventaire commun vu du camp : tout ce que l'équipe possède, qui le porte, ce qui est libre. */
-export function campItemRows(content: GameContent, state: GameState): CampItemRow[] {
-  return Object.values(content.items)
-    .filter((item) => ownedCopies(state, item.id) > 0)
-    .sort(byItemOrder)
-    .map((item) => {
-      const free = freeCopies(state, item.id);
-      const wearers = wearersLabel(content, state, item);
-      const parts: string[] = [];
-      if (wearers !== null) parts.push(`Porté par ${wearers}`);
-      if (free > 0) parts.push(wearers === null && free === 1 ? "Libre" : `${free}${NBSP}libre${free >= 2 ? "s" : ""}`);
-      const whereabouts = parts.join(" · ");
-      const reserved = item.exclusiveTo !== undefined ? reservedLabel(content, item.exclusiveTo) : null;
-      const detail = itemDetail(item);
-      return {
-        id: item.id,
-        slot: item.slot,
-        name: item.name,
-        detail,
-        whereabouts,
-        isFree: free > 0,
-        reserved,
-        spoken: [item.name, detail, whereabouts, ...(reserved !== null ? [reserved] : [])].join(", "),
-      };
-    });
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -430,6 +414,7 @@ export interface TroopRow {
   id: string;
   /** « Bataillon nº 3 » : le numéro ne change jamais, même après une fusion. */
   title: string;
+  level: number;
   count: number;
   size: number;
   /** « Niveau 2 · 40 / 200 XP · Puissance 6 » */
@@ -444,6 +429,8 @@ export interface TroopGroup {
   name: string;
   /** « 2 / 3 » */
   counter: string;
+  /** Nombre de bataillons de ce type permis pour l'instant. */
+  cap: number;
   spokenHeading: string;
   abilities: AbilityRow[];
   recruit: PaidAction;
@@ -472,6 +459,7 @@ function troopRow(content: GameContent, state: GameState, type: TroopTypeDef, tr
   return {
     id: troop.id,
     title,
+    level: troop.level,
     count: troop.count,
     size: type.size,
     stats,
@@ -492,6 +480,7 @@ export function troopGroups(content: GameContent, state: GameState): TroopGroup[
       typeId: type.id,
       name: type.name,
       counter: countLabel(troops.length, cap),
+      cap,
       spokenHeading: `${type.name}, ${troops.length} sur ${cap}`,
       abilities: abilityRows(content, type.abilities),
       recruit: {
@@ -546,47 +535,9 @@ export const MERGE_ERROR_TEXT: Record<MergeError | NotHydrated, string> = {
   not_hydrated: NOT_HYDRATED_TEXT,
 };
 
-/** Fusion en préparation : le premier bataillon choisi, puis le second. */
-export interface MergeDraft {
-  aId: string;
-  bId: string | null;
-}
-
-/** Ce que propose une ligne de bataillon pendant la préparation d'une fusion. */
-export type MergeStep =
-  /** Premier appui possible : « Fusionner ». */
-  | { step: "start" }
-  /** Le bataillon choisi au premier appui. */
-  | { step: "source" }
-  /** Second appui possible : « Avec celui-ci ». */
-  | { step: "target" }
-  /** Le bataillon choisi au second appui : l'aperçu s'affiche dessous. */
-  | { step: "chosen" }
-  | { step: "refused"; reason: string }
-  /** Rien à proposer : seul de son type, ou en mission. */
-  | { step: "none" };
-
-/** Un brouillon dont un bataillon a disparu ou est parti en mission ne vaut plus rien. */
-export function validDraft(content: GameContent, state: GameState, draft: MergeDraft | null): MergeDraft | null {
-  if (draft === null || findTroop(state, draft.aId) === undefined) return null;
-  if (activeInstanceOfTroop(state, draft.aId) !== undefined) return null;
-  if (draft.bId !== null && checkMerge(content, state, draft.aId, draft.bId) !== null) return { aId: draft.aId, bId: null };
-  return draft;
-}
-
-/** L'action de fusion d'une ligne, d'après le brouillon en cours (`null` : aucune fusion préparée). */
-export function mergeStep(content: GameContent, state: GameState, draft: MergeDraft | null, troopId: string): MergeStep {
-  const troop = findTroop(state, troopId);
-  if (troop === undefined) return { step: "none" };
-  const source = draft === null ? undefined : findTroop(state, draft.aId);
-  if (draft === null || source === undefined || source.typeId !== troop.typeId) {
-    const canStart = troopsOfType(state, troop.typeId).length > 1 && activeInstanceOfTroop(state, troopId) === undefined;
-    return { step: canStart ? "start" : "none" };
-  }
-  if (draft.aId === troopId) return { step: "source" };
-  const error = checkMerge(content, state, draft.aId, troopId);
-  if (error !== null) return { step: "refused", reason: MERGE_ERROR_TEXT[error] };
-  return { step: draft.bId === troopId ? "chosen" : "target" };
+/** Les bataillons avec lesquels celui-ci peut fusionner maintenant (même type, au camp, pas tous deux complets). */
+export function mergeTargets(content: GameContent, state: GameState, troopId: string): string[] {
+  return state.troops.filter((other) => checkMerge(content, state, troopId, other.id) === null).map((other) => other.id);
 }
 
 export interface MergePreviewView {

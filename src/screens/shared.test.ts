@@ -25,7 +25,6 @@ import { STORY_FIXTURE } from "./__fixtures__/storyContent";
 import {
   CHRONICLE_CATEGORY_LABELS,
   GAME_TITLE,
-  HEROES_SUBTITLE,
   ITEM_ALREADY_OWNED_NOTE,
   ITEM_ONCE_NOTE,
   LOCKED_CHRONICLE_TITLE,
@@ -87,18 +86,14 @@ describe("libellés", () => {
     expect(appConfig.expo.name).toBe(GAME_TITLE);
   });
 
-  it("sous-titre de l'onglet Héros : « leur » renvoie à un pluriel", () => {
-    expect(HEROES_SUBTITLE).toBe("Gère tes héros et leur équipement");
-  });
-
-  it("sous-titre de l'onglet Histoire : des chapitres seulement s'il y a un récit ; au Jalon 1, des fiches", () => {
+  it("sous-titre de l'onglet Histoire : des chapitres seulement s'il y a un récit", () => {
     expect(FIXTURE.arcs.length).toBeGreaterThan(0);
     expect(storySubtitle(FIXTURE)).toBe("Le livre, chapitre après chapitre");
     expect(storySubtitle({ ...FIXTURE, arcs: [] })).toBe("Le livre, fiche après fiche");
-    // Contenu réel du Jalon 1 : aucun arc, donc aucune promesse de chapitre.
-    expect(realContent.arcs).toEqual([]);
-    expect(storySubtitle(realContent)).toBe("Le livre, fiche après fiche");
-    expect(storySubtitle(realContent)).not.toMatch(/chapitre/i);
+    expect(storySubtitle({ ...FIXTURE, arcs: [] })).not.toMatch(/chapitre/i);
+    // Contenu réel, depuis le Jalon 2 : l'arc de Pierre.
+    expect(realContent.arcs.map((arc) => arc.id)).toEqual(["arc_pierre"]);
+    expect(storySubtitle(realContent)).toBe("Le livre, chapitre après chapitre");
   });
 
   it("chaque emplacement et chaque catégorie de chronique a son libellé", () => {
@@ -165,7 +160,10 @@ describe("missionOverline", () => {
   it("contrat, mission inconnue", () => {
     expect(missionOverline(FIXTURE, "c_simple")).toBe("Contrat");
     expect(missionOverline(FIXTURE, "inconnue")).toBe("Contrat");
-    for (const id of Object.keys(realContent.missions)) expect(missionOverline(realContent, id)).toBe("Contrat");
+    for (const mission of Object.values(realContent.missions)) {
+      if (mission.kind === "contrat") expect(missionOverline(realContent, mission.id)).toBe("Contrat");
+      else expect(missionOverline(realContent, mission.id)).toMatch(/^Pierre · Chapitre\u00A0[1-7]$/);
+    }
   });
 
   it("mission d'histoire : héros de l'arc et rang du chapitre", () => {
@@ -188,12 +186,16 @@ describe("describeLock", () => {
     expect(describeLock(FIXTURE, withSuccess(fresh, "h1"), FIXTURE.missions.c_simple)).toBeNull();
   });
 
-  it("aucun contrat du contenu réel n'est verrouillé aux Fondations", () => {
+  it("contenu réel, partie neuve : six contrats et le premier chapitre sont ouverts ; tout le reste dit son verrou en clair", () => {
     const state = newGame(realContent);
+    const open = Object.values(realContent.missions).filter((mission) => missionStatus(realContent, state, mission.id) === "available");
+    expect(open).toHaveLength(7);
     for (const mission of Object.values(realContent.missions)) {
-      expect(missionStatus(realContent, state, mission.id)).toBe("available");
-      expect(describeLock(realContent, state, mission)).toBeNull();
+      const lock = describeLock(realContent, state, mission);
+      if (open.includes(mission)) expect(lock).toBeNull();
+      else expect(lock).toMatch(/^Pour (continuer|débloquer)\u00A0: réussir «\u00A0.+\u00A0»\.$/);
     }
+    expect(describeLock(realContent, state, realContent.missions.mille_autels)).toBe(`Pour débloquer${NBSP}: réussir «${NBSP}L'autel de RustaKuchek${NBSP}».`);
   });
 
   it("chapitre : l'étape précédente de l'arc, citée par son nom", () => {
@@ -801,7 +803,7 @@ describe("contrats — lieu, objet, libellés lus", () => {
       new RegExp(`Meilleure chance${NBSP}: 71${NBSP}%, Favorable\\. Réussi 1${NBSP}fois\\. En cours${NBSP}: Le Héros C\\.$`),
     );
     const ready = tickMissions(flying.state, T0 + 200_000);
-    expect(contractSpokenLabel(S, ready, S.missions.c_plaine, T0 + 200_000)).toMatch(new RegExp(`Résultat disponible${NBSP}: Le Héros C\\.$`));
+    expect(contractSpokenLabel(S, ready, S.missions.c_plaine, T0 + 200_000)).toMatch(new RegExp(`Coffre à ouvrir${NBSP}: Le Héros C\\.$`));
     let busy = ready;
     for (const heroId of ["h_a", "h_b"]) {
       const next = startMission(S, busy, "c_sans_lieu", heroId, null, T0 + 200_000, () => 0);
