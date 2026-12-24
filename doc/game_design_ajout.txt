@@ -1,0 +1,404 @@
+SYNTHÈSE GAME DESIGN — JEU DE LA MORT
+
+1. Concept général
+
+Jeu mobile 2D de fantasy steampunk mêlant gestion d'équipe, stratégie, progression et narration.
+
+Le joueur dirige un groupe de héros et de troupes auxiliaires qu'il envoie accomplir des missions dans un univers composé de plusieurs royaumes, factions et territoires.
+
+Les missions constituent le cœur de la boucle de gameplay : elles permettent de faire progresser les personnages, développer les bataillons, obtenir des ressources et découvrir l'histoire.
+
+La narration occupe une place centrale. La progression du joueur est directement liée à celle des personnages et à leurs intrigues personnelles.
+
+Le jeu est prévu sur Android et iOS, avec une interface tactile principalement organisée autour de menus, de la gestion des équipes et de la sélection des missions.
+
+---
+
+2. Personnages principaux et choix initial
+
+Le joueur choisit son personnage de départ parmi trois protagonistes :
+
+- Pierre, le Pilier de la tempête.
+- La Chamane.
+- Le Prince.
+
+Ce choix détermine le point de départ de l'aventure et la quête personnelle qui servira de fil conducteur à la partie.
+
+Au fil de la campagne, les autres personnages principaux sont rencontrés et rejoignent obligatoirement l'équipe. La Dragon-Druide fait également partie des protagonistes principaux et intervient ultérieurement.
+
+Il faut distinguer deux catégories de personnages :
+
+Personnages principaux :
+
+- Ils sont obligatoires dans la progression narrative.
+- Ils possèdent une histoire et une personnalité propres.
+- Ils disposent de leur propre quête personnelle.
+- Ils rejoignent progressivement l'équipe au fil de la campagne.
+
+Héros recrutables :
+
+- Ils peuvent être obtenus facultativement.
+- Ils enrichissent les possibilités stratégiques du joueur.
+- Ils peuvent posséder leurs propres caractéristiques et quêtes facultatives.
+- Ils ne sont pas indispensables à la progression de l'histoire principale.
+
+---
+
+3. Structure narrative et quêtes personnelles
+
+Le jeu possède une trame principale commune, mais le choix initial du personnage influence le point de vue du joueur.
+
+Les trois introductions sont différentes. Certains dialogues, événements, informations et éléments narratifs peuvent varier selon le protagoniste choisi, sans nécessiter trois campagnes entièrement indépendantes.
+
+Quête personnelle du personnage de départ
+
+Le choix initial détermine la véritable quête personnelle principale de la partie.
+
+Exemples :
+
+Pierre — Restaurer le culte de son dieu
+
+Pierre doit construire des autels pour restaurer le culte de sa divinité. Son histoire prévoit environ 1 000 autels, mais le nombre nécessaire dans le jeu pourrait être réduit à environ 100.
+
+Le Prince — Restaurer la réputation de son royaume
+
+Il doit redorer l'image de son royaume et gagner la confiance et la réputation nécessaires auprès des royaumes voisins.
+
+La Chamane — Accomplir une quête spirituelle
+
+Elle possède une quête personnelle liée à sa dimension spirituelle, aux esprits et aux forces surnaturelles.
+
+Quêtes des autres personnages
+
+Une fois recrutés, les autres protagonistes disposent également de leurs propres quêtes personnelles.
+
+Ces quêtes sont facultatives : elles permettent de développer les personnages et leurs capacités, mais ne constituent pas le fil conducteur obligatoire de la partie.
+
+Les héros recrutables peuvent également posséder des quêtes personnelles facultatives.
+
+Progression narrative et mécanique
+
+Les quêtes personnelles ne sont pas de simples objectifs narratifs. Elles sont directement liées à l'évolution des personnages.
+
+Elles peuvent :
+
+- Débloquer de nouveaux pouvoirs.
+- Améliorer les pouvoirs existants.
+- Débloquer ou améliorer des équipements.
+- Faire évoluer les caractéristiques du personnage.
+- Permettre de choisir des spécialisations.
+- Modifier progressivement son rôle dans l'équipe.
+
+Exemple : Pierre gagne en connexion avec son dieu à mesure qu'il construit des autels. Cette connexion lui donne accès à de nouveaux pouvoirs liés au vent, à la foudre et à la tempête.
+
+Les quêtes progressent librement, mais certains paliers peuvent déclencher des événements narratifs, des récompenses ou de nouvelles étapes de l'histoire.
+
+---
+
+4. Système de rôles et de spécialisations
+
+Chaque personnage possède des pouvoirs spécifiques et un rôle initial correspondant à son identité.
+
+La progression de sa quête personnelle permet de faire évoluer ce rôle de plusieurs manières :
+
+1. Renforcer son rôle principal : le personnage devient encore meilleur dans sa fonction initiale.
+2. Développer un rôle secondaire : il gagne une nouvelle fonction et devient plus polyvalent.
+3. Changer complètement de rôle : après plusieurs choix de spécialisation, il peut adopter une fonction radicalement différente.
+
+Exemple : Pierre pourrait commencer comme personnage de soutien, puis évoluer vers un soutien offensif spécialisé dans la foudre ou devenir un combattant infligeant de lourds dégâts.
+
+Les spécialisations doivent permettre d'équilibrer les équipes et de proposer plusieurs manières de jouer un même personnage.
+
+Chaque orientation doit conserver ses avantages et ses limites afin d'éviter qu'une spécialisation soit systématiquement supérieure aux autres.
+
+---
+
+5. Système de missions et composition des équipes
+
+Les missions sont réalisées par des équipes composées de héros et, éventuellement, de troupes auxiliaires.
+
+Règle fondamentale : une mission nécessite obligatoirement au moins un héros. Il est impossible d'envoyer des troupes seules.
+
+Les troupes auxiliaires sont facultatives et servent à compléter l'effectif de l'équipe.
+
+Il n'existe pas de limite individuelle de commandement définie pour les héros. Chaque mission possède ses propres spécificités et le joueur compose son équipe en fonction des besoins.
+
+Synergies
+
+Les performances d'une équipe dépendent notamment des synergies entre :
+
+- Les héros et les troupes.
+- Les troupes et les héros.
+- Les unités et l'environnement de la mission.
+- Les unités et les adversaires rencontrés.
+
+Exemples :
+
+Le Prince : en tant que général, il améliore naturellement les performances des troupes qui l'accompagnent.
+
+Pierre : un bataillon habitué à combattre dans les tempêtes possède une synergie naturelle avec lui.
+
+Environnement : une troupe expérimentée dans les régions montagneuses ou les tempêtes peut être avantagée dans ces conditions.
+
+Les synergies peuvent être naturelles, acquises au fil des missions ou dépendantes de la situation.
+
+Déroulement des missions
+
+Les missions se déroulent en temps réel et possèdent des durées variables.
+
+Elles permettent de :
+
+- Faire progresser les héros et les bataillons.
+- Obtenir des récompenses et des ressources.
+- Faire avancer les quêtes personnelles.
+- Découvrir l'histoire et débloquer de nouveaux événements.
+
+Les missions possèdent des difficultés et des exigences différentes. La composition de l'équipe doit donc être adaptée à chacune d'elles.
+
+---
+
+6. Système de troupes auxiliaires
+
+Les troupes auxiliaires sont des bataillons composés de plusieurs unités : archers, fantassins, mages, etc.
+
+Elles ont initialement vocation à renforcer les groupes de héros. Elles sont relativement dispensables et remplaçables, contrairement aux héros.
+
+Cependant, leur valeur augmente avec le temps : un bataillon qui survit à de nombreuses missions accumule de l'expérience et développe des capacités particulières.
+
+Effectifs et pertes
+
+Chaque bataillon possède un effectif représentant sa capacité à encaisser les pertes.
+
+Exemple :
+
+- Un bataillon commence avec 10 archers.
+- Après une mission, il subit 7 pertes définitives.
+- Il revient avec seulement 3 archers.
+- Si son effectif tombe à zéro, le bataillon disparaît définitivement.
+
+Les effectifs fonctionnent donc comme une forme de points de vie collectifs.
+
+Recrutement
+
+Le joueur recrute directement des bataillons complets.
+
+Il n'est pas possible de recruter individuellement des unités pour compléter un bataillon déjà existant.
+
+Les nouveaux bataillons peuvent ensuite être utilisés séparément ou fusionnés avec d'autres.
+
+Progression
+
+Les bataillons :
+
+- Gagnent de l'expérience.
+- Montent de niveau.
+- Développent des bonus.
+- Peuvent acquérir des avantages contre certains adversaires ou dans certains environnements.
+- Peuvent perdre définitivement des unités au cours des missions.
+
+Un bataillon expérimenté possède donc davantage de valeur qu'un bataillon novice.
+
+Porte-étendard
+
+Une mécanique envisagée consiste à permettre à une troupe expérimentée de transmettre une partie de son expérience ou de ses avantages à des troupes plus jeunes lorsqu'elles combattent dans le même groupe.
+
+Le bataillon expérimenté joue alors un rôle de porte-étendard.
+
+---
+
+7. Fusion des bataillons
+
+La fusion permet de combiner plusieurs bataillons pour récupérer des effectifs et créer de nouvelles compositions.
+
+Deux possibilités sont envisagées.
+
+Fusion de renfort :
+
+Exemple :
+
+- Bataillon A : 3 archers survivants.
+- Bataillon B : 4 archers survivants.
+- Fusion : un bataillon de 7 archers.
+
+Cela permet de préserver les effectifs et d'éviter de conserver trop de petites troupes affaiblies.
+
+Fusion de composition :
+
+Le joueur peut mélanger différents types d'unités pour créer de nouveaux bataillons.
+
+Exemple : ajouter des mages à un bataillon d'archers pour obtenir des archers-mages.
+
+Conséquences de la fusion
+
+La fusion doit avoir un coût en puissance ou en expérience afin d'éviter qu'elle soit systématiquement avantageuse.
+
+Plusieurs pistes ont été évoquées :
+
+- Perte partielle d'expérience lors de la fusion.
+- Niveau final calculé au prorata, avec un arrondi vers le haut.
+- Période de réorganisation pendant laquelle le bataillon ne gagne temporairement plus d'expérience.
+- Difficulté à intégrer de nouvelles unités dans un bataillon très expérimenté.
+
+Une idée supplémentaire consiste à empêcher ou pénaliser fortement l'intégration de nouvelles troupes dans les bataillons de haut niveau.
+
+Ces règles restent à définir.
+
+---
+
+8. Transformation d'un bataillon en héros
+
+C'est l'une des mécaniques distinctives du jeu.
+
+Chaque bataillon suffisamment expérimenté peut devenir un héros unique. Chaque bataillon transformé donne naissance à un héros différent.
+
+Le principe narratif est le suivant :
+
+Un bataillon accompagne les héros dans leurs aventures. Il participe aux missions, gagne de l'expérience et traverse de nombreuses batailles.
+
+Au fil de son parcours, il subit des pertes et des départs. Après de nombreuses aventures, il ne reste finalement qu'une seule unité du bataillon originel.
+
+Cette unité a vécu suffisamment d'événements et marqué suffisamment l'histoire pour devenir un véritable personnage.
+
+Le bataillon disparaît alors et laisse place à un héros.
+
+Héritage du bataillon
+
+Le héros conserve :
+
+- Le bonus principal de son bataillon d'origine.
+- Des caractéristiques héritées de son expérience.
+- Des particularités éventuellement liées à sa composition et à son parcours.
+
+Il gagne également :
+
+- Des pouvoirs spécifiques à son identité.
+- Des bonus propres au héros.
+- Éventuellement des améliorations des bonus qu'il possédait déjà en tant que bataillon.
+
+Il est aussi envisagé que ses pouvoirs et ses bonus puissent continuer à évoluer en fonction des batailles qu'il mènera après sa transformation.
+
+Le héros représente ainsi l'histoire du bataillon dont il est issu.
+
+Transformation simultanée
+
+Le principe retenu est qu'un bataillon donne un héros.
+
+Par conséquent, si trois bataillons remplissent simultanément les conditions de transformation, ils peuvent donner trois héros différents.
+
+Il n'est pas prévu de fusionner plusieurs bataillons pour créer un seul héros.
+
+---
+
+9. Pertes et récupération
+
+Les héros et les troupes auxiliaires ne subissent pas les mêmes conséquences après une mission.
+
+Héros :
+
+- Ils peuvent être blessés.
+- Ils récupèrent après un certain temps.
+- Ils ne disparaissent pas définitivement à cause des blessures.
+
+Troupes auxiliaires :
+
+- Elles subissent des pertes définitives.
+- Leur effectif diminue après les missions difficiles ou les défaites.
+- Elles peuvent être fusionnées avec d'autres bataillons pour préserver leurs effectifs.
+- Elles disparaissent définitivement lorsque leur effectif tombe à zéro.
+
+Les pertes dépendent notamment de la difficulté de la mission, de son issue et de l'expérience des troupes.
+
+---
+
+10. Gestion de l'armée et limites
+
+Une limitation du nombre de bataillons auxiliaires est envisagée afin d'éviter que le joueur accumule trop de troupes.
+
+Deux limites pourraient coexister :
+
+- Un nombre maximal de bataillons par type d'unité.
+- Un nombre maximal de bataillons auxiliaires toutes catégories confondues.
+
+Exemple : un maximum de trois bataillons d'archers, deux de mages et dix bataillons au total.
+
+La progression du joueur pourrait augmenter ces limites grâce au développement du camp ou de bâtiments militaires.
+
+Cette idée reste à confirmer.
+
+---
+
+11. Boucle de gameplay générale
+
+La boucle de jeu envisagée repose sur les étapes suivantes :
+
+1. Le joueur consulte les missions disponibles.
+2. Il sélectionne un ou plusieurs héros.
+3. Il complète éventuellement l'équipe avec des bataillons auxiliaires.
+4. Il adapte sa composition aux synergies et aux exigences de la mission.
+5. Il envoie son équipe en mission.
+6. Il récupère les résultats, récompenses, gains d'expérience et éventuelles pertes.
+7. Il améliore ses héros, développe leurs quêtes personnelles et fait progresser ses bataillons.
+8. Il recrute de nouvelles troupes, fusionne les bataillons ou prépare leur transformation en héros.
+9. Il débloque de nouvelles missions et poursuit la campagne narrative.
+
+La progression stratégique et la progression narrative sont donc étroitement liées.
+
+---
+
+12. Éléments restant à décider
+
+Les points suivants ont été évoqués, mais ne sont pas encore définitivement définis :
+
+Progression des bataillons
+
+- Le seuil exact de transformation en héros : les notes évoquent le niveau 6, tandis qu'une ancienne idée mentionnait le niveau 7.
+- Le nombre d'unités initial d'un bataillon.
+- Le fonctionnement exact de l'expérience et des niveaux.
+- La formule de calcul du niveau après fusion.
+- Les bonus conservés ou perdus lors d'une fusion.
+- La durée de la période de réorganisation après fusion.
+
+Transformation en héros
+
+- Les facteurs précis déterminant le héros obtenu.
+- La part d'aléatoire dans sa création.
+- Les caractéristiques héritées de l'ancien bataillon.
+- Les possibilités d'évolution après transformation.
+- Le fonctionnement exact du héros dans les équipes et les missions.
+
+Gestion militaire
+
+- Le nombre maximal de bataillons par type.
+- Le nombre maximal de bataillons total.
+- Les moyens d'augmenter ces limites.
+- Les coûts et conditions de recrutement.
+
+Missions
+
+- Les modalités précises de calcul des pertes.
+- Le système de blessures et de récupération des héros.
+- Les différents types de synergies et leur influence chiffrée.
+- Les éventuelles limites de composition propres à certaines missions.
+
+Progression des personnages
+
+- La structure exacte des spécialisations.
+- Le fonctionnement des changements de rôle.
+- Le rythme de progression des quêtes personnelles.
+- Les conséquences mécaniques et narratives des choix de spécialisation.
+
+---
+
+13. Philosophie générale du game design
+
+Le jeu repose sur trois piliers complémentaires :
+
+1. La narration : le joueur progresse dans une campagne riche en personnages, intrigues et quêtes personnelles. Chaque protagoniste possède une identité et une évolution propres.
+
+2. La gestion stratégique : le joueur construit ses équipes en combinant héros, bataillons, spécialisations et synergies adaptées aux missions.
+
+3. La progression émergente : les bataillons vivent leurs propres aventures, subissent des pertes, développent leur expérience et peuvent finir par donner naissance à des héros uniques.
+
+L'objectif est de créer un attachement progressif à l'équipe et à ses membres : les héros évoluent grâce à leurs histoires personnelles, tandis que les troupes ordinaires peuvent devenir exceptionnelles à force de survivre et de combattre.
+
+L'idée centrale : les missions ne servent pas uniquement à obtenir des récompenses. Elles font évoluer les personnages, forgent l'histoire des bataillons et construisent progressivement l'équipe du joueur.

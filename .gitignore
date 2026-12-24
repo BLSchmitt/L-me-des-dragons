@@ -4,9 +4,6 @@ dist/
 *.log
 .DS_Store
 
-# Manuscrit non publié : ne doit JAMAIS entrer dans ce dépôt public (un « git add -A » suffirait).
-/doc/
-
 # Projet natif généré par « npx expo prebuild » et APK construits en local : jamais dans le dépôt.
 /android/
 /ios/
