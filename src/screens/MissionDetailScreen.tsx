@@ -496,6 +496,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
   const refusing = refusal !== undefined && optionId === refusal.id;
   const awaitingOption = mission.choice !== undefined && optionId === null;
   const instances = activeInstancesOfMission(state, mission.id);
+  const ready = instances.find((instance) => instance.status === "ready");
   const chest = missionChest(content, state, mission);
   const rewards = missionRewards(content, state, mission);
   const text = isStory ? (mission.intro ?? mission.description) : mission.description;
@@ -566,6 +567,9 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
           </DropZone>
           {refusing ? (
             <Button label="Laisser cette mission" variant="secondary" size="lg" disabled={!canDecline} onPress={onDecline} testID="mission-decline" />
+          ) : ready !== undefined && !summary.canLaunch ? (
+            // Une équipe est revenue et aucune autre n'est prête à partir : le coffre d'abord.
+            <Button label="Ouvrir le coffre" size={compact ? "md" : "lg"} onPress={() => onCollect(ready.id)} testID="mission-open-chest" />
           ) : (
             <Button
               label={launchLabel(breakdown, summary)}

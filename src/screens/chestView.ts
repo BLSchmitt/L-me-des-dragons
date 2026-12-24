@@ -146,11 +146,28 @@ export function returnViews(content: GameContent, result: MissionResult): Return
 export type DiscoveryView =
   /** Une page à lire : maintenant, ou plus tard dans l'onglet Histoire. */
   | { key: string; kind: "page"; chronicleId: ChronicleId; title: string }
+  /** Le chapitre qu'on vient de réussir : son récit, en plein écran. */
+  | { key: string; kind: "tale"; missionId: MissionId; title: string }
   /** Une mission de plus : chapitre de l'histoire, ou contrat. */
   | { key: string; kind: "chapter" | "contract"; missionId: MissionId; title: string };
 
-/** Les pages d'abord (dans l'ordre du moteur), puis les missions encore disponibles. */
+/** Le chapitre réussi dont le récit est à lire, ou null (contrat, échec). */
+function taleOf(content: GameContent, result: MissionResult): DiscoveryView | null {
+  const mission = lookup(content.missions, result.missionId);
+  if (mission?.kind !== "histoire" || !result.success) return null;
+  return { key: `tale-${mission.id}`, kind: "tale", missionId: mission.id, title: mission.name };
+}
+
+/** « +2 pages dans les Chroniques » : après un chapitre, son récit passe avant les fiches. null sinon. */
+export function extraPagesLine(content: GameContent, result: MissionResult): string | null {
+  const count = result.unlocked.chronicleIds.filter((id) => lookup(content.chronicles, id) !== undefined).length;
+  if (count === 0 || taleOf(content, result) === null) return null;
+  return `+${count}${NBSP}${count > 1 ? "pages" : "page"} dans les Chroniques`;
+}
+
+/** Ce qu'il y a à lire d'abord (le récit du chapitre, sinon les pages), puis les missions encore disponibles. */
 export function discoveries(content: GameContent, state: GameState, result: MissionResult): DiscoveryView[] {
+  const tale = taleOf(content, result);
   const pages = result.unlocked.chronicleIds.flatMap((id): DiscoveryView[] => {
     const chronicle = lookup(content.chronicles, id);
     return chronicle === undefined ? [] : [{ key: `page-${id}`, kind: "page", chronicleId: id, title: chronicle.title }];
@@ -163,5 +180,5 @@ export function discoveries(content: GameContent, state: GameState, result: Miss
     const title = chapter && rank >= 0 ? `Chapitre${NBSP}${rank + 1} — ${mission.name}` : mission.name;
     return [{ key: `mission-${id}`, kind: chapter ? "chapter" : "contract", missionId: id, title }];
   });
-  return [...pages, ...missions];
+  return [...(tale !== null ? [tale] : pages), ...missions];
 }

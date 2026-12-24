@@ -1,7 +1,7 @@
 import { content } from "../data";
 import { newGame, lookup } from "../game/engine";
 import type { GameState, MissionResult } from "../game/engine";
-import { discoveries, missionRewards, resultRewards, returnViews, spokenRewardList } from "./chestView";
+import { discoveries, extraPagesLine, missionRewards, resultRewards, returnViews, spokenRewardList } from "./chestView";
 
 const NBSP = "\u00A0";
 
@@ -122,5 +122,17 @@ describe("découvertes", () => {
       { key: "mission-bandits_ravin", kind: "contract", missionId: "bandits_ravin", title: content.missions.bandits_ravin.name },
     ]);
     expect(discoveries(content, fresh(), resultOf())).toEqual([]);
+  });
+
+  test("chapitre réussi : son récit d'abord, les pages en une ligne ; chapitre raté : rien à lire", () => {
+    const pageId = Object.keys(content.chronicles)[0];
+    const unlocked = { missionIds: [], chronicleIds: [pageId, "inconnue"] };
+    const won = resultOf({ missionId: "pierre_01_serment", unlocked });
+    expect(discoveries(content, fresh(), won)).toEqual([
+      { key: "tale-pierre_01_serment", kind: "tale", missionId: "pierre_01_serment", title: content.missions.pierre_01_serment.name },
+    ]);
+    expect(extraPagesLine(content, won)).toBe(`+1${NBSP}page dans les Chroniques`);
+    expect(discoveries(content, fresh(), resultOf({ missionId: "pierre_01_serment", success: false }))).toEqual([]);
+    expect(extraPagesLine(content, resultOf({ unlocked }))).toBeNull();
   });
 });

@@ -123,7 +123,7 @@ CI=1 npx expo export --platform android --output-dir /tmp/lmd-export-check
 CI=1 npx expo export --platform web
 ```
 
-Au 24/12/2026 : aucune erreur de type, 1 281 tests réussis, exports Android et web réussis.
+Au 24/12/2026 : aucune erreur de type, 1 282 tests réussis, exports Android et web réussis.
 L'export Android se met hors du dépôt ; `dist/` (export web) est ignoré par git.
 
 ## Organisation du code

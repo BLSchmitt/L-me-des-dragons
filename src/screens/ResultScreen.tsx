@@ -30,7 +30,7 @@ import type { Route } from "../nav";
 import { equip, useGame, usePrefs } from "../state/store";
 import { border, color, radius, rarity as rarityLook, size, space, verdict } from "../theme";
 import { rewardTone, toneOf } from "./RewardRow";
-import { discoveries, resultRewards, returnViews, spokenRewardList } from "./chestView";
+import { discoveries, extraPagesLine, resultRewards, returnViews, spokenRewardList } from "./chestView";
 import type { DiscoveryView, ReturnView, RewardView } from "./chestView";
 import { duplicateItemLine, gainedItemView, resultOffersRetry } from "./shared";
 import { emblemOf } from "./teamView";
@@ -138,6 +138,7 @@ function ReturnToken({ view, animated }: { view: ReturnView; animated: boolean }
 
 const DISCOVERY_LABEL: Record<DiscoveryView["kind"], string> = {
   page: "Une page à lire",
+  tale: "Ton histoire",
   chapter: "La suite de l'histoire",
   contract: "Nouveau contrat",
 };
@@ -184,12 +185,14 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
   const mission = lookup(content.missions, result.missionId);
   const chest = resultChest(content, result);
   const rewards = resultRewards(content, result);
-  const paragraphs = result.text !== null ? splitParagraphs(result.text) : [];
+  const isStory = mission?.kind === "histoire";
+  // Un chapitre réussi se lit en plein écran (« Lire maintenant ») : son récit serait coupé ici.
+  const paragraphs = result.text !== null && !(isStory && result.success) ? splitParagraphs(result.text) : [];
   const found = discoveries(content, state, result);
-  const page = found.find((view) => view.kind === "page");
+  const reading = found.find((view) => view.kind === "page" || view.kind === "tale");
+  const extraPages = extraPagesLine(content, result);
   const duplicate = duplicateItemLine(content, result);
   const canRetry = resultOffersRetry(content, state, result);
-  const isStory = mission?.kind === "histoire";
 
   // L'annonce « … est de retour · Voir » parle de ce coffre-ci : elle n'a plus rien à annoncer.
   const { hide: hideToast } = useToast();
@@ -219,7 +222,11 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
     });
   // La page ou la mission PREND la place du résultat : en la fermant, on revient d'où l'on venait.
   const discover = (view: DiscoveryView): void =>
-    leave(() => replace(view.kind === "page" ? { name: "reader", chronicleId: view.chronicleId } : { name: "missionDetail", missionId: view.missionId }));
+    leave(() => {
+      if (view.kind === "page") replace({ name: "reader", chronicleId: view.chronicleId });
+      else if (view.kind === "tale") replace({ name: "reader", missionId: view.missionId });
+      else replace({ name: "missionDetail", missionId: view.missionId });
+    });
 
   const backdrop = <SceneBanner scene={isSceneName(mission?.scene) ? mission.scene : "ravin"} style={styles.backdrop} />;
 
@@ -261,9 +268,9 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
             <Button label="Réessayer" size="lg" onPress={retry} testID="result-retry" />
             <Button label="Plus tard" variant="secondary" onPress={close} testID="result-continue" />
           </>
-        ) : page !== undefined ? (
+        ) : reading !== undefined ? (
           <>
-            <Button label="Lire maintenant" icon="story" size="lg" onPress={() => discover(page)} testID="result-read" />
+            <Button label="Lire maintenant" icon="story" size="lg" onPress={() => discover(reading)} testID="result-read" />
             <Button label="Plus tard, dans Histoire" variant="secondary" onPress={close} testID="result-continue" />
           </>
         ) : (
@@ -320,6 +327,11 @@ export function ResultScreen({ result }: ResultScreenProps): React.JSX.Element {
           {found.map((view) => (
             <DiscoveryRow key={view.key} view={view} onPress={() => discover(view)} />
           ))}
+          {extraPages !== null && (
+            <AppText variant="caption" color={color.parch300} align="center" testID="result-extra-pages">
+              {extraPages}
+            </AppText>
+          )}
         </View>
       )}
     </ScreenFrame>
