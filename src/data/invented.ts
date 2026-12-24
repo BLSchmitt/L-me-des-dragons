@@ -1,12 +1,14 @@
 // Registre de tout ce que le jeu INVENTE, DÉDUIT ou MODIFIE par rapport au livre, à faire valider par l'auteur.
 // Chaque entrée dit QUOI s'écarte du livre et POURQUOI, page à l'appui, pour que l'auteur puisse trancher.
 // Les tests échouent si une donnée d'origine « invente » manque ici, si une entrée ne désigne plus rien,
-// ou s'il manque l'entrée d'un contrat, d'un objet donné par un contrat ou d'une fiche à indice.
+// ou s'il manque l'entrée d'une mission secondaire, d'un objet qu'elle donne, d'une rencontre, d'une fiche
+// à indice ou d'une règle chiffrée. Pour une invention, `pourquoi` reprend mot pour mot l'origine écrite
+// dans la donnée.
 // Vocabulaire : ce registre emploie les mots de l'interface (« Arme », « Armure », « Bijou »).
 // Références : heros:<id> | objet:<id> | chronique:<id> | mission:<id> | option:<mission>/<option> | arc:<id>
-//   | caracteristique:<id> | capacite:<id> | troupe:<id> | consommable:<id> | decor:<id> | regle:<nom dans RULES>
-// Lot « Équipes » : tout ce qui touche aux équipes (points de vie, bataillons, capacités, consommables,
-// décors, emplacements) est une proposition de jeu ; le livre n'en dit rien.
+//   | rencontre:<héros> | caracteristique:<id> | capacite:<id> | troupe:<id> | consommable:<id> | decor:<id>
+//   | regle:<nom dans RULES>
+// Tout ce qui touche aux équipes, aux caractéristiques et aux compagnons est une proposition de jeu.
 // Ce fichier n'est jamais affiché dans le jeu.
 
 export interface InventedEntry {
@@ -20,29 +22,333 @@ export interface InventedEntry {
   pourquoi: string;
 }
 
-/** La convention de jeu commune aux six fiches de lieu à gagner. */
+/** La convention de jeu commune aux fiches de lieu à gagner. */
 const FICHE_A_GAGNER =
-  "Convention de jeu du Jalon 1 : le nom du lieu se voit dès le départ sur le contrat, la fiche se gagne à la première réussite ; l'indice est un texte d'interface, absent du livre.";
+  "Convention de jeu du Jalon 1 : le nom du lieu se voit sur la mission, la fiche se gagne à la première réussite ; l'indice est un texte d'interface, absent du livre.";
 
 /** La convention de jeu commune aux fiches ouvertes au Jalon 2. */
-const FICHE_JALON_2 = "Convention de jeu du Jalon 2 : la fiche s'ouvre par l'histoire, un contrat ou un niveau ; l'indice est un texte d'interface, absent du livre.";
+const FICHE_JALON_2 = "Convention de jeu du Jalon 2 : la fiche s'ouvre par l'histoire, une mission ou un niveau ; l'indice est un texte d'interface, absent du livre.";
 
 export const INVENTED: InventedEntry[] = [
-  // ---------- Inventions (absentes du livre) ----------
+  // ---------- Inventions : objets ----------
   {
     ref: "objet:armure_cuir",
     nature: "invente",
-    quoi: "L'objet « Armure de cuir » (armure, +2).",
+    quoi: "L'objet « Armure de cuir » (vert ; Force et Agilité).",
     pourquoi: "Objet générique du Jalon 0, sans source dans le livre ; conservé car c'est une clé de sauvegarde.",
   },
   {
-    ref: "option:bandits_ravin/front",
+    ref: "objet:epee_courte",
     nature: "invente",
-    quoi: "L'option « Attaquer de front » du camp des gnolls.",
-    pourquoi: "Alternative de jeu du Jalon 0 : le livre ne raconte que l'attaque de nuit, pendant la tempête (p. 10).",
+    quoi: "L'objet « Épée courte » (vert ; Force et Meneur).",
+    pourquoi: "Équipement de départ d'Aldric.",
+  },
+  {
+    ref: "objet:arc_de_chasse",
+    nature: "invente",
+    quoi: "L'objet « Arc de chasse » (vert ; Agilité).",
+    pourquoi: "Équipement de départ d'Ysaline.",
+  },
+  {
+    ref: "objet:manteau_de_tribun",
+    nature: "invente",
+    quoi: "L'objet « Manteau de tribun » (vert ; Agilité et Magie).",
+    pourquoi: "Équipement de départ du Champion ; le livre cite les tribuns de la nuit (p. 12), pas leur tenue.",
+  },
+  {
+    ref: "objet:massue_cloutee",
+    nature: "invente",
+    quoi: "L'objet « Massue cloutée » (vert ; Force et Agilité).",
+    pourquoi: "Équipement de départ de Grands-Yeux.",
+  },
+  {
+    ref: "objet:baton_de_noisetier",
+    nature: "invente",
+    quoi: "L'objet « Bâton de noisetier » (vert ; Magie).",
+    pourquoi: "Équipement de départ de Faustine.",
+  },
+  {
+    ref: "objet:espadon",
+    nature: "invente",
+    quoi: "L'objet « Espadon du pont » (or ; Force et Meneur).",
+    pourquoi: "Don d'Aldric si le joueur le laisse partir.",
+  },
+  {
+    ref: "objet:cape_d_ombre",
+    nature: "invente",
+    quoi: "L'objet « Cape d'ombre » (violet ; Agilité).",
+    pourquoi: "Don d'Ysaline si le joueur la laisse partir.",
+  },
+  {
+    ref: "objet:grimoire_roussi",
+    nature: "invente",
+    quoi: "L'objet « Grimoire roussi » (arme violette ; Magie).",
+    pourquoi: "Don de Faustine si le joueur la laisse partir.",
+  },
+  {
+    ref: "objet:cor_de_chasse",
+    nature: "invente",
+    quoi: "L'objet « Cor de chasse » (bleu ; Meneur).",
+    pourquoi: "Objet de la mission « La battue » ; il sert la caractéristique Meneur.",
+  },
+  {
+    ref: "objet:cotte_de_mailles",
+    nature: "invente",
+    quoi: "L'objet « Cotte de mailles » (bleu ; Force).",
+    pourquoi: "Butin d'un camp de gnolls attaqué de front.",
+  },
+  {
+    ref: "objet:banniere_rapiecee",
+    nature: "invente",
+    quoi: "L'objet « Bannière rapiécée » (bleu ; Meneur).",
+    pourquoi: "Butin d'un camp de gnolls encerclé ; il sert la caractéristique Meneur.",
+  },
+  {
+    ref: "objet:plastron_du_chef",
+    nature: "invente",
+    quoi: "L'objet « Plastron du chef gnoll » (violet ; Force et Meneur).",
+    pourquoi: "Butin de la forteresse des gnolls, attaquée de front.",
+  },
+  {
+    ref: "objet:sifflet_en_os",
+    nature: "invente",
+    quoi: "L'objet « Sifflet en os » (vert ; Meneur).",
+    pourquoi: "Butin du camp de gnolls du ravin, encerclé ; il sert la caractéristique Meneur.",
+  },
+  {
+    ref: "objet:tambour_de_guerre",
+    nature: "invente",
+    quoi: "L'objet « Tambour de guerre gnoll » (violet ; Meneur).",
+    pourquoi: "Butin de la forteresse des gnolls, encerclée ; il sert la caractéristique Meneur.",
+  },
+  {
+    ref: "objet:robe_des_veilleurs",
+    nature: "invente",
+    quoi: "L'objet « Robe des veilleurs » (violet ; Magie).",
+    pourquoi: "Objet de la mission « Le cercle des veilleurs » ; il sert la caractéristique Magie.",
+  },
+  {
+    ref: "objet:epee_de_capitaine",
+    nature: "invente",
+    quoi: "L'objet « Épée de capitaine » (violet ; Force et Meneur).",
+    pourquoi: "Objet de la mission propre à Aldric.",
+  },
+  {
+    ref: "objet:arc_long",
+    nature: "invente",
+    quoi: "L'objet « Arc long en if » (violet ; Agilité).",
+    pourquoi: "Objet de la mission propre à Ysaline.",
+  },
+  {
+    ref: "objet:lame_de_minuit",
+    nature: "invente",
+    quoi: "L'objet « Lame de minuit » (violet ; Agilité et Magie).",
+    pourquoi: "Objet de la mission propre au Champion.",
+  },
+  {
+    ref: "objet:os_de_geant",
+    nature: "invente",
+    quoi: "L'objet « Os de géant » (or ; Force et Agilité).",
+    pourquoi: "Objet de la mission propre à Grands-Yeux.",
+  },
+  {
+    ref: "objet:baton_des_cendres",
+    nature: "invente",
+    quoi: "L'objet « Bâton des cendres » (or ; Magie et Meneur).",
+    pourquoi: "Objet de la mission propre à Faustine.",
   },
 
-  // ---------- Inventions du lot « Équipes » : caractéristiques des affrontements ----------
+  // ---------- Inventions : approches ----------
+  {
+    ref: "option:bandits_ravin/front",
+    nature: "invente",
+    quoi: "L'approche « Attaquer de front » de la mission « Le camp des gnolls ».",
+    pourquoi: "Alternative de jeu : le livre ne raconte que l'attaque de nuit, pendant la tempête (p. 10).",
+  },
+  {
+    ref: "option:bandits_ravin/encercler",
+    nature: "invente",
+    quoi: "L'approche « Encercler le camp » de la mission « Le camp des gnolls ».",
+    pourquoi: "Alternative de jeu : une approche pour le Meneur et ses bataillons ; le livre ne raconte que l'attaque de nuit (p. 10).",
+  },
+  {
+    ref: "option:assassins_secte/porte",
+    nature: "invente",
+    quoi: "L'approche « Enfoncer la porte » de la mission « Les assassins de la secte ».",
+    pourquoi: "Approche de jeu : le livre dit que la troupe des assassins se fait battre (p. 18), sans dire comment.",
+  },
+  {
+    ref: "option:ogres_points_eau/crue",
+    nature: "invente",
+    quoi: "L'approche « Attendre l'orage et la crue » de la mission « D'un point d'eau à l'autre ».",
+    pourquoi: "Approche de jeu : dans le livre (p. 22), l'orage accompagne la traque sans arrêter les ogres.",
+  },
+
+  // ---------- Inventions : compagnons ----------
+  {
+    ref: "heros:mercenaire",
+    nature: "invente",
+    quoi: "Le personnage « Aldric » : son nom, son histoire, ses caractéristiques et ses capacités.",
+    pourquoi: "Compagnon du lot « Compagnons » : un mercenaire ordinaire, absent du livre.",
+  },
+  {
+    ref: "heros:eclaireuse",
+    nature: "invente",
+    quoi: "Le personnage « Ysaline » : son nom, son histoire, ses caractéristiques et ses capacités.",
+    pourquoi: "Compagne du lot « Compagnons » : une éclaireuse ordinaire, absente du livre.",
+  },
+  {
+    ref: "heros:apprentie",
+    nature: "invente",
+    quoi: "Le personnage « Faustine » : son nom, son histoire, ses caractéristiques et ses capacités.",
+    pourquoi: "Compagne du lot « Compagnons » : une apprentie magicienne ordinaire, absente du livre.",
+  },
+
+  // ---------- Inventions : rencontres ----------
+  {
+    ref: "rencontre:mercenaire",
+    nature: "invente",
+    quoi: "La rencontre avec « Aldric », à la fin de « Le pont à péage » : deux façons d'accueillir, ou un avantage à la place. Le choix est définitif.",
+    pourquoi: "Rencontre du lot « Compagnons » : un mercenaire impayé, au bout d'un pont. Absente du livre.",
+  },
+  {
+    ref: "rencontre:eclaireuse",
+    nature: "invente",
+    quoi: "La rencontre avec « Ysaline », à la fin de « Les pistes effacées » : deux façons d'accueillir, ou un avantage à la place. Le choix est définitif.",
+    pourquoi: "Rencontre du lot « Compagnons » : une éclaireuse qui efface des traces. Absente du livre.",
+  },
+  {
+    ref: "rencontre:gnoll",
+    nature: "invente",
+    quoi: "La rencontre avec « Grands-Yeux », à la fin de « Le voleur de jambons » : deux façons d'accueillir, ou un avantage à la place. Le choix est définitif.",
+    pourquoi: "Rencontre du lot « Compagnons » : le livre montre le gnoll aux grands yeux au bord du ravin (p. 10) ; qu'il en remonte et s'attache à Pierre est inventé.",
+  },
+  {
+    ref: "rencontre:apprentie",
+    nature: "invente",
+    quoi: "La rencontre avec « Faustine », à la fin de « Le bâton affamé » : deux façons d'accueillir, ou un avantage à la place. Le choix est définitif.",
+    pourquoi: "Rencontre du lot « Compagnons » : une apprentie et un bâton qui avale les flammes. Absente du livre, qui parle seulement d'apprentis (p. 68) et d'objets nourris de magie (p. 63).",
+  },
+  {
+    ref: "rencontre:champion_nuit",
+    nature: "invente",
+    quoi: "La rencontre avec « Le Champion », à la fin de « Le Bâtisseur » : deux façons d'accueillir, ou un avantage à la place. Le choix est définitif.",
+    pourquoi: "Rencontre du lot « Compagnons » : dans le livre (p. 12), Pierre reçoit la bénédiction ; que le champion propose de l'accompagner est inventé.",
+  },
+
+  // ---------- Inventions : missions secondaires ----------
+  {
+    ref: "mission:epees_sans_solde",
+    nature: "invente",
+    quoi: "La mission secondaire « Des épées sans solde » (niveau 1) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : elle débloque les fantassins. Absente du livre.",
+  },
+  {
+    ref: "mission:pont_peage",
+    nature: "invente",
+    quoi: "La mission secondaire « Le pont à péage » (niveau 2) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : elle fait rencontrer Aldric. Absente du livre.",
+  },
+  {
+    ref: "mission:gnolls_crete",
+    nature: "invente",
+    quoi: "La mission secondaire « Les gnolls de la crête » (niveau 3) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : un autre camp de gnolls, comme celui du ravin (p. 10).",
+  },
+  {
+    ref: "mission:chasseurs_affames",
+    nature: "invente",
+    quoi: "La mission secondaire « La battue » (niveau 3) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : elle débloque les archers-chasseurs. Absente du livre.",
+  },
+  {
+    ref: "mission:pistes_effacees",
+    nature: "invente",
+    quoi: "La mission secondaire « Les pistes effacées » (niveau 3) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : elle fait rencontrer Ysaline. Absente du livre.",
+  },
+  {
+    ref: "mission:compagnie_perdue",
+    nature: "invente",
+    quoi: "La mission secondaire « La compagnie perdue » (niveau 3) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission propre à Aldric, lot « Compagnons ». Absente du livre.",
+  },
+  {
+    ref: "mission:cerf_blanc",
+    nature: "invente",
+    quoi: "La mission secondaire « Le cerf blanc » (niveau 4) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission propre à Ysaline, lot « Compagnons ». Absente du livre.",
+  },
+  {
+    ref: "mission:gnolls_forteresse",
+    nature: "invente",
+    quoi: "La mission secondaire « La forteresse des gnolls » (niveau 5) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : un camp de gnolls plus grand que celui du ravin (p. 10).",
+  },
+  {
+    ref: "mission:baton_affame",
+    nature: "invente",
+    quoi: "La mission secondaire « Le bâton affamé » (niveau 5) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : elle fait rencontrer Faustine. L'idée d'un objet qui boit la magie vient de l'alchimiste (p. 63).",
+  },
+  {
+    ref: "mission:statue_voilee",
+    nature: "invente",
+    quoi: "La mission secondaire « La statue voilée » (niveau 5) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission propre au Champion, lot « Compagnons ». Le livre parle des statues cachées par les prêtres de la lune (p. 12), pas de celle-ci.",
+  },
+  {
+    ref: "mission:cercle_mages",
+    nature: "invente",
+    quoi: "La mission secondaire « Le cercle des veilleurs » (niveau 5) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : elle débloque les apprentis mages. Absente du livre, qui dit que la magie a un contrecoup (p. 68).",
+  },
+  {
+    ref: "mission:retour_au_clan",
+    nature: "invente",
+    quoi: "La mission secondaire « Le retour au clan » (niveau 6) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission propre à Grands-Yeux, lot « Compagnons ». Absente du livre.",
+  },
+  {
+    ref: "mission:maree_de_sable",
+    nature: "invente",
+    quoi: "La mission secondaire répétable « La marée de sable » (niveau 6) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission du lot « Compagnons » : des golems de sable en grand nombre, à combattre avec des mages. Le livre n'en montre que deux, dans les plaines (p. 17).",
+  },
+  {
+    ref: "mission:quatrieme_incendie",
+    nature: "invente",
+    quoi: "La mission secondaire « Le quatrième incendie » (niveau 6) : son histoire, ses approches et ses gains.",
+    pourquoi: "Mission propre à Faustine, lot « Compagnons ». Absente du livre.",
+  },
+
+  // ---------- Inventions : fiches des compagnons ----------
+  {
+    ref: "chronique:chr_aldric",
+    nature: "invente",
+    quoi: "La fiche « Aldric, lame à louer ».",
+    pourquoi: "Fiche d'un compagnon inventé, lot « Compagnons ».",
+  },
+  {
+    ref: "chronique:chr_ysaline",
+    nature: "invente",
+    quoi: "La fiche « Ysaline, l'éclaireuse ».",
+    pourquoi: "Fiche d'une compagne inventée, lot « Compagnons ».",
+  },
+  {
+    ref: "chronique:chr_grands_yeux",
+    nature: "invente",
+    quoi: "La fiche « Le gnoll qui est remonté ».",
+    pourquoi: "Fiche d'un compagnon, lot « Compagnons » : le livre montre ce gnoll (p. 10), pas sa remontée.",
+  },
+  {
+    ref: "chronique:chr_faustine",
+    nature: "invente",
+    quoi: "La fiche « Les trois incendies de Faustine ».",
+    pourquoi: "Fiche d'une compagne inventée, lot « Compagnons ».",
+  },
+
+  // ---------- Inventions : caractéristiques des affrontements ----------
   {
     ref: "caracteristique:nombreux",
     nature: "invente",
@@ -65,74 +371,242 @@ export const INVENTED: InventedEntry[] = [
     ref: "caracteristique:montagne",
     nature: "invente",
     quoi: "La caractéristique d'affrontement « En montagne ».",
-    pourquoi: "Caractéristique de jeu du lot « Équipes » : elle décrit le terrain du troll des montagnes ; aucune capacité n'y répond encore.",
+    pourquoi: "Caractéristique de jeu du lot « Équipes » : elle décrit le terrain escarpé (troll, grolls, crêtes) ; l'éclaireuse y est à son aise.",
   },
 
-  // ---------- Inventions du lot « Équipes » : capacités des héros et des bataillons ----------
+  // ---------- Inventions : capacités des héros et des bataillons ----------
   {
     ref: "capacite:brise_roc",
     nature: "invente",
-    quoi: "La capacité « Brise-roc » et son chiffre (+6 de puissance).",
-    pourquoi: "Capacité de jeu du lot « Équipes », donnée à Pierre : +6 de puissance contre les adversaires « Solides ».",
+    quoi: "La capacité « Brise-roc » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:porte_par_les_vents",
+    nature: "invente",
+    quoi: "La capacité « Porté par les vents » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre, apprise au niveau 3. Le nom vient des notes de l'auteur ; l'effet et son chiffre sont inventés.",
+  },
+  {
+    ref: "capacite:frappe_double",
+    nature: "invente",
+    quoi: "La capacité « Frappe toujours deux fois » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre, apprise au niveau 5. Le nom vient des notes de l'auteur ; l'effet et son chiffre sont inventés.",
+  },
+  {
+    ref: "capacite:veteran_du_maelstrom",
+    nature: "invente",
+    quoi: "La capacité « Vétéran du maelström » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre, apprise au niveau 7. Le nom vient des notes de l'auteur ; l'effet et son chiffre sont inventés.",
   },
   {
     ref: "capacite:foudre_en_chaine",
     nature: "invente",
-    quoi: "La capacité « Foudre en chaîne » et son chiffre (+6 de puissance).",
-    pourquoi: "Capacité de jeu du lot « Équipes », donnée à la Chamane : +6 de puissance contre les ennemis « En grand nombre ».",
+    quoi: "La capacité « Foudre en chaîne » : son effet et son chiffre.",
+    pourquoi: "Capacité de la Chamane, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:totem_de_force",
+    nature: "invente",
+    quoi: "La capacité « Totem de force » : son effet et son chiffre.",
+    pourquoi: "Capacité de la Chamane, apprise au niveau 3. Le nom vient des notes de l'auteur ; l'effet et son chiffre sont inventés.",
+  },
+  {
+    ref: "capacite:souffle_des_ancetres",
+    nature: "invente",
+    quoi: "La capacité « Souffle des ancêtres » : son effet et son chiffre.",
+    pourquoi: "Capacité de la Chamane, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:dechainement_primordial",
+    nature: "invente",
+    quoi: "La capacité « Déchaînement primordial » : son effet et son chiffre.",
+    pourquoi: "Capacité de la Chamane, apprise au niveau 7. Le nom vient des notes de l'auteur ; l'effet et son chiffre sont inventés.",
   },
   {
     ref: "capacite:general",
     nature: "invente",
-    quoi: "La capacité « Général » et son chiffre (+2 de puissance par bataillon).",
-    pourquoi: "Capacité de jeu du lot « Équipes », donnée au Prince : +2 de puissance par bataillon présent dans l'équipe.",
+    quoi: "La capacité « Général » : son effet et son chiffre.",
+    pourquoi: "Capacité du Prince, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
   },
   {
     ref: "capacite:duelliste",
     nature: "invente",
-    quoi: "La capacité « Duelliste » et son chiffre (+4 de puissance).",
-    pourquoi: "Capacité de jeu du lot « Équipes », donnée au Prince : +4 de puissance contre les ennemis « Furtifs ».",
+    quoi: "La capacité « Duelliste » : son effet et son chiffre.",
+    pourquoi: "Capacité du Prince, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:maitre_d_arme",
+    nature: "invente",
+    quoi: "La capacité « Maître d'arme » : son effet et son chiffre.",
+    pourquoi: "Capacité du Prince, apprise au niveau 5. Le nom vient des notes de l'auteur ; l'effet et son chiffre sont inventés.",
+  },
+  {
+    ref: "capacite:au_nom_du_sanglier",
+    nature: "invente",
+    quoi: "La capacité « Au nom du sanglier » : son effet et son chiffre.",
+    pourquoi: "Capacité du Prince, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:rangs_serres",
+    nature: "invente",
+    quoi: "La capacité « Rangs serrés » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Aldric, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:coup_d_estoc",
+    nature: "invente",
+    quoi: "La capacité « Coup d'estoc » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Aldric, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:voix_de_sergent",
+    nature: "invente",
+    quoi: "La capacité « Voix de sergent » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Aldric, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:dernier_debout",
+    nature: "invente",
+    quoi: "La capacité « Dernier debout » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Aldric, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:oeil_vif",
+    nature: "invente",
+    quoi: "La capacité « Œil vif » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Ysaline, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:tir_tendu",
+    nature: "invente",
+    quoi: "La capacité « Tir tendu » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Ysaline, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:pied_sur",
+    nature: "invente",
+    quoi: "La capacité « Pied sûr » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Ysaline, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:fleche_unique",
+    nature: "invente",
+    quoi: "La capacité « Une seule flèche » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Ysaline, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:pas_de_velours",
+    nature: "invente",
+    quoi: "La capacité « Pas de velours » : son effet et son chiffre.",
+    pourquoi: "Capacité du Champion, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:dette_d_honneur",
+    nature: "invente",
+    quoi: "La capacité « Dette d'honneur » : son effet et son chiffre.",
+    pourquoi: "Capacité du Champion, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:nuit_sans_lune",
+    nature: "invente",
+    quoi: "La capacité « Nuit sans lune » : son effet et son chiffre.",
+    pourquoi: "Capacité du Champion, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:justice_de_la_nuit",
+    nature: "invente",
+    quoi: "La capacité « Justice de la nuit » : son effet et son chiffre.",
+    pourquoi: "Capacité du Champion, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:flair_de_gnoll",
+    nature: "invente",
+    quoi: "La capacité « Flair de gnoll » : son effet et son chiffre.",
+    pourquoi: "Capacité de Grands-Yeux, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:coup_aux_genoux",
+    nature: "invente",
+    quoi: "La capacité « Coup aux genoux » : son effet et son chiffre.",
+    pourquoi: "Capacité de Grands-Yeux, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:a_quatre_pattes",
+    nature: "invente",
+    quoi: "La capacité « À quatre pattes » : son effet et son chiffre.",
+    pourquoi: "Capacité de Grands-Yeux, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:meme_pas_mal",
+    nature: "invente",
+    quoi: "La capacité « Même pas mal » : son effet et son chiffre.",
+    pourquoi: "Capacité de Grands-Yeux, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:etincelle",
+    nature: "invente",
+    quoi: "La capacité « Étincelle » : son effet et son chiffre.",
+    pourquoi: "Capacité de Faustine, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:gerbe_de_feu",
+    nature: "invente",
+    quoi: "La capacité « Gerbe de feu » : son effet et son chiffre.",
+    pourquoi: "Capacité de Faustine, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:contrecoup_dompte",
+    nature: "invente",
+    quoi: "La capacité « Contrecoup dompté » : son effet et son chiffre.",
+    pourquoi: "Capacité de Faustine, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:mur_de_flammes",
+    nature: "invente",
+    quoi: "La capacité « Mur de flammes » : son effet et son chiffre.",
+    pourquoi: "Capacité de Faustine, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
   },
   {
     ref: "capacite:pisteurs",
     nature: "invente",
-    quoi: "La capacité « Pisteurs » et son chiffre (+4 de puissance).",
+    quoi: "La capacité « Pisteurs » : son effet et son chiffre.",
     pourquoi: "Capacité de jeu du lot « Équipes », donnée aux archers-chasseurs : +4 de puissance contre les ennemis « Furtifs ».",
   },
   {
     ref: "capacite:mur_de_boucliers",
     nature: "invente",
-    quoi: "La capacité « Mur de boucliers » et son chiffre (+4 de puissance).",
+    quoi: "La capacité « Mur de boucliers » : son effet et son chiffre.",
     pourquoi: "Capacité de jeu du lot « Équipes », donnée aux fantassins : +4 de puissance contre les ennemis « En grand nombre ».",
   },
   {
     ref: "capacite:eclats",
     nature: "invente",
-    quoi: "La capacité « Éclats » et son chiffre (+4 de puissance).",
+    quoi: "La capacité « Éclats » : son effet et son chiffre.",
     pourquoi: "Capacité de jeu du lot « Équipes », donnée aux apprentis mages : +4 de puissance contre les adversaires « Solides ».",
   },
 
-  // ---------- Inventions du lot « Équipes » : bataillons ----------
-  {
-    ref: "troupe:archers_chasseurs",
-    nature: "invente",
-    quoi: "Le bataillon « Archers-chasseurs » et tous ses chiffres : coût 15, effectif 10, puissance 5, limite 3 puis 5 au plus.",
-    pourquoi: "Bataillon de jeu du lot « Équipes » : 15 pièces, 10 archers, puissance 5, limite de 3 bataillons (5 au plus), capacité « Pisteurs ».",
-  },
+  // ---------- Inventions : bataillons ----------
   {
     ref: "troupe:fantassins",
     nature: "invente",
-    quoi: "Le bataillon « Fantassins » et tous ses chiffres : coût 12, effectif 10, puissance 6, limite 3 puis 5 au plus.",
-    pourquoi: "Bataillon de jeu du lot « Équipes » : 12 pièces, 10 fantassins, puissance 6, limite de 3 bataillons (5 au plus), capacité « Mur de boucliers ».",
+    quoi: "Le bataillon « Fantassins » : tous ses chiffres, et la mission qui le débloque.",
+    pourquoi: "Bataillon de jeu du lot « Équipes » : 12 pièces, 10 fantassins, Force 6 et Agilité 1, limite de 3 bataillons (5 au plus), capacité « Mur de boucliers ».",
+  },
+  {
+    ref: "troupe:archers_chasseurs",
+    nature: "invente",
+    quoi: "Le bataillon « Archers-chasseurs » : tous ses chiffres, et la mission qui le débloque.",
+    pourquoi: "Bataillon de jeu du lot « Équipes » : 15 pièces, 10 archers, Agilité 5 et Force 2, limite de 3 bataillons (5 au plus), capacité « Pisteurs ».",
   },
   {
     ref: "troupe:mages",
     nature: "invente",
-    quoi: "Le bataillon « Apprentis mages » et tous ses chiffres : coût 25, effectif 6, puissance 7, limite 2 puis 4 au plus.",
-    pourquoi: "Bataillon de jeu du lot « Équipes » : 25 pièces, 6 apprentis, puissance 7, limite de 2 bataillons (4 au plus), capacité « Éclats ».",
+    quoi: "Le bataillon « Apprentis mages » : tous ses chiffres, et la mission qui le débloque.",
+    pourquoi: "Bataillon de jeu du lot « Équipes » : 25 pièces, 10 apprentis, Magie 7, limite de 2 bataillons (4 au plus), capacité « Éclats ».",
   },
 
-  // ---------- Inventions du lot « Équipes » : consommables ----------
+  // ---------- Inventions : consommables ----------
   {
     ref: "consommable:parchemin_raccourci",
     nature: "invente",
@@ -152,50 +626,48 @@ export const INVENTED: InventedEntry[] = [
     pourquoi: "Consommable de jeu du lot « Équipes » : 6 pièces, pertes des bataillons × 0,5.",
   },
 
-  // ---------- Inventions du lot « Équipes » : décors ----------
+  // ---------- Inventions : décors ----------
   {
     ref: "decor:ravin",
     nature: "invente",
     quoi: "Le décor « Le ravin » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « Le camp des gnolls » (p. 10).",
+    pourquoi: "Décor de jeu du lot « Équipes » : il illustre la mission « Le camp des gnolls » (p. 10).",
   },
   {
     ref: "decor:sable",
     nature: "invente",
     quoi: "Le décor « Les sables » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « Les golems de sable » (p. 17), que le livre situe dans les plaines.",
+    pourquoi: "Décor de jeu du lot « Équipes » : il illustre la mission « Les golems de sable » (p. 17), que le livre situe dans les plaines.",
   },
   {
     ref: "decor:ruines",
     nature: "invente",
     quoi: "Le décor « Les ruines » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « Le troll des ruines » (p. 11).",
+    pourquoi: "Décor de jeu du lot « Équipes » : il illustre la mission « Le troll des ruines » (p. 11).",
   },
   {
     ref: "decor:ville",
     nature: "invente",
     quoi: "Le décor « La ville » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « Les assassins de la secte » (p. 10).",
+    pourquoi: "Décor de jeu du lot « Équipes » : il illustre la mission « Les assassins de la secte » (p. 10).",
   },
   {
     ref: "decor:clairiere",
     nature: "invente",
     quoi: "Le décor « La clairière » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « Rituel dans la clairière » (p. 20).",
+    pourquoi: "Décor de jeu du lot « Équipes » : il illustre la mission « Rituel dans la clairière » (p. 20).",
   },
   {
     ref: "decor:oasis",
     nature: "invente",
     quoi: "Le décor « Le point d'eau » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du lot « Équipes » : il illustre le contrat « D'un point d'eau à l'autre » (p. 22), que le livre situe en forêt.",
+    pourquoi: "Décor de jeu du lot « Équipes » : il illustre la mission « D'un point d'eau à l'autre » (p. 22), que le livre situe en forêt.",
   },
-
-  // ---------- Inventions du Jalon 2 : décors ----------
   {
     ref: "decor:temple_tempete",
     nature: "invente",
     quoi: "Le décor « Le temple sous l'orage » (identifiant d'image et nom lu par le lecteur d'écran).",
-    pourquoi: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le serment sous l'orage » (p. 6-7) et le contrat « Un millier d'autels ».",
+    pourquoi: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le serment sous l'orage » (p. 6-7) et la mission « Un millier d'autels ».",
   },
   {
     ref: "decor:montagnes",
@@ -210,142 +682,202 @@ export const INVENTED: InventedEntry[] = [
     pourquoi: "Décor de jeu du Jalon 2 : il illustre le chapitre « Le Bâtisseur » (p. 12).",
   },
 
-  // ---------- Règles chiffrées du lot « Équipes » (src/data/balance.ts) ----------
+  // ---------- Règles chiffrées (src/data/balance.ts) ----------
   {
     ref: "regle:startingGold",
     nature: "regle",
-    quoi: "L'or est commun aux trois héros ; la partie commence avec 33 pièces.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : 33 est la somme de l'or que les trois héros avaient chacun au Jalon 0 (10 + 8 + 15). L'or sert surtout à recruter des bataillons.",
+    quoi: "L'or est commun à toute l'équipe ; la partie commence avec 15 pièces.",
+    pourquoi: "Proposition de jeu, absente du livre : de quoi recruter un premier bataillon de fantassins, une fois la mission « Des épées sans solde » réussie.",
   },
   {
     ref: "regle:heroHpLossOnFailure",
     nature: "regle",
     quoi: "Un héros perd 40 % de ses points de vie quand la mission échoue (rien quand elle réussit) ; il ne meurt jamais.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un échec doit coûter quelque chose au héros sans jamais le retirer du jeu.",
+    pourquoi: "Proposition de jeu, absente du livre : un échec doit coûter quelque chose au héros sans jamais le retirer du jeu.",
   },
   {
     ref: "regle:heroHpRegenPerMinute",
     nature: "regle",
     quoi: "Un héros au repos récupère 20 % de ses points de vie par minute.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : à ce rythme, un héros blessé repart au bout de deux minutes et demie au plus et retrouve tous ses points de vie en cinq.",
+    pourquoi: "Proposition de jeu, absente du livre : à ce rythme, un héros blessé repart au bout de deux minutes et demie au plus et retrouve tous ses points de vie en cinq.",
   },
   {
     ref: "regle:heroMinHpToStart",
     nature: "regle",
     quoi: "Sous 50 % de ses points de vie, un héros est « blessé » et ne peut pas partir en mission.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : deux échecs de suite imposent un court repos.",
+    pourquoi: "Proposition de jeu, absente du livre : deux échecs de suite imposent un court repos.",
   },
   {
     ref: "regle:troopPowerPerLevel",
     nature: "regle",
     quoi: "Un bataillon gagne 1 de puissance par niveau au-delà du premier.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un bataillon aguerri vaut un peu plus qu'une recrue, sans rattraper un héros.",
+    pourquoi: "Proposition de jeu, absente du livre : un bataillon aguerri vaut un peu plus qu'une recrue, sans rattraper un héros.",
   },
   {
     ref: "regle:maxTroopsTotal",
     nature: "regle",
     quoi: "Le camp accueille 10 bataillons au plus, tous types confondus.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : une limite d'ensemble, en plus de la limite par type.",
+    pourquoi: "Proposition de jeu, absente du livre : une limite d'ensemble, en plus de la limite par type.",
   },
   {
     ref: "regle:capUpgradeCost",
     nature: "regle",
     quoi: "Agrandir de 1 la limite d'un type de bataillon coûte 40 pièces, puis 80, puis 120.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un second usage de l'or, de plus en plus cher.",
+    pourquoi: "Proposition de jeu, absente du livre : un second usage de l'or, de plus en plus cher.",
   },
   {
     ref: "regle:troopXpShare",
     nature: "regle",
     quoi: "Chaque bataillon présent reçoit la moitié de l'XP de la mission (le tiers de cette moitié en cas d'échec).",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : les bataillons progressent moins vite que les héros.",
+    pourquoi: "Proposition de jeu, absente du livre : les bataillons progressent moins vite que les héros.",
   },
   {
     ref: "regle:troopMaxLevel",
     nature: "regle",
     quoi: "Un bataillon ne dépasse pas le niveau 6.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : au niveau 6, la réduction des pertes atteint son plancher.",
+    pourquoi: "Proposition de jeu, absente du livre : au niveau 6, la réduction des pertes atteint son plancher.",
   },
   {
     ref: "regle:troopLossOnSuccess",
     nature: "regle",
     quoi: "Un bataillon perd définitivement 10 % de son effectif quand la mission réussit.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : même une victoire coûte des hommes, mais peu.",
+    pourquoi: "Proposition de jeu, absente du livre : même une victoire coûte des hommes, mais peu.",
   },
   {
     ref: "regle:troopLossOnFailure",
     nature: "regle",
     quoi: "Un bataillon perd définitivement 40 % de son effectif quand la mission échoue (au moins un homme) ; à 0, il est dissous.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : contrairement aux héros, les bataillons peuvent disparaître.",
+    pourquoi: "Proposition de jeu, absente du livre : contrairement aux héros, les bataillons peuvent disparaître.",
   },
   {
     ref: "regle:troopLossReductionPerLevel",
     nature: "regle",
     quoi: "Chaque niveau d'un bataillon au-delà du premier retire 10 % à ses pertes.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un bataillon aguerri perd moins d'hommes.",
+    pourquoi: "Proposition de jeu, absente du livre : un bataillon aguerri perd moins d'hommes.",
   },
   {
     ref: "regle:troopLossMinFactor",
     nature: "regle",
     quoi: "La réduction des pertes par le niveau ne descend pas sous la moitié.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un bataillon, même au niveau maximum, perd toujours des hommes.",
+    pourquoi: "Proposition de jeu, absente du livre : un bataillon, même au niveau maximum, perd toujours des hommes.",
   },
   {
     ref: "regle:minBoostedDurationSec",
     nature: "regle",
     quoi: "Une mission raccourcie par un consommable dure au moins 5 secondes.",
-    pourquoi: "Proposition de jeu du lot « Équipes », absente du livre : un plancher technique, pour qu'une mission ne soit jamais instantanée.",
+    pourquoi: "Proposition de jeu, absente du livre : un plancher technique, pour qu'une mission ne soit jamais instantanée.",
   },
   {
     ref: "regle:chestGold",
     nature: "regle",
-    quoi: "Les coffres de récompense et leurs couleurs : vert, bleu, violet, or. La couleur est celle de la meilleure récompense : la rareté de l'objet encore à gagner (champ `rarity` de src/data/items.ts), ou l'or (12, 25 et 60 pièces).",
-    pourquoi: "Règle absente du livre. Demande de l'auteur (coffre coloré selon la récompense) ; la répartition des objets et les seuils d'or sont des propositions : vert jusqu'à +2, bleu de +2 à +4, violet de +4 à +6, or pour la Relique du culte et la Bénédiction de la nuit (+8).",
+    quoi: "Les coffres de récompense et leurs couleurs : vert, bleu, violet, or. La couleur est celle de la meilleure récompense : la rareté de l'objet encore à gagner (champ `rarity` de src/data/items.ts), ou l'or (12, 40 et 150 pièces).",
+    pourquoi: "Règle absente du livre. Demande de l'auteur (coffre coloré selon la récompense) ; la répartition des objets et les seuils d'or sont des propositions.",
+  },
+  {
+    ref: "regle:leadershipPerPoint",
+    nature: "regle",
+    quoi: "Chaque point de Meneur du meilleur meneur de l'équipe rend ses bataillons 4 % plus forts.",
+    pourquoi: "Proposition de jeu, absente du livre : un héros doué pour commander doit se sentir sur ses troupes.",
+  },
+  {
+    ref: "regle:maxLevel",
+    nature: "regle",
+    quoi: "Un héros ne dépasse pas le niveau 7.",
+    pourquoi: "Proposition de jeu, absente du livre : le lot s'arrête à la fin de l'histoire de Pierre ; les capacités s'apprennent aux niveaux 1, 3, 5 et 7.",
+  },
+  {
+    ref: "regle:xpPerLevel",
+    nature: "regle",
+    quoi: "Quitter le niveau 1 demande 70 points d'expérience, puis 210, 420, 700, 1 050 et 1 470 (avec `xpRise`).",
+    pourquoi: "Proposition de jeu, absente du livre : Pierre a ainsi à peu près le niveau de chaque chapitre.",
+  },
+  {
+    ref: "regle:xpRise",
+    nature: "regle",
+    quoi: "Chaque niveau creuse de 70 points l'écart avec le suivant : les hauts niveaux coûtent de plus en plus cher.",
+    pourquoi: "Proposition de jeu, absente du livre : même en faisant tout le reste d'abord, Pierre progresse jusqu'au dernier chapitre.",
+  },
+  {
+    ref: "regle:goldPerExtraXp",
+    nature: "regle",
+    quoi: "Compagnon affronté plutôt qu'accueilli : l'expérience va au premier héros de l'équipe qui peut encore progresser ; si personne ne peut, 2 points deviennent 1 pièce d'or.",
+    pourquoi: "Proposition de jeu, absente du livre : une récompense choisie pour toujours ne doit jamais être sans effet.",
+  },
+  {
+    ref: "regle:failureXpDivisor",
+    nature: "regle",
+    quoi: "Un échec rapporte le tiers de l'expérience.",
+    pourquoi: "Proposition de jeu, absente du livre : perdre doit rester utile, sans valoir une victoire.",
+  },
+  {
+    ref: "regle:minChance",
+    nature: "regle",
+    quoi: "Une mission n'a jamais moins de 5 % de chance de réussir.",
+    pourquoi: "Proposition de jeu, absente du livre : rien n'est tout à fait perdu.",
+  },
+  {
+    ref: "regle:maxChance",
+    nature: "regle",
+    quoi: "Une mission n'a jamais plus de 95 % de chance de réussir.",
+    pourquoi: "Proposition de jeu, absente du livre : rien n'est tout à fait gagné.",
   },
 
   // ---------- Écarts : héros ----------
   {
     ref: "heros:pierre",
     nature: "ecart",
-    quoi: "30 points de vie, et la capacité « Brise-roc ».",
-    pourquoi: "Le livre ne chiffre pas la résistance de Pierre : 30 est une proposition de jeu du lot « Équipes » (le plus endurant des trois). La capacité est consignée à part (capacite:brise_roc).",
+    quoi: "Ses quatre caractéristiques (spécialiste de la Force) et leur croissance, 30 points de vie, ses quatre capacités.",
+    pourquoi: "Le livre ne chiffre rien. Les capacités sont consignées à part (capacite:…) ; les noms de celles des niveaux 3, 5 et 7 viennent des notes de l'auteur.",
   },
   {
     ref: "heros:chamane",
     nature: "ecart",
-    quoi: "Le sous-titre « Totems et Tempête » ; 24 points de vie, et la capacité « Foudre en chaîne ».",
-    pourquoi: "Formule descriptive du Jalon 0 ; le livre ne donne pas de sous-titre au personnage. Le livre ne chiffre pas non plus sa résistance : 24 est une proposition de jeu du lot « Équipes » (la plus fragile des trois). La capacité est consignée à part (capacite:foudre_en_chaine).",
+    quoi: "Le sous-titre « Totems et Tempête » ; ses caractéristiques (spécialiste de la Magie), 24 points de vie, ses quatre capacités ; elle est annoncée « bientôt » et ne se joue pas encore.",
+    pourquoi: "Formule descriptive du Jalon 0 : le livre ne donne pas de sous-titre et ne chiffre rien. Le lot commence avec Pierre seul, à la demande de l'auteur.",
   },
   {
     ref: "heros:prince",
     nature: "ecart",
-    quoi: "Le sous-titre « L'Épée à Fioles » ; 28 points de vie, et les capacités « Général » et « Duelliste ».",
-    pourquoi: "Formule descriptive du Jalon 0 ; le livre ne donne pas de sous-titre au personnage. Le livre ne chiffre pas non plus sa résistance : 28 est une proposition de jeu du lot « Équipes ». Les capacités sont consignées à part (capacite:general, capacite:duelliste).",
+    quoi: "Le sous-titre « L'Épée à Fioles » ; ses caractéristiques (hybride de Force et de Meneur), 28 points de vie, ses quatre capacités ; il est annoncé « bientôt » et ne se joue pas encore.",
+    pourquoi: "Formule descriptive du Jalon 0 : le livre ne donne pas de sous-titre et ne chiffre rien. Le lot commence avec Pierre seul, à la demande de l'auteur.",
+  },
+  {
+    ref: "heros:champion_nuit",
+    nature: "ecart",
+    quoi: "Le champion devient un compagnon jouable : sous-titre, caractéristiques (hybride d'Agilité et de Magie), points de vie, capacités ; il « n'allume jamais de bougie ».",
+    pourquoi: "Dans le livre (p. 12), il aide Pierre puis lui demande justice ; son nom n'est pas dit, et le jeu n'en invente aucun. Le reste est une proposition de jeu, à valider par l'auteur.",
+  },
+  {
+    ref: "heros:gnoll",
+    nature: "ecart",
+    quoi: "Le gnoll aux yeux tout ronds devient un compagnon : son surnom « Grands-Yeux », son caractère, ses caractéristiques (hybride d'Agilité et de Force), ses capacités.",
+    pourquoi: "Dans le livre (p. 10), il n'a qu'un regard surpris avant de tomber. Tout le reste est une proposition de jeu, à valider par l'auteur.",
   },
 
   // ---------- Écarts : objets ----------
   {
     ref: "objet:marteau_fer",
     nature: "ecart",
-    quoi: "Le marteau ne peut être équipé que par Pierre, alors que l'inventaire est commun aux trois héros.",
-    pourquoi: "Dans le livre (p. 9), c'est le marteau de charpentier de Pierre ; en faire un objet exclusif est une règle de jeu du lot « Équipes », comme l'inventaire commun lui-même.",
+    quoi: "Le marteau ne peut être équipé que par Pierre, alors que l'inventaire est commun à tous les héros.",
+    pourquoi: "Dans le livre (p. 9), c'est le marteau de charpentier de Pierre ; en faire un objet exclusif est une règle de jeu, comme l'inventaire commun lui-même.",
   },
   {
     ref: "objet:gant_cuivre",
     nature: "ecart",
     quoi: "Le gant est rangé dans l'emplacement « Bijou », pas dans celui de l'arme ; il ne peut être équipé que par la Chamane.",
-    pourquoi: "Dans le livre (p. 3), le gant est l'arme de la Chamane ; l'emplacement du Jalon 0 est conservé pour ne pas modifier les sauvegardes. En faire un objet exclusif est une règle de jeu du lot « Équipes », l'inventaire étant désormais commun.",
+    pourquoi: "Dans le livre (p. 3), le gant est l'arme de la Chamane ; l'emplacement du Jalon 0 est conservé pour ne pas modifier les sauvegardes. En faire un objet exclusif est une règle de jeu, l'inventaire étant désormais commun.",
   },
   {
     ref: "objet:epee_steampunk",
     nature: "ecart",
-    quoi: "L'épée ne peut être équipée que par le Prince, alors que l'inventaire est commun aux trois héros.",
-    pourquoi: "Dans le livre (p. 2), c'est l'épée du Prince ; en faire un objet exclusif est une règle de jeu du lot « Équipes », comme l'inventaire commun lui-même.",
+    quoi: "L'épée ne peut être équipée que par le Prince, alors que l'inventaire est commun à tous les héros.",
+    pourquoi: "Dans le livre (p. 2), c'est l'épée du Prince ; en faire un objet exclusif est une règle de jeu, comme l'inventaire commun lui-même.",
   },
   {
     ref: "objet:fiole_poison",
     nature: "ecart",
-    quoi: "Une fiole de poison portée en bijou (+4) par n'importe quel héros, butin du rituel dans la clairière.",
-    pourquoi: "Dans le livre (p. 2), les fioles se logent dans l'épée du Prince ou dans le poignard des assassins ; rien n'en fait un bijou, ni le butin d'un rituel. Objet, emplacement et bonus du Jalon 0, gelés (clé de sauvegarde).",
+    quoi: "Une fiole de poison portée en bijou par n'importe quel héros, butin du rituel dans la clairière.",
+    pourquoi: "Dans le livre (p. 2), les fioles se logent dans l'épée du Prince ou dans le poignard des assassins ; rien n'en fait un bijou, ni le butin d'un rituel. L'emplacement vient du Jalon 0.",
   },
   {
     ref: "objet:totem_tempete",
@@ -356,131 +888,135 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "objet:dent_de_golem",
     nature: "ecart",
-    quoi: "Un héros prend une dent sur les golems de sable des plaines (objet du contrat « Les golems de sable », bijou +3).",
-    pourquoi: "Le livre montre des dents de golem parmi les trophées pendus chez le dragon guerrier (p. 39) ; il ne dit pas qu'un héros en prend une sur les golems des plaines (p. 17). Lien objet-contrat déduit, bonus de jeu.",
+    quoi: "Un héros prend une dent sur les golems de sable des plaines (objet de la mission « Les golems de sable », bijou).",
+    pourquoi: "Le livre montre des dents de golem parmi les trophées pendus chez le dragon guerrier (p. 39) ; il ne dit pas qu'un héros en prend une sur les golems des plaines (p. 17). Lien objet-mission déduit, bonus de jeu.",
   },
   {
     ref: "objet:poignard_fiole",
     nature: "ecart",
-    quoi: "Le nom « Poignard à fiole », et le fait qu'un héros en récupère un sur les assassins de la secte (arme +4).",
-    pourquoi: "Le livre décrit le mécanisme (p. 2 : les assassins ont une fiole dans leurs poignards, qui change un simple couteau en arme empoisonnée) sans nommer l'objet ni le donner à un héros. Lien objet-contrat déduit, bonus de jeu.",
+    quoi: "Le nom « Poignard à fiole », et le fait qu'un héros en récupère un sur les assassins de la secte (arme).",
+    pourquoi: "Le livre décrit le mécanisme (p. 2 : les assassins ont une fiole dans leurs poignards, qui change un simple couteau en arme empoisonnée) sans nommer l'objet ni le donner à un héros. Lien objet-mission déduit, bonus de jeu.",
   },
   {
     ref: "objet:relique_du_culte",
     nature: "ecart",
-    quoi: "Les ogres du contrat « D'un point d'eau à l'autre » détiennent une relique, et un héros peut la porter en bijou (+8).",
-    pourquoi: "Dans le livre (p. 74), la relique est aux mains de sectateurs, lors d'un autre rituel : c'est l'objet qui leur permet de lancer un sort qui n'est pas le leur. Rien ne dit que les ogres en ont une, ni ce qu'elle apporte à qui la porte. Lien objet-contrat inventé (variante possible : aucun objet pour ce contrat).",
+    quoi: "Les ogres de la mission « D'un point d'eau à l'autre » détiennent une relique, et un héros peut la porter en bijou.",
+    pourquoi: "Dans le livre (p. 74), la relique est aux mains de sectateurs, lors d'un autre rituel : c'est l'objet qui leur permet de lancer un sort qui n'est pas le leur. Rien ne dit que les ogres en ont une, ni ce qu'elle apporte à qui la porte. Lien objet-mission inventé (variante possible : aucun objet pour cette mission).",
   },
-
-  // ---------- Écarts du Jalon 2 : objets de l'histoire de Pierre ----------
   {
     ref: "objet:cape_toute_epreuve",
     nature: "ecart",
-    quoi: "La cape est une armure (+4, coffre violet), gagnée au premier chapitre ; elle ne peut être équipée que par Pierre.",
+    quoi: "La cape est une armure (coffre violet), gagnée au premier chapitre ; elle ne peut être équipée que par Pierre.",
     pourquoi: "Dans le livre (p. 9), Pierre met la cape, orgueil de sa famille, avant de repartir vers le temple ; elle n'est la récompense de rien et n'a pas de chiffre. Le bonus et le choix d'en faire un objet exclusif sont des règles de jeu du Jalon 2.",
   },
   {
     ref: "objet:benediction_nuit",
     nature: "ecart",
-    quoi: "La bénédiction de la déesse de la nuit est un bijou (+8, coffre or), gagné au chapitre « Le Bâtisseur » ; elle ne peut être équipée que par Pierre.",
-    pourquoi: "Dans le livre (p. 12), c'est un don et non un objet : Pierre y gagne de voir un peu dans le noir. En faire un bijou, le chiffrer (autant que la Relique du culte, le meilleur bijou déjà accessible) et en faire un objet exclusif sont des règles de jeu du Jalon 2.",
+    quoi: "La bénédiction de la déesse de la nuit est une armure (coffre or), reçue si le joueur laisse partir le Champion à la fin du chapitre « Le Bâtisseur » ; elle ne peut être équipée que par Pierre.",
+    pourquoi: "Dans le livre (p. 12), c'est un don et non un objet : Pierre y gagne de voir un peu dans le noir. En faire une armure, la chiffrer (Agilité et Magie), la réserver à Pierre et la mettre en balance avec le Champion sont des règles de jeu.",
   },
 
-  // ---------- Écarts : contrats ----------
-  {
-    ref: "mission:bandits_ravin",
-    nature: "ecart",
-    quoi: "Contrat ouvert aux trois héros et rejouable ; il donne l'« Armure de cuir », une seule fois. Lot « Équipes » : une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « En grand nombre » ; décor « Le ravin ».",
-    pourquoi: "Dans le livre (p. 10), Pierre met le camp en déroute en chemin, une seule fois. L'armure de cuir n'a pas de source dans le livre : la donner ici est une décision de jeu du Jalon 1, pour que cet objet du Jalon 0 soit enfin obtenable. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
-  },
-  {
-    ref: "mission:golems_de_sable",
-    nature: "ecart",
-    quoi: "Contrat ouvert aux trois héros et rejouable, avec une issue (réussite ou échec) ; il donne la « Dent de golem ». Lot « Équipes » : une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » ; décor « Les sables ».",
-    pourquoi: "Dans le livre (p. 16-17), c'est une scène du Prince, vécue une fois, et le chapitre s'arrête quand un second golem arrive : l'issue n'est pas écrite. Le livre dit aussi que les golems se lèvent « suite à la pluie » et sortent quand elle cesse : le texte du jeu garde cet ordre. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
-  },
-  {
-    ref: "mission:troll_montagne",
-    nature: "ecart",
-    quoi: "Contrat ouvert aux trois héros et rejouable ; il donne le « Totem de tempête » (voir l'entrée de cet objet). Lot « Équipes » : une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » et « En montagne » ; décor « Les ruines ».",
-    pourquoi: "Dans le livre (p. 11), la rencontre avec le troll n'arrive qu'à Pierre, une seule fois, et le livre ne prête aucun butin au troll : Pierre le renvoie à ses rêves, puis relève les ruines. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
-  },
-  {
-    ref: "mission:assassins_secte",
-    nature: "ecart",
-    quoi: "L'affrontement est situé à Lunasplendida ; contrat ouvert aux trois héros et rejouable ; il donne le « Poignard à fiole » ; le texte dit « la secte », et « la guilde des assassins ». Lot « Équipes » : une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Furtifs » ; décor « La ville ».",
-    pourquoi: "Le livre dit qu'à la capitale la Chamane cherche à comprendre les assassins de la secte lancés à sa poursuite, sans secours de la guilde (p. 10), et que leur troupe se fait battre plus tard, sans dire où (p. 18). Le lieu de l'affrontement est donc déduit ; il n'est pas à Obscuraluna, qui est la ville de la guilde et non de la secte. Le mot « la secte » est celui de la p. 10, pour l'organisation que le jeu appelle ailleurs « le culte » (voir l'entrée mission:ogres_points_eau, où la question est posée à l'auteur) ; « la guilde » est celle des assassins, qui gouverne Obscuraluna (p. 10). Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
-  },
-  {
-    ref: "mission:culte_ombres",
-    nature: "ecart",
-    quoi: "Contrat ouvert aux trois héros et rejouable ; il donne la « Fiole de poison ». Lot « Équipes » : une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « En grand nombre » et « Furtifs » ; décor « La clairière ».",
-    pourquoi: "Dans le livre (p. 20), la scène n'est vécue qu'une fois, par un seul personnage qui choisit d'observer ; la fiole de poison vient de l'équipement du Prince et des assassins (p. 2), pas de ce rituel. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
-  },
-  {
-    ref: "mission:ogres_points_eau",
-    nature: "ecart",
-    quoi: "Contrat ouvert aux trois héros, rejouable, sans choix ; il donne la « Relique du culte » ; le texte dit « le culte », sans complément. Lot « Équipes » : une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « Solides » et « En grand nombre » ; décor « Le point d'eau ».",
-    pourquoi: "Dans le livre (p. 21-23), c'est un épisode unique de Pierre et de l'inconnue, qui s'achève aux ruines d'Eleniusos : le contrat n'en garde que la traque des ogres, pour laisser la scène des ruines à l'histoire de Pierre. Le livre écrit ici « culte des nuits » (p. 22) et ailleurs « culte des ombres » (p. 19), « assassins du culte » (p. 13) ou « la secte » (p. 10), pour la même organisation. Le jeu dit « le culte » (ogres, relique, « sectateurs » du rituel) et « la secte » (assassins, comme à la p. 10), jamais « culte des nuits », pour ne pas le confondre avec la déesse de la nuit. À trancher par l'auteur : un seul mot dans tout le jeu, ou les deux. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu du lot « Équipes », absentes du livre.",
-  },
-
-  // ---------- Écarts du Jalon 2 : l'histoire de Pierre ----------
+  // ---------- Écarts : l'histoire de Pierre ----------
   {
     ref: "arc:arc_pierre",
     nature: "ecart",
     quoi: "L'histoire de Pierre en sept chapitres, tous réservés à Pierre, dans cet ordre ; son titre, « Le marteau et la pierre » ; la ligne « Autels relevés : n / 1 000 ».",
-    pourquoi: "Le titre est celui d'une partie du livre (p. 32) ; le découpage, l'ordre des chapitres 6 et 7 et les contrats à réussir entre deux chapitres sont des choix du jeu. Le compte des autels additionne les réussites du chapitre « L'autel de RustaKuchek » et du contrat « Un millier d'autels » : le livre promet mille autels (p. 7) sans les compter.",
+    pourquoi: "Le titre est celui d'une partie du livre (p. 32) ; le découpage, l'ordre des chapitres 6 et 7 et les missions secondaires à réussir entre deux chapitres sont des choix du jeu. Le compte des autels additionne les réussites du chapitre « L'autel de RustaKuchek » et de la mission « Un millier d'autels » : le livre promet mille autels (p. 7) sans les compter.",
+  },
+
+  // ---------- Écarts : missions ----------
+  {
+    ref: "mission:bandits_ravin",
+    nature: "ecart",
+    quoi: "Mission secondaire répétable, ouverte à tous les héros ; il donne l'« Armure de cuir » (ou le « Sifflet en os » si on l'encercle), une seule fois. Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « En grand nombre » ; décor « Le ravin ». Trois approches : de front (Force), de nuit (Agilité, plus sûre et plus longue), en encerclant le camp (Meneur).",
+    pourquoi: "Dans le livre (p. 10), Pierre met le camp en déroute en chemin, une seule fois. L'armure de cuir n'a pas de source dans le livre : la donner ici est une décision de jeu du Jalon 1, pour que cet objet du Jalon 0 soit enfin obtenable. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre. Le livre ne raconte que l'attaque de nuit ; il y a d'autres camps, donc la mission se refait.",
+  },
+  {
+    ref: "mission:golems_de_sable",
+    nature: "ecart",
+    quoi: "Mission secondaire répétable, ouverte à tous les héros, avec une issue (réussite ou échec) ; il donne la « Dent de golem ». Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » ; décor « Les sables ». Deux approches : frapper d'abord (Force), ou vider les gourdes (Agilité, plus longue et plus sûre).",
+    pourquoi: "Dans le livre (p. 16-17), c'est une scène du Prince, vécue une fois, et le chapitre s'arrête quand un second golem arrive : l'issue n'est pas écrite. Le livre dit aussi que les golems se lèvent « suite à la pluie » et sortent quand elle cesse : le texte du jeu garde cet ordre. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre. Que l'eau ramollisse les golems vient du livre ; en faire un choix est une règle de jeu.",
+  },
+  {
+    ref: "mission:troll_montagne",
+    nature: "ecart",
+    quoi: "Mission secondaire unique, ouverte à tous les héros ; il donne le « Totem de tempête » (voir l'entrée de cet objet). Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » et « En montagne » ; décor « Les ruines ».",
+    pourquoi: "Dans le livre (p. 11), la rencontre avec le troll n'arrive qu'à Pierre, une seule fois, et le livre ne prête aucun butin au troll : Pierre le renvoie à ses rêves, puis relève les ruines. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:assassins_secte",
+    nature: "ecart",
+    quoi: "L'affrontement est situé à Lunasplendida ; mission secondaire unique, ouverte à tous les héros ; il donne le « Poignard à fiole » ; le texte dit « la secte », et « la guilde des assassins ». Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Furtifs » ; décor « La ville ».",
+    pourquoi: "Le livre dit qu'à la capitale la Chamane cherche à comprendre les assassins de la secte lancés à sa poursuite, sans secours de la guilde (p. 10), et que leur troupe se fait battre plus tard, sans dire où (p. 18). Le lieu de l'affrontement est donc déduit ; il n'est pas à Obscuraluna, qui est la ville de la guilde et non de la secte. Le mot « la secte » est celui de la p. 10, pour l'organisation que le jeu appelle ailleurs « le culte » (voir l'entrée mission:ogres_points_eau, où la question est posée à l'auteur) ; « la guilde » est celle des assassins, qui gouverne Obscuraluna (p. 10). Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:culte_ombres",
+    nature: "ecart",
+    quoi: "Mission secondaire unique, ouverte à tous les héros ; il donne la « Fiole de poison ». Une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « En grand nombre » et « Furtifs » ; décor « La clairière ». Intervenir demande la Force ; observer demande l'Agilité, et prend plus de temps.",
+    pourquoi: "Dans le livre (p. 20), la scène n'est vécue qu'une fois, par un seul personnage qui choisit d'observer ; la fiole de poison vient de l'équipement du Prince et des assassins (p. 2), pas de ce rituel. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:ogres_points_eau",
+    nature: "ecart",
+    quoi: "Mission secondaire unique (niveau 7, après le chapitre 7), avec une approche inventée ; les ogres y sont les survivants d'Eleniusos, en fuite ; il donne la « Relique du culte » ; le texte dit « le culte », sans complément. Une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « Solides » et « En grand nombre » ; décor « Le point d'eau ».",
+    pourquoi: "Dans le livre (p. 21-23), c'est un épisode unique de Pierre et de l'inconnue, qui s'achève aux ruines d'Eleniusos : la mission raconte une suite inventée (des survivants fuient de mare en mare), pour laisser la scène des ruines à l'histoire de Pierre. Le livre écrit ici « culte des nuits » (p. 22) et ailleurs « culte des ombres » (p. 19), « assassins du culte » (p. 13) ou « la secte » (p. 10), pour la même organisation. Le jeu dit « le culte » (ogres, relique, « sectateurs » du rituel) et « la secte » (assassins, comme à la p. 10), jamais « culte des nuits », pour ne pas le confondre avec la déesse de la nuit. À trancher par l'auteur : un seul mot dans tout le jeu, ou les deux. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_01_serment",
     nature: "ecart",
     quoi: "Chapitre 1 de l'histoire de Pierre. Le texte resserre en une seule prière les trois promesses ; le texte d'échec et la réplique finale sur la cape.",
-    pourquoi: "Dans le livre (p. 5-9), Pierre surenchérit trois fois avant que l'éclair ne tombe, puis rentre après trois jours et trois nuits ; le jeu garde l'ordre et la voix (« je »), et regroupe. Le livre ne raconte aucun échec : ici, Pierre se relève et recommence. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    pourquoi: "Dans le livre (p. 5-9), Pierre surenchérit trois fois avant que l'éclair ne tombe, puis rentre après trois jours et trois nuits ; le jeu garde l'ordre et la voix (« je »), et regroupe. Le livre ne raconte aucun échec : ici, Pierre se relève et recommence. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_02_montagnes",
     nature: "ecart",
     quoi: "Chapitre 2. La glissade rattrapée par une rafale, l'étape au premier village racontée comme une scène, et le texte d'échec (un sentier effondré).",
-    pourquoi: "Le livre (p. 7-9) dit seulement que le pouvoir de Pierre se réveille dans les montagnes sans qu'il le remarque, puis que la tempête se calme au premier village : la glissade est inventée pour le montrer. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    pourquoi: "Le livre (p. 7-9) dit seulement que le pouvoir de Pierre se réveille dans les montagnes sans qu'il le remarque, puis que la tempête se calme au premier village : la glissade est inventée pour le montrer. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_03_butin",
     nature: "ecart",
-    quoi: "Chapitre 3, ouvert par la réussite du contrat « Le camp des gnolls ». Le retour au village devient une mission, avec ses gains en pièces et un texte d'échec (la sangle qui casse) ; le passage à Obscuraluna suit aussitôt.",
-    pourquoi: "Dans le livre (p. 10), la bataille et le butin rendu tiennent en quelques lignes ; le jeu laisse la bataille au contrat. Pierre y reçoit de l'argent, que le jeu compte en or. La rencontre du nécromancien, située entre les deux, est renvoyée à une chronique. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    quoi: "Chapitre 3, ouvert par la réussite de la mission « Le camp des gnolls ». Le retour au village devient une mission, avec ses gains en pièces et un texte d'échec (la sangle qui casse) ; le passage à Obscuraluna suit aussitôt.",
+    pourquoi: "Dans le livre (p. 10), la bataille et le butin rendu tiennent en quelques lignes ; le jeu laisse la bataille à la mission. Pierre y reçoit de l'argent, que le jeu compte en or. La rencontre du nécromancien, située entre les deux, est renvoyée à une chronique. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_04_rustakuchek",
     nature: "ecart",
-    quoi: "Chapitre 4, ouvert par la réussite du contrat « Le troll des ruines » ; il ouvre le contrat « Un millier d'autels ». Le troll s'y est rendormi ; le compte « neuf cent quatre-vingt-dix-neuf » ; le texte d'échec.",
-    pourquoi: "Dans le livre (p. 11), la rencontre du troll et la réparation du temple forment une seule scène ; le jeu en fait un contrat puis un chapitre, d'où un troll qui se réveille une seconde fois. Le livre ne dit pas que cet autel est le premier des mille : c'est la ligne « Autels relevés » du jeu qui commence là. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    quoi: "Chapitre 4, ouvert par la réussite de la mission « Le troll des ruines » ; il ouvre la mission « Un millier d'autels ». Le troll s'y est rendormi ; le compte « neuf cent quatre-vingt-dix-neuf » ; le texte d'échec.",
+    pourquoi: "Dans le livre (p. 11), la rencontre du troll et la réparation du temple forment une seule scène ; le jeu en fait une mission secondaire puis un chapitre, d'où un troll qui se réveille une seconde fois. Le livre ne dit pas que cet autel est le premier des mille : c'est la ligne « Autels relevés » du jeu qui commence là. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_05_batisseur",
     nature: "ecart",
-    quoi: "Chapitre 5, ouvert par une réussite du contrat « Un millier d'autels ». Le joueur peut refuser (« Ne pas faire cette mission ») sans rien perdre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte d'échec.",
-    pourquoi: "Dans le livre (p. 12), Pierre accepte, et ce sont les tribuns de la nuit qui se battent avec lui. Le refus est une règle de jeu demandée pour toutes les propositions. Le nom de la déesse de la nuit, provisoire dans le livre, n'est jamais écrit : le jeu garde cette périphrase, et dit « les prêtres de la lune » et « le champion ». Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    quoi: "Chapitre 5, ouvert par une réussite de la mission « Un millier d'autels ». Le joueur peut refuser (« Ne pas faire cette mission ») sans rien perdre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte d'échec. La bénédiction n'est plus un gain automatique : à la fin, le joueur choisit entre elle et la compagnie du Champion.",
+    pourquoi: "Dans le livre (p. 12), Pierre accepte, et ce sont les tribuns de la nuit qui se battent avec lui. Le refus est une règle de jeu demandée pour toutes les propositions. Le nom de la déesse de la nuit, provisoire dans le livre, n'est jamais écrit : le jeu garde cette périphrase, et dit « les prêtres de la lune » et « le champion ». Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre. Le choix final est consigné à part (rencontre:champion_nuit).",
   },
   {
     ref: "mission:pierre_06_grolls",
     nature: "ecart",
     quoi: "Chapitre 6, placé entre le temple de la nuit et les ruines d'Eleniusos. Pierre y attend la pluie ; le texte d'échec.",
-    pourquoi: "Dans le livre, l'épisode est raconté bien plus loin (p. 53-54), sans date : sa place dans l'arc est un choix du jeu, à valider par l'auteur. Le livre précise que l'odorat des grolls ne les sert que par temps sec ; le jeu en tire l'idée d'attendre la pluie. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    pourquoi: "Dans le livre, l'épisode est raconté bien plus loin (p. 53-54), sans date : sa place dans l'arc est un choix du jeu, à valider par l'auteur. Le livre précise que l'odorat des grolls ne les sert que par temps sec ; le jeu en tire l'idée d'attendre la pluie. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_07_eleniusos",
     nature: "ecart",
-    quoi: "Chapitre 7, dernier de l'arc. Le choix « Sauter dans le tas » (plus difficile) ou « S'occuper des tireurs » (plus facile), sans récompense propre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte de réussite du premier choix et le texte d'échec.",
-    pourquoi: "Dans le livre (p. 21-23), c'est l'inconnue qui saute dans la mêlée et Pierre qui s'occupe des tireurs : l'autre option est inventée. Pierre et elle y sont seuls. Le jeu ne dit rien de plus sur l'inconnue, dont l'identité est réservée à la suite. Finir l'arc sur cette scène est un choix du jeu, à valider par l'auteur. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    quoi: "Chapitre 7, dernier de l'arc. Le choix « Sauter dans le tas » (Force, plus rapide) ou « S'occuper des tireurs » (Agilité, plus long et moins difficile), sans récompense propre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte de réussite du premier choix et le texte d'échec.",
+    pourquoi: "Dans le livre (p. 21-23), c'est l'inconnue qui saute dans la mêlée et Pierre qui s'occupe des tireurs : l'autre option est inventée. Pierre et elle y sont seuls. Le jeu ne dit rien de plus sur l'inconnue, dont l'identité est réservée à la suite. Finir l'arc sur cette scène est un choix du jeu, à valider par l'auteur. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:mille_autels",
     nature: "ecart",
-    quoi: "Contrat réservé à Pierre et rejouable, ouvert par le chapitre « L'autel de RustaKuchek » ; il ne donne aucun objet. Lot « Équipes » : une équipe de 1 héros, sans bataillon, et 1 consommable au plus ; décor « Le temple sous l'orage ».",
-    pourquoi: "Dans le livre, Pierre promet mille autels (p. 7) et relève d'anciens temples à la lisière des villages (p. 11) : le jeu en fait un contrat qu'on peut refaire. Il se passe toujours à RustaKuchek, faute d'autre village nommé par le livre. Les emplacements de l'équipe, les caractéristiques, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+    quoi: "Mission secondaire réservée à Pierre et répétable, ouverte par le chapitre « L'autel de RustaKuchek » ; il ne donne aucun objet. Une équipe de 1 héros, sans bataillon, et 1 consommable au plus ; décor « Le temple sous l'orage ».",
+    pourquoi: "Dans le livre, Pierre promet mille autels (p. 7) et relève d'anciens temples à la lisière des villages (p. 11) : le jeu en fait une mission qu'on peut refaire. Elle se passe toujours à RustaKuchek, faute d'autre village nommé par le livre. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
+  },
+  {
+    ref: "mission:gnoll_grands_yeux",
+    nature: "ecart",
+    quoi: "Le gnoll aux yeux tout ronds a survécu, suit Pierre et vole des jambons ; mission secondaire unique de niveau 5, avec une rencontre.",
+    pourquoi: "Dans le livre (p. 10), Pierre pousse ce gnoll dans le ravin et on ne le revoit pas. Sa survie, son vol et les approches (lui courir après, ou construire un piège) sont des propositions de jeu.",
   },
 
-  // ---------- Écarts : fiches de lieu ----------
+  // ---------- Écarts : chroniques ----------
   {
     ref: "chronique:chr_pays_de_pierre",
     nature: "ecart",
@@ -520,11 +1056,9 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "chronique:lieu_territoire_dragon_voleur",
     nature: "ecart",
-    quoi: "Fiche composée pour le jeu ; elle nomme les ruines d'Eleniusos ; l'indice et la condition de révélation (réussir « D'un point d'eau à l'autre »).",
+    quoi: "Fiche composée pour le jeu ; elle nomme les ruines d'Eleniusos ; l'indice et la condition de révélation (réussir le chapitre 7 de Pierre).",
     pourquoi: `${FICHE_A_GAGNER} Le livre n'emploie « le territoire du dragon voleur » qu'une fois (p. 21) et ne le décrit pas : la fiche assemble ce que la scène en montre (p. 21-23 : forêt, points d'eau, rivière et ruines au nord-ouest, rencontre de Pierre et de l'inconnue). Elle ne dit pas si le dragon voleur est le dragon du pays cité dans la fiche de Lunasplendida. À trancher : nommer Eleniusos dès maintenant, ou attendre l'histoire de Pierre.`,
   },
-
-  // ---------- Écarts du Jalon 2 : chroniques ----------
   {
     ref: "chronique:lieu_temple_de_zekrom",
     nature: "ecart",
@@ -594,19 +1128,19 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "chronique:chr_lothaire",
     nature: "ecart",
-    quoi: "L'indice et la condition de révélation (réussir « Les golems de sable », ou le Prince au niveau 2) ; le frère est dit retrouvé.",
+    quoi: "L'indice et la condition de révélation (réussir « Les golems de sable ») ; le frère est dit retrouvé.",
     pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 15, 16 et 34. Le livre laisse planer le doute sur ce qui lui est arrivé : la fiche aussi.`,
   },
   {
     ref: "chronique:chr_ulbear",
     nature: "ecart",
-    quoi: "L'indice et la condition de révélation (réussir deux fois « Les golems de sable », ou le Prince au niveau 3).",
+    quoi: "L'indice et la condition de révélation (réussir deux fois « Les golems de sable »).",
     pourquoi: `${FICHE_JALON_2} Le texte résume la légende de la p. 17, sans nommer le pays, dont la graphie n'est pas arrêtée.`,
   },
   {
     ref: "chronique:chr_deux_soeurs",
     nature: "ecart",
-    quoi: "L'indice et la condition de révélation (la Chamane au niveau 3).",
+    quoi: "L'indice et la condition de révélation (réussir « Les assassins de la secte »).",
     pourquoi: `${FICHE_JALON_2} Le texte suit les p. 13 et 14. Dans le livre, la Chamane cache la mort de sa jumelle à Pierre (p. 10) : la fiche n'est donc pas liée à l'histoire de Pierre, et dit seulement qu'une seule a continué. À valider par l'auteur.`,
   },
   {
@@ -672,13 +1206,13 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "chronique:chr_chevaliers_dragons",
     nature: "ecart",
-    quoi: "L'indice et la condition de révélation (réussir deux fois « Les assassins de la secte »).",
+    quoi: "L'indice et la condition de révélation (réussir « D'un point d'eau à l'autre »).",
     pourquoi: `${FICHE_JALON_2} Le texte suit la p. 24 et ne nomme aucun des sept chevaliers.`,
   },
   {
     ref: "chronique:chr_chamanisme",
     nature: "ecart",
-    quoi: "L'indice et la condition de révélation (la Chamane au niveau 2).",
+    quoi: "L'indice et la condition de révélation (réussir « Le troll des ruines », qui donne un totem).",
     pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 3 (le fil de cuivre et les crampons) et 69 (le prix du chamanisme).`,
   },
   {
@@ -690,7 +1224,13 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "chronique:chr_contrecoup",
     nature: "ecart",
-    quoi: "L'indice et la condition de révélation (un héros au niveau 2).",
+    quoi: "L'indice et la condition de révélation (Pierre au niveau 2).",
     pourquoi: `${FICHE_JALON_2} Le texte assemble les p. 68 à 71.`,
+  },
+  {
+    ref: "chronique:chr_champion",
+    nature: "ecart",
+    quoi: "L'indice et la condition de révélation (chapitre 5) ; ses visites du soir sur les chantiers, et son malaise devant les bougies.",
+    pourquoi: `${FICHE_JALON_2} Le livre dit seulement qu'il a aidé Pierre et cherche à rendre ses temples à la nuit (p. 12) ; les détails sont inventés.`,
   },
 ];

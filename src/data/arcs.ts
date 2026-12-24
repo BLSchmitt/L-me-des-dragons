@@ -1,28 +1,36 @@
 // Les arcs narratifs (suite ordonnée de missions d'histoire d'un protagoniste) et leurs missions.
 // Jalon 2 : l'arc de Pierre, « Le marteau et la pierre » (titre du livre, p. 32), sept chapitres linéaires.
 // Un chapitre s'ouvre quand le précédent est réussi (le moteur le déduit de l'ordre de `missionIds`) ;
-// `requires` n'ajoute que les portes de contrat des chapitres 3, 4 et 5.
+// `requires` n'ajoute que les missions secondaires qui ouvrent les chapitres 3, 4 et 5.
 // Un chapitre raté se retente autant qu'on veut ; il n'est réussi qu'une fois.
 // Voix : « je » au chapitre 1, « il » ensuite. Textes neufs, courts, d'après les faits du livre
 // (`origin` = page relue). Ce qui est déduit ou déplacé est dit dans src/data/invented.ts.
-// Difficultés : calculées avec le moteur pour l'équipement qu'un joueur a à ce moment (jalon2.test.ts).
+// Niveaux 1, 1, 2, 3, 4, 5, 6 : difficulté, XP, or et durée viennent de `missionNumbers`
+// (src/data/balance.ts). Seule la dureté propre à un chapitre est écrite ici ;
+// le dernier rapporte bien plus (`finaleRewards`).
+// Le chapitre 5 finit par une rencontre : accueillir le Champion, ou recevoir la bénédiction.
 // Les ids sont des clés de sauvegarde : ne jamais les renommer.
+import { succeeded } from "../game/conditions";
 import { ArcDef, MissionDef } from "../game/types";
+import { finaleRewards, missionNumbers, otherWay } from "./balance";
+import { ENCOUNTERS } from "./encounters";
 
 /** Paragraphes d'un texte : séparés par une ligne vide. */
 const paragraphs = (...lines: string[]): string => lines.join("\n\n");
+
+/** Dureté des deux chapitres d'équipe (1 = un héros du niveau du chapitre, seul, dans sa spécialité). */
+const TEMPLE = 1.4;
+const ELENIUSOS = 1.65;
 
 export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_01_serment",
     kind: "histoire",
+    ...missionNumbers(1, "chapitre"),
+    stat: "force",
     name: "Le serment sous l'orage",
     description: "La tempête arrive, et mes frères et sœurs sont dehors. Au bord de la falaise, il reste un vieux temple.",
     locationId: "lieu_temple_de_zekrom",
-    durationSec: 20,
-    difficulty: 5,
-    xpReward: 40,
-    goldReward: 0,
     itemReward: "cape_toute_epreuve",
     requiredHeroId: "pierre",
     heroSlots: 1,
@@ -43,13 +51,11 @@ export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_02_montagnes",
     kind: "histoire",
+    ...missionNumbers(1, "chapitre", 0.8),
+    stat: "agilite",
     name: "Franchir l'infranchissable",
     description: "Personne ne passe les montagnes Bleues. Pierre a promis de le faire.",
     locationId: "lieu_montagnes_bleues",
-    durationSec: 45,
-    difficulty: 8,
-    xpReward: 60,
-    goldReward: 0,
     requiredHeroId: "pierre",
     heroSlots: 1,
     troopSlots: 0,
@@ -68,15 +74,13 @@ export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_03_butin",
     kind: "histoire",
+    ...missionNumbers(2, "chapitre", 1.1),
+    stat: "force",
     name: "Le butin rendu",
     description: "Les gnolls sont partis, leur butin est resté. Il n'est pas à Pierre\u00A0: il le rapporte au village.",
     locationId: "lieu_route_des_messagers",
-    durationSec: 45,
-    difficulty: 9,
-    xpReward: 110,
-    goldReward: 15,
     requiredHeroId: "pierre",
-    requires: { type: "missionSucceeded", missionId: "bandits_ravin" },
+    requires: succeeded("bandits_ravin"),
     heroSlots: 1,
     troopSlots: 0,
     consumableSlots: 1,
@@ -94,15 +98,13 @@ export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_04_rustakuchek",
     kind: "histoire",
+    ...missionNumbers(3, "chapitre", 1.1),
+    stat: "force",
     name: "L'autel de RustaKuchek",
     description: "Un temple de Zékrom attend qu'on le relève. Derrière, un troll fait la sieste.",
     locationId: "lieu_rustakuchek",
-    durationSec: 60,
-    difficulty: 16,
-    xpReward: 170,
-    goldReward: 0,
     requiredHeroId: "pierre",
-    requires: { type: "missionSucceeded", missionId: "troll_montagne" },
+    requires: succeeded("troll_montagne"),
     heroSlots: 1,
     troopSlots: 0,
     consumableSlots: 1,
@@ -121,16 +123,13 @@ export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_05_batisseur",
     kind: "histoire",
+    ...missionNumbers(4, "chapitre", TEMPLE),
+    stat: "force",
     name: "Le Bâtisseur",
     description: "Un temple de la nuit est aux mains des prêtres de la lune. Le champion de la déesse de la nuit demande justice.",
     locationId: "lieu_temple_de_la_nuit",
-    durationSec: 90,
-    difficulty: 26,
-    xpReward: 220,
-    goldReward: 25,
-    itemReward: "benediction_nuit",
     requiredHeroId: "pierre",
-    requires: { type: "missionSucceeded", missionId: "mille_autels" },
+    requires: succeeded("mille_autels"),
     heroSlots: 2,
     troopSlots: 2,
     consumableSlots: 2,
@@ -143,12 +142,13 @@ export const STORY_MISSIONS: MissionDef[] = [
         { id: "ignorer", label: "Ne pas faire cette mission", decline: true },
       ],
     },
+    encounter: ENCOUNTERS.champion_nuit,
     intro:
       "À force de relever des autels, Pierre s'est fait remarquer. Le champion de la déesse de la nuit l'a aidé plus d'une fois, sans rien réclamer. Aujourd'hui, il a une demande\u00A0: les prêtres de la lune ont pris un temple de la nuit, bâti le leur par-dessus et plâtré les statues. Zékrom ne venge que les injustices, et celle-ci en est une.",
     successText: paragraphs(
       "Dans la cathédrale, chaque coup de Pierre porte le tonnerre. L'un d'eux soulève un archiprêtre et le jette contre la grande statue. Le plâtre éclate. Dessous, il y a un autre visage.",
       "Restent les fausses statues. Pierre les brise une à une, monte trop haut, tombe. Des bras de pierre le reçoivent, et dans les yeux de la statue, le temps d'un souffle, il voit de l'or.",
-      "Pour les tribuns, il est désormais le Bâtisseur. Et depuis, l'obscurité s'ouvre un peu devant lui. La lune lui en veut\u00A0; de toute façon, il la cache sous ses nuages.",
+      "Pour les tribuns, il est désormais le Bâtisseur. La lune lui en veut\u00A0; de toute façon, il la cache sous ses nuages.",
     ),
     failureText: "Les prêtres de la lune tiennent bon, et les portes se referment. Le champion aide Pierre à se relever\u00A0: ils reviendront.",
     origin: { livre: 12 },
@@ -156,13 +156,11 @@ export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_06_grolls",
     kind: "histoire",
+    ...missionNumbers(5, "chapitre"),
+    stat: "force",
     name: "Les deux grolls",
     description: "Pour bâtir un temple chez les prêtres du soleil, Pierre doit d'abord les débarrasser de deux grolls.",
     locationId: "lieu_ville_des_pretres_du_soleil",
-    durationSec: 90,
-    difficulty: 20,
-    xpReward: 280,
-    goldReward: 30,
     requiredHeroId: "pierre",
     heroSlots: 1,
     troopSlots: 0,
@@ -182,13 +180,12 @@ export const STORY_MISSIONS: MissionDef[] = [
   {
     id: "pierre_07_eleniusos",
     kind: "histoire",
+    ...missionNumbers(6, "chapitre", ELENIUSOS),
+    ...finaleRewards(6),
+    stat: "force",
     name: "Avant le crépuscule",
     description: "Des ogres du culte préparent un rituel aux ruines d'Eleniusos. Il faut y être avant la nuit.",
     locationId: "lieu_ruines_eleniusos",
-    durationSec: 90,
-    difficulty: 34,
-    xpReward: 340,
-    goldReward: 60,
     requiredHeroId: "pierre",
     heroSlots: 2,
     troopSlots: 2,
@@ -201,14 +198,13 @@ export const STORY_MISSIONS: MissionDef[] = [
         {
           id: "dans_le_tas",
           label: "Sauter dans le tas",
-          difficultyModifier: 10,
           resultText: paragraphs(
             "Pierre n'attend pas. Il tombe au milieu des ogres en même temps que l'inconnue, et l'on ne sait plus lequel des deux fait le plus de bruit. Les flèches sifflent\u00A0; le vent en détourne beaucoup, pas toutes.",
             "Les derniers s'enfuient. Un seul grand coup de marteau les cueille au passage, porté par une rafale. L'inconnue l'a remarqué. Elle ne dit rien.",
             "Des ogres, ils tirent des réponses, mais pas toutes. Chacun repart de son côté chercher les pièces qui manquent.",
           ),
         },
-        { id: "tireurs", label: "S'occuper des tireurs", difficultyModifier: -6 },
+        { id: "tireurs", label: "S'occuper des tireurs", ...otherWay(6, "chapitre", ELENIUSOS, { stat: "agilite", hardness: 1.3, time: 1.5 }) },
       ],
     },
     intro:
