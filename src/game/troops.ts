@@ -3,13 +3,15 @@
 // Aucune règle par identifiant : types de troupes et chiffres viennent de `content`.
 import { lookup } from "./lookup";
 import { xpForLevel } from "./progression";
-import { isTroopBusy } from "./story";
+import { bestStat } from "./stats";
+import { isTroopBusy, isTroopUnlocked } from "./story";
 import {
   CapUpgradeError,
   GameContent,
   GameState,
   MergeError,
   RecruitError,
+  Stat,
   TroopState,
   TroopTypeDef,
   TroopTypeId,
@@ -41,19 +43,26 @@ export function isTroopMaxLevel(content: GameContent, level: number): boolean {
   return level >= troopMaxLevel(content);
 }
 
+/** Caractéristique avec laquelle un bataillon sert : celle qu'on lui demande ; pour une mission de Meneur (ou sans demande), sa meilleure. */
+export function troopStat(type: TroopTypeDef, stat?: Stat): Stat {
+  return stat === undefined || stat === "meneur" ? bestStat(type.stats) : stat;
+}
+
 /**
- * Puissance d'un bataillon : round(puissance du type × effectif / effectif complet)
- * + troopPowerPerLevel × (niveau − 1), au moins 1. 0 si le type est inconnu.
+ * Puissance d'un bataillon dans une caractéristique : round((points du type + troopPowerPerLevel ×
+ * (niveau − 1)) × effectif / effectif complet). 0 s'il n'y a aucun point, ou si le type est inconnu.
  */
-export function troopPower(content: GameContent, troop: TroopState): number {
+export function troopPower(content: GameContent, troop: TroopState, stat?: Stat): number {
   const type = lookup(content.troopTypes, troop.typeId);
   if (!type || !(type.size > 0)) return 0;
-  const power = Math.round((type.power * troop.count) / type.size) + content.rules.troopPowerPerLevel * (troop.level - 1);
+  const base = type.stats[troopStat(type, stat)];
+  if (!(base > 0)) return 0;
+  const power = Math.round(((base + content.rules.troopPowerPerLevel * (troop.level - 1)) * troop.count) / type.size);
   return Number.isFinite(power) ? Math.max(1, power) : 1;
 }
 
 /**
- * Ajoute de l'XP à un bataillon : mêmes paliers que les héros (xpPerLevel × niveau), jusqu'à
+ * Ajoute de l'XP à un bataillon : mêmes paliers que les héros (`xpForLevel`), jusqu'à
  * `rules.troopMaxLevel` où l'XP reste à 0. Même objet si rien ne change.
  */
 export function addTroopXp(content: GameContent, troop: TroopState, amount: number): TroopState {
@@ -116,6 +125,7 @@ export function troopCap(content: GameContent, state: GameState, typeId: TroopTy
 export function checkRecruit(content: GameContent, state: GameState, typeId: TroopTypeId): RecruitError | null {
   const type = lookup(content.troopTypes, typeId);
   if (!type) return "unknown_type";
+  if (!isTroopUnlocked(content, state, typeId)) return "locked";
   if (troopsOfType(state, typeId).length >= troopCap(content, state, typeId)) return "cap_reached";
   if (state.troops.length >= content.rules.maxTroopsTotal) return "camp_full";
   if (state.gold < type.cost) return "not_enough_gold";
@@ -152,6 +162,7 @@ export function capUpgradePrice(content: GameContent, state: GameState, typeId: 
 /** null si l'agrandissement est permis, sinon la raison. */
 export function checkUpgradeCap(content: GameContent, state: GameState, typeId: TroopTypeId): CapUpgradeError | null {
   if (!lookup(content.troopTypes, typeId)) return "unknown_type";
+  if (!isTroopUnlocked(content, state, typeId)) return "locked";
   const price = capUpgradePrice(content, state, typeId);
   if (price === null) return "cap_max";
   if (state.gold < price) return "not_enough_gold";

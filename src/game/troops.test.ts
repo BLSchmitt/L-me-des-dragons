@@ -1,11 +1,11 @@
 // Bataillons (troupes auxiliaires) sur le CONTENU D'ESSAI : « tr_a » (6 pièces, 8 soldats, puissance 4,
-// limite 2 puis 3) et « tr_b » (10 pièces, 5 gardes, puissance 9, limite 1). Règles d'essai : +2 de
+// limite 2 puis 3), « tr_b » (10 pièces, 5 gardes, puissance 9, limite 1) et « tr_c » (8 pièces, 4 mages,
+// Magie 7, limite 1 puis 2, fermé tant que « c_unique » n'est pas réussie). Règles d'essai : +2 de
 // puissance par niveau, 4 bataillons au plus, limite agrandie pour 10 pièces, niveau 3 au plus,
 // pertes 20 % (réussite) / 50 % (échec), −25 % de pertes par niveau sans descendre sous 60 %.
-import { FIXTURE, cloneContent, withRules } from "./__fixtures__/content";
+import { cloneContent, FIXTURE, newTeam, withRules } from "./__fixtures__/content";
 import { startMission } from "./missions";
-import { newGame } from "./save";
-import { isTroopBusy } from "./story";
+import { isTroopBusy, isTroopUnlocked } from "./story";
 import {
   addTroopXp,
   capUpgradePrice,
@@ -21,6 +21,7 @@ import {
   troopCap,
   troopLosses,
   troopPower,
+  troopStat,
   troopTotalXp,
   troopXpShare,
   troopsOfType,
@@ -30,7 +31,7 @@ import { GameContent, GameState, TroopState } from "./types";
 import { checkInvariants } from "./validate";
 
 const C = FIXTURE;
-const rich = (gold = 100, content: GameContent = C): GameState => ({ ...newGame(content), gold });
+const rich = (gold = 100, content: GameContent = C): GameState => ({ ...newTeam(content), gold });
 const troop = (over: Partial<TroopState> = {}): TroopState => ({ id: "t1", typeId: "tr_a", count: 8, level: 1, xp: 0, ...over });
 
 function recruit(state: GameState, typeId: string, content: GameContent = C): GameState {
@@ -44,15 +45,15 @@ const withTroops = (...troops: TroopState[]): GameState => ({ ...rich(), troops,
 
 describe("recrutement", () => {
   it("une partie neuve n'a aucun bataillon ; ses limites sont celles de départ de chaque type", () => {
-    const state = newGame(C);
+    const state = newTeam(C);
     expect(state.troops).toEqual([]);
-    expect(state.troopCaps).toEqual({ tr_a: 2, tr_b: 1 });
+    expect(state.troopCaps).toEqual({ tr_a: 2, tr_b: 1, tr_c: 1 });
     expect(state.nextTroopSeq).toBe(1);
     expect(state.gold).toBe(12); // rules.startingGold
   });
 
   it("recrute un bataillon COMPLET, de niveau 1, contre son coût en or commun", () => {
-    const state = newGame(C);
+    const state = newTeam(C);
     const r = recruitTroop(C, state, "tr_a");
     if (!r.ok) throw new Error(r.error);
     expect(r.troop).toEqual({ id: "t1", typeId: "tr_a", count: 8, level: 1, xp: 0 });
@@ -114,7 +115,7 @@ describe("agrandir la limite d'un type", () => {
     if (!r.ok) throw new Error(r.error);
     expect(r).toMatchObject({ cap: 3, price: 10 });
     expect(r.state.gold).toBe(90);
-    expect(r.state.troopCaps).toEqual({ tr_a: 3, tr_b: 1 });
+    expect(r.state.troopCaps).toEqual({ tr_a: 3, tr_b: 1, tr_c: 1 });
     expect(troopCap(C, r.state, "tr_a")).toBe(3);
     expect(checkInvariants(C, r.state)).toEqual([]);
     // limite maximale atteinte
@@ -168,12 +169,12 @@ describe("agrandir la limite d'un type", () => {
 });
 
 describe("puissance d'un bataillon", () => {
-  it("round(puissance du type × effectif / effectif complet) + troopPowerPerLevel × (niveau − 1)", () => {
+  it("round((points du type + troopPowerPerLevel × (niveau − 1)) × effectif / effectif complet)", () => {
     expect(troopPower(C, troop())).toBe(4);
     expect(troopPower(C, troop({ count: 6 }))).toBe(3);
     expect(troopPower(C, troop({ count: 3 }))).toBe(2); // 1,5 arrondi à 2
     expect(troopPower(C, troop({ level: 2 }))).toBe(4 + 2);
-    expect(troopPower(C, troop({ level: 3, count: 4 }))).toBe(2 + 4);
+    expect(troopPower(C, troop({ level: 3, count: 4 }))).toBe(4); // (4 + 4) × 4 / 8 : l'expérience se perd avec les hommes
     expect(troopPower(C, troop({ typeId: "tr_b", count: 5 }))).toBe(9);
     expect(troopPower(C, troop({ typeId: "tr_b", count: 2 }))).toBe(4); // 3,6 arrondi à 4
     expect(troopPower(withRules({ troopPowerPerLevel: 0 }), troop({ level: 3 }))).toBe(4);
@@ -181,9 +182,59 @@ describe("puissance d'un bataillon", () => {
 
   it("au moins 1 tant qu'il reste un homme ; 0 pour un type inconnu", () => {
     const content = cloneContent();
-    content.troopTypes.tr_a.power = 1;
+    content.troopTypes.tr_a.stats.force = 1;
+    content.troopTypes.tr_a.stats.agilite = 0;
     expect(troopPower(content, troop({ count: 1 }))).toBe(1); // 0,125 arrondi à 0, relevé à 1
     expect(troopPower(C, troop({ typeId: "fantome" }))).toBe(0);
+  });
+});
+
+describe("caractéristiques d'un bataillon", () => {
+  it("il apporte ce qu'on lui demande, et rien dans une caractéristique où il n'a aucun point", () => {
+    expect([troopPower(C, troop(), "force"), troopPower(C, troop(), "agilite"), troopPower(C, troop(), "magie")]).toEqual([4, 2, 0]);
+    // l'expérience n'invente pas une caractéristique absente
+    expect(troopPower(C, troop({ level: 3 }), "magie")).toBe(0);
+    expect(troopPower(C, troop({ typeId: "tr_c", count: 4 }), "force")).toBe(1);
+    expect(troopPower(C, troop({ typeId: "tr_c", count: 4 }), "magie")).toBe(7);
+  });
+
+  it("mission de Meneur (ou aucune demande) : il sert avec sa meilleure caractéristique", () => {
+    expect(troopStat(C.troopTypes.tr_a, "meneur")).toBe("force");
+    expect(troopStat(C.troopTypes.tr_c, "meneur")).toBe("magie");
+    expect(troopStat(C.troopTypes.tr_c)).toBe("magie");
+    expect(troopStat(C.troopTypes.tr_c, "agilite")).toBe("agilite");
+    expect(troopPower(C, troop({ typeId: "tr_c", count: 4 }), "meneur")).toBe(7);
+    expect(troopPower(C, troop({ typeId: "tr_c", count: 4 }))).toBe(7);
+  });
+});
+
+describe("types verrouillés", () => {
+  const opened = (): GameState => ({ ...rich(), stats: { c_unique: { successes: 1, failures: 0, declines: 0 } } });
+
+  it("tant que sa condition n'est pas remplie : ni recrutement, ni agrandissement, même avec de l'or", () => {
+    const state = rich(1000);
+    expect([isTroopUnlocked(C, state, "tr_a"), isTroopUnlocked(C, state, "tr_c"), isTroopUnlocked(C, state, "fantome")]).toEqual([true, false, false]);
+    expect(recruitTroop(C, state, "tr_c")).toEqual({ ok: false, error: "locked" });
+    expect(upgradeTroopCap(C, state, "tr_c")).toEqual({ ok: false, error: "locked" });
+    // un échec ne suffit pas
+    expect(checkRecruit(C, { ...state, stats: { c_unique: { successes: 0, failures: 3, declines: 1 } } }, "tr_c")).toBe("locked");
+  });
+
+  it("« verrouillé » passe avant l'or et la limite : la raison affichée est la vraie", () => {
+    expect(checkRecruit(C, rich(0), "tr_c")).toBe("locked");
+    expect(checkUpgradeCap(C, rich(0), "tr_c")).toBe("locked");
+  });
+
+  it("une fois la condition remplie, il se recrute et sa limite s'agrandit", () => {
+    const state = recruit(opened(), "tr_c");
+    expect(state.troops).toEqual([{ id: "t1", typeId: "tr_c", count: 4, level: 1, xp: 0 }]);
+    expect(checkRecruit(C, state, "tr_c")).toBe("cap_reached");
+    const raised = upgradeTroopCap(C, state, "tr_c");
+    expect(raised).toMatchObject({ ok: true, cap: 2, price: 10 });
+  });
+
+  it("en mode triche, tous les types sont ouverts", () => {
+    expect(checkRecruit(C, { ...rich(), flags: { triche: "1" } }, "tr_c")).toBeNull();
   });
 });
 

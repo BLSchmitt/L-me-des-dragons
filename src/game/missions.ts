@@ -1,11 +1,11 @@
 // Missions : les quatre actions du jeu (lancer, refuser, tick, collecter). Fonctions pures et totales :
 // (contenu, état, paramètres, horloge, hasard) -> nouvel état. Aucune lecture de Date.now()/Math.random(),
 // aucune exception : un lancement ou un refus interdit renvoie { ok: false, error }.
-import { applyEffects } from "./conditions";
+import { applyEffects, encounterFlag, isCheating } from "./conditions";
 import { consumableStock, spendConsumables, troopLossFactor } from "./consumables";
 import { lookup } from "./lookup";
 import { addXp, failureHpLoss, heroHp, isHeroWounded, ownedCopies, successChance } from "./progression";
-import { diffUnlocks, findOption, isHeroBusy, isRepeatable, isTroopBusy, missionStatus, resultText, statsOf, unlockSnapshot } from "./story";
+import { diffUnlocks, effectiveMission, findOption, isHeroBusy, isRepeatable, isTroopBusy, missionStatus, resultText, statsOf, unlockSnapshot } from "./story";
 import { TeamPower, normalizeParty, partyDurationMs, partyOfInstance, teamPower } from "./team";
 import { addTroopXp, findTroop, troopLosses, troopXpShare } from "./troops";
 import {
@@ -57,10 +57,10 @@ export function capJournal(content: GameContent, journal: JournalEntry[]): Journ
 
 /** D = difficulté de la mission + modificateur de l'option choisie (0 sans option). */
 export function missionDifficulty(mission: MissionDef, optionId: OptionId | null): number {
-  return mission.difficulty + (findOption(mission, optionId)?.difficultyModifier ?? 0);
+  return effectiveMission(mission, optionId).difficulty;
 }
 
-/** Durée DE BASE d'une mission en millisecondes (entier de secondes, au moins 1 s : jamais NaN). Avec des consommables : `partyDurationMs`. */
+/** Durée DE BASE d'une mission (de l'approche, si on passe `effectiveMission`) en millisecondes (entier de secondes, au moins 1 s : jamais NaN). Avec des consommables : `partyDurationMs`. */
 export function missionDurationMs(mission: MissionDef): number {
   const sec = Number.isFinite(mission.durationSec) ? Math.round(mission.durationSec) : 0;
   return Math.max(1, sec) * 1000;
@@ -97,11 +97,12 @@ export function teamBreakdown(
   optionId: OptionId | null,
   now: number
 ): TeamBreakdown {
-  const mission = lookup(content.missions, missionId);
+  const base = lookup(content.missions, missionId);
   const error = checkStart(content, state, missionId, party, optionId, now);
-  if (!mission) return { ...EMPTY_TEAM, power: 0, difficulty: 0, chance: 0, durationMs: 0, troopLossFactor: 1, error };
+  if (!base) return { ...EMPTY_TEAM, power: 0, difficulty: 0, chance: 0, durationMs: 0, troopLossFactor: 1, error };
+  const mission = effectiveMission(base, optionId);
   const team = teamPower(content, state, mission, party);
-  const difficulty = missionDifficulty(mission, optionId);
+  const difficulty = mission.difficulty;
   const consumableIds = normalizeParty(party).consumableIds;
   return {
     ...team,
@@ -127,7 +128,8 @@ export function estimateChance(
 ): number {
   const mission = lookup(content.missions, missionId);
   if (!mission) return 0;
-  return successChance(content, teamPower(content, state, mission, party).total, missionDifficulty(mission, optionId));
+  const played = effectiveMission(mission, optionId);
+  return successChance(content, teamPower(content, state, played, party).total, played.difficulty);
 }
 
 /**
@@ -166,7 +168,7 @@ export function checkStart(
   if (!mission) return "unknown_mission";
   const status = missionStatus(content, state, missionId);
   if (status === "locked") return "locked";
-  if (status === "done") return "done";
+  if (status === "done" && !isCheating(state)) return "done";
   if (status === "active") return "already_active";
 
   const { heroIds, troopIds, consumableIds } = normalizeParty(party);
@@ -211,6 +213,7 @@ export type StartResult =
  * Lance la mission avec une équipe : tire l'issue tout de suite (`willSucceed`), crée l'instance,
  * CONSOMME les consommables (même si la mission échoue ensuite) et fige les points de vie des héros
  * jusqu'au retour (`hpAt` = heure de fin : pas de récupération en route). Ne lève jamais.
+ * `timeScale` : multiplie la durée (réglage de développement « missions 10 fois plus courtes »), au moins 1 s.
  */
 export function startMission(
   content: GameContent,
@@ -219,7 +222,8 @@ export function startMission(
   party: PartyInput,
   optionId: OptionId | null,
   now: number,
-  rng: () => number
+  rng: () => number,
+  timeScale = 1
 ): StartResult {
   const error = checkStart(content, state, missionId, party, optionId, now);
   if (error) return { ok: false, error };
@@ -227,7 +231,8 @@ export function startMission(
   if (!mission) return { ok: false, error: "unknown_mission" };
   const { heroIds, troopIds, consumableIds } = normalizeParty(party);
   const chance = estimateChance(content, state, missionId, party, optionId);
-  const endTime = now + partyDurationMs(content, mission, consumableIds);
+  const scale = Number.isFinite(timeScale) && timeScale > 0 ? Math.min(1, timeScale) : 1;
+  const endTime = now + Math.max(1000, Math.round(partyDurationMs(content, effectiveMission(mission, optionId), consumableIds) * scale));
   const instance: MissionInstance = {
     id: `i${state.nextInstanceSeq}`,
     missionId,
@@ -320,10 +325,11 @@ export function collectMission(
   if (!instance || instance.status !== "ready") return { state, result: null };
 
   const withoutInstance: GameState = { ...state, missions: state.missions.filter((m) => m.id !== instanceId) };
-  const mission = lookup(content.missions, instance.missionId);
+  const base = lookup(content.missions, instance.missionId);
   const party = partyOfInstance(instance);
   const heroIds = [...new Set(party.heroIds)].filter((id) => lookup(content.heroes, id) && lookup(state.heroes, id));
-  if (!mission || heroIds.length === 0) return { state: withoutInstance, result: null };
+  if (!base || heroIds.length === 0) return { state: withoutInstance, result: null };
+  const mission = effectiveMission(base, instance.optionId);
   const chiefId = heroIds[0];
 
   const before = unlockSnapshot(content, state);
@@ -373,7 +379,9 @@ export function collectMission(
       typeId: troopBefore.typeId,
       xpGained: troopXp,
       levelBefore: troopBefore.level,
+      xpBefore: troopBefore.xp,
       levelAfter: grown.level,
+      xpAfter: grown.xp,
       countBefore: troopBefore.count,
       losses,
       countAfter,
@@ -430,11 +438,19 @@ export function collectMission(
     xpAfter: chief.xpAfter,
     text: resultText(mission, instance.optionId, success ? "success" : "failure"),
     unlocked: diffUnlocks(before, unlockSnapshot(content, next)),
+    encounterHeroId: success ? metHero(next, mission) : null,
     heroes: heroResults,
     troops: troopResults,
     consumableIds: party.consumableIds,
   };
   return { state: next, result };
+}
+
+/** Le compagnon que cette mission fait rencontrer, si le joueur n'a pas encore décidé. */
+function metHero(state: GameState, mission: MissionDef): HeroId | null {
+  const heroId = mission.encounter?.heroId;
+  if (heroId === undefined || lookup(state.heroes, heroId) || state.flags[encounterFlag(heroId)] !== undefined) return null;
+  return heroId;
 }
 
 function bumpStats(state: GameState, missionId: MissionId, field: keyof MissionStats): GameState {

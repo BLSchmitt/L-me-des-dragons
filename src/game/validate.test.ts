@@ -1,6 +1,5 @@
-import { FIXTURE, cloneContent, withRules } from "./__fixtures__/content";
-import { all, flagIs, not, succeeded } from "./conditions";
-import { newGame } from "./save";
+import { cloneContent, FIXTURE, newTeam, withRules } from "./__fixtures__/content";
+import { all, flagIs, heroOwned, not, succeeded } from "./conditions";
 import { GameContent, GameState, MissionDef, MissionInstance, TroopState } from "./types";
 import {
   MAX_CONSUMABLE_SLOTS,
@@ -31,8 +30,17 @@ describe("intégrité du contenu", () => {
   const cases: [string, (c: GameContent) => void, string][] = [
     ["clé différente de l'id", (c) => { c.items.arme_a.id = "autre"; }, "objet arme_a : clé ≠ id (autre)"],
     ["id hors format", (c) => { c.items["Arme-B"] = { ...c.items.arme_a, id: "Arme-B" }; }, "objet Arme-B : id hors format a-z0-9_"],
-    ["aucun héros", (c) => { c.heroes = {}; c.arcs = []; }, "aucun héros"],
-    ["puissance de base nulle", (c) => { c.heroes.h_a.basePower = 0; }, "héros h_a : basePower doit être > 0"],
+    ["aucun héros", (c) => { c.heroes = {}; c.arcs = []; }, "aucun héros jouable au départ"],
+    ["aucun héros jouable au départ", (c) => { c.heroes.h_a.role = "bientot"; }, "aucun héros jouable au départ"],
+    ["rôle de héros inconnu", (c) => { (c.heroes.h_a as { role: string }).role = "figurant"; }, "héros h_a : rôle inconnu"],
+    ["description de héros vide", (c) => { c.heroes.h_a.description = " "; }, "héros h_a : description vide"],
+    ["héros sans aucune caractéristique", (c) => { c.heroes.h_a.stats = { force: 0, agilite: 0, magie: 0, meneur: 0 }; }, "héros h_a : aucune caractéristique"],
+    ["caractéristique de héros absente", (c) => { delete (c.heroes.h_a.stats as { magie?: unknown }).magie; }, "héros h_a : caractéristiques incomplètes"],
+    ["caractéristique de héros négative", (c) => { c.heroes.h_a.stats.magie = -1; }, "héros h_a : caractéristique négative ou illisible"],
+    ["héros qui ne progresse jamais", (c) => { c.heroes.h_a.growth = { force: 0, agilite: 0, magie: 0, meneur: 0 }; }, "héros h_a (croissance) : aucune caractéristique"],
+    ["compagnon que l'on ne rencontre jamais", (c) => { delete c.missions.c_rencontre.encounter; }, "héros h_b : un compagnon se rencontre dans exactement une mission (et lui seul)"],
+    ["compagnon rencontré deux fois", (c) => { c.missions.c_unique.encounter = c.missions.c_rencontre.encounter; }, "héros h_b : un compagnon se rencontre dans exactement une mission (et lui seul)"],
+    ["rencontre d'un héros de départ", (c) => { c.missions.c_rencontre.encounter!.heroId = "h_a"; }, "mission c_rencontre / rencontre : h_a n'est pas un compagnon"],
     ["objet de départ inconnu", (c) => { c.heroes.h_c.startingEquipment = { weapon: "fantome" }; }, "héros h_c : objet de départ inconnu fantome"],
     ["objet équipé au mauvais emplacement", (c) => { c.heroes.h_a.startingEquipment = { armor: "arme_a" }; }, "héros h_a : arme_a équipé dans le mauvais emplacement (armor)"],
     ["objet de départ réservé à un autre héros", (c) => { c.heroes.h_c.startingEquipment = { trinket: "bijou_b" }; }, "héros h_c : bijou_b est réservé à un autre héros"],
@@ -40,8 +48,12 @@ describe("intégrité du contenu", () => {
     // points de vie et capacités des héros
     ["points de vie nuls", (c) => { c.heroes.h_a.maxHp = 0; }, "héros h_a : maxHp doit être un entier > 0"],
     ["points de vie non entiers", (c) => { c.heroes.h_a.maxHp = 12.5; }, "héros h_a : maxHp doit être un entier > 0"],
-    ["capacité de héros inconnue", (c) => { c.heroes.h_a.abilities = ["fantome"]; }, "héros h_a : capacité inconnue fantome"],
-    ["capacité de héros en double", (c) => { c.heroes.h_a.abilities = ["cap_gros", "cap_gros"]; }, "héros h_a : capacité en double"],
+    ["capacité de héros inconnue", (c) => { c.heroes.h_a.abilities = [{ abilityId: "fantome", level: 1 }]; }, "héros h_a : capacité inconnue fantome"],
+    ["capacité de héros en double", (c) => { c.heroes.h_a.abilities = [{ abilityId: "cap_gros", level: 1 }, { abilityId: "cap_gros", level: 2 }]; }, "héros h_a : capacité en double"],
+    ["capacité au-dessus du niveau maximum", (c) => { c.heroes.h_a.abilities = [{ abilityId: "cap_gros", level: 6 }]; }, "héros h_a : niveau de cap_gros invalide"],
+    ["capacités dans le désordre", (c) => { c.heroes.h_a.abilities.reverse(); }, "héros h_a : capacités à ranger par niveau"],
+    ["capacité sur une caractéristique de héros inconnue", (c) => { (c.abilities.cap_magie.effect as { stat: string }).stat = "chance"; }, "capacité cap_magie : caractéristique de héros inconnue chance"],
+    // DÉFAUT RÉEL (validate.ts, boucle des héros) : `hero.abilities.map` lève avant que checkAbilities ne signale la liste absente.
     ["liste de capacités absente", (c) => { delete (c.heroes.h_a as { abilities?: unknown }).abilities; }, "héros h_a : liste de capacités absente"],
     // caractéristiques, capacités
     ["nom de caractéristique vide", (c) => { c.traits.t_gros.name = " "; }, "caractéristique t_gros : nom vide"],
@@ -56,7 +68,8 @@ describe("intégrité du contenu", () => {
     ["bataillon sans emblème", (c) => { c.troopTypes.tr_a.emblem = ""; }, "troupe tr_a : emblème vide"],
     ["coût de bataillon négatif", (c) => { c.troopTypes.tr_a.cost = -1; }, "troupe tr_a : le coût doit être un entier ≥ 0"],
     ["effectif de bataillon nul", (c) => { c.troopTypes.tr_a.size = 0; }, "troupe tr_a : l'effectif doit être un entier ≥ 1"],
-    ["puissance de bataillon nulle", (c) => { c.troopTypes.tr_a.power = 0; }, "troupe tr_a : la puissance doit être > 0"],
+    ["bataillon sans caractéristique", (c) => { c.troopTypes.tr_a.stats = { force: 0, agilite: 0, magie: 0, meneur: 0 }; }, "troupe tr_a : aucune caractéristique"],
+    ["bataillon verrouillé par une mission inconnue", (c) => { c.troopTypes.tr_c.requires = succeeded("fantome"); }, "troupe tr_c : condition sur mission inconnue fantome"],
     ["limite de départ négative", (c) => { c.troopTypes.tr_a.startCap = -1; }, "troupe tr_a : la limite de départ doit être un entier ≥ 0"],
     ["limite maximale sous la limite de départ", (c) => { c.troopTypes.tr_a.maxCap = 1; }, "troupe tr_a : la limite maximale doit être un entier ≥ la limite de départ"],
     ["capacité de bataillon inconnue", (c) => { c.troopTypes.tr_b.abilities = ["fantome"]; }, "troupe tr_b : capacité inconnue fantome"],
@@ -84,7 +97,13 @@ describe("intégrité du contenu", () => {
     ["caractéristique de mission en double", (c) => { c.missions.c_equipe.traits = ["t_gros", "t_gros"]; }, "mission c_equipe : caractéristique en double"],
     ["liste de caractéristiques absente", (c) => { delete (c.missions.c_simple as { traits?: unknown }).traits; }, "mission c_simple : liste de caractéristiques absente"],
     ["décor de mission inconnu", (c) => { c.missions.c_simple.scene = "nulle_part"; }, "mission c_simple : décor inconnu nulle_part"],
-    ["bonus d'objet négatif", (c) => { c.items.arme_a.powerBonus = -1; }, "objet arme_a : bonus invalide"],
+    ["points d'objet négatifs", (c) => { c.items.arme_a.stats = { force: -1 }; }, "objet arme_a : caractéristique négative ou illisible"],
+    ["objet sans aucun point", (c) => { c.items.arme_a.stats = {}; }, "objet arme_a : aucune caractéristique"],
+    // niveau, caractéristique, répétition
+    ["niveau de mission au-dessus du maximum", (c) => { c.missions.c_simple.level = 6; }, "mission c_simple : le niveau doit être un entier de 1 à 5"],
+    ["niveau de mission nul", (c) => { c.missions.c_simple.level = 0; }, "mission c_simple : le niveau doit être un entier de 1 à 5"],
+    ["caractéristique demandée inconnue", (c) => { (c.missions.c_simple as { stat: string }).stat = "chance"; }, "mission c_simple : caractéristique demandée inconnue"],
+    ["chapitre répétable", (c) => { c.missions.h1.repeatable = true; }, "mission h1 : un chapitre ne se refait pas"],
     ["emplacement d'objet inconnu", (c) => { (c.items.arme_a as { slot: string }).slot = "tete"; }, "objet arme_a : emplacement inconnu"],
     // A5 — chroniques et lieux
     ["A5 — catégorie de chronique inconnue", (c) => { (c.chronicles.perso_x as { category: string }).category = "bestiaire"; }, "chronique perso_x : catégorie inconnue"],
@@ -117,16 +136,32 @@ describe("intégrité du contenu", () => {
     ["drapeau lu mais jamais écrit", (c) => { c.missions.c_drapeau.requires = flagIs("inconnu", "x"); }, "mission c_drapeau : drapeau inconnu lu mais jamais écrit"],
     ["drapeau jamais mis à cette valeur", (c) => { c.missions.c_drapeau.requires = flagIs("voie", "z"); }, 'mission c_drapeau : drapeau voie n\'est jamais mis à "z"'],
     ["all vide", (c) => { c.missions.c_drapeau.requires = { type: "all", of: [] }; }, "mission c_drapeau : all/any vide"],
-    ["drapeau à plusieurs valeurs hors des options d'une mission d'histoire", (c) => { c.missions.c_simple.onSuccess = [{ type: "setFlag", key: "voie", value: "c" }]; }, "drapeau voie : plusieurs valeurs possibles hors des options d'une même mission d'histoire"],
+    ["drapeau à plusieurs valeurs hors des options d'une mission d'histoire", (c) => { c.missions.c_simple.onSuccess = [{ type: "setFlag", key: "voie", value: "c" }]; }, "drapeau voie : plusieurs valeurs possibles hors des options d'une même mission unique"],
     // choix
     ["ids d'options en double", (c) => { c.missions.c_choix.choice!.options[1].id = "dur"; }, "mission c_choix : ids d'options en double"],
     ["aucune option ne lance la mission", (c) => { c.missions.c_choix.choice!.options = [{ id: "refus", label: "Non", decline: true }]; }, "mission c_choix : aucune option ne lance la mission"],
     ["A2 — un refus n'a aucun effet (même pas un drapeau)", (c) => { c.missions.h3.choice!.options[2].effects = [{ type: "setFlag", key: "voie", value: "a" }]; }, "mission h3 / non : un refus n'a aucun effet"],
-    ["A2 — un refus n'a pas de difficulté", (c) => { c.missions.c_choix.choice!.options[2].difficultyModifier = 0; }, "mission c_choix / refus : un refus n'a pas de difficulté"],
+    ["A2 — un refus n'a pas de difficulté", (c) => { c.missions.c_choix.choice!.options[2].difficultyModifier = 0; }, "mission c_choix / refus : un refus n'a ni difficulté, ni durée, ni récompense"],
+    ["un refus n'a pas de récompense", (c) => { c.missions.c_choix.choice!.options[2].rewards = { gold: 5 }; }, "mission c_choix / refus : un refus n'a ni difficulté, ni durée, ni récompense"],
+    // approches
+    ["approche : caractéristique inconnue", (c) => { (c.missions.c_approches.choice!.options[1] as { stat: string }).stat = "chance"; }, "mission c_approches / nuit : caractéristique demandée inconnue"],
+    ["approche : facteur de durée nul", (c) => { c.missions.c_approches.choice!.options[1].durationFactor = 0; }, "mission c_approches / nuit : facteur de durée invalide"],
+    ["approche : trop longue", (c) => { c.missions.c_approches.choice!.options[1].durationFactor = 1000; }, "mission c_approches / nuit : durée au-dessus de 7200 s"],
+    ["approche : or non entier", (c) => { c.missions.c_approches.choice!.options[1].rewards = { gold: 1.5 }; }, "mission c_approches / nuit : récompense invalide"],
+    ["approche : objet inconnu", (c) => { c.missions.c_approches.choice!.options[1].rewards = { itemReward: "fantome" }; }, "mission c_approches / nuit : objet inconnu fantome"],
+    // rencontres
+    ["rencontre dans une mission répétable", (c) => { c.missions.c_rencontre.repeatable = true; }, "mission c_rencontre / rencontre : une rencontre n'arrive que dans une mission unique"],
+    ["rencontre que l'on ne peut pas refuser", (c) => { c.missions.c_rencontre.encounter!.options.pop(); }, "mission c_rencontre / rencontre : il faut pouvoir accepter ET refuser"],
+    ["rencontre : ids d'options en double", (c) => { c.missions.c_rencontre.encounter!.options[1].id = "ruse"; }, "mission c_rencontre / rencontre : ids d'options en double"],
+    ["rencontre : accueillir rapporte de l'or", (c) => { c.missions.c_rencontre.encounter!.options[0].effects = [{ type: "giveGold", amount: 5 }]; }, "mission c_rencontre / rencontre / ruse : accueillir un compagnon ne rapporte rien d'autre"],
+    ["rencontre : refus sans contrepartie", (c) => { c.missions.c_rencontre_d.encounter!.options[1].effects = []; }, "mission c_rencontre_d / rencontre / bourse : un refus doit rapporter quelque chose"],
+    ["rencontre : don sans compagnon", (c) => { c.missions.c_rencontre_d.encounter!.options[1].bonus = { force: 1 }; }, "mission c_rencontre_d / rencontre / bourse : don sans compagnon"],
+    ["rencontre : niveau du compagnon invalide", (c) => { c.missions.c_rencontre.encounter!.level = 9; }, "mission c_rencontre / rencontre : niveau invalide"],
+    ["rencontre : texte vide", (c) => { c.missions.c_rencontre.encounter!.text = ""; }, "mission c_rencontre / rencontre : texte vide"],
     ["A2 — une seule option de refus", (c) => { c.missions.c_choix.choice!.options.push({ id: "refus2", label: "Non plus", decline: true }); }, "mission c_choix : plusieurs options de refus"],
-    // cadre : aucune récompense propre à une option de choix (seul un drapeau est permis)
-    ["option qui donne de l'or", (c) => { c.missions.c_choix.choice!.options[0].effects = [{ type: "giveGold", amount: 50 }]; }, "mission c_choix / dur : une option ne donne ni or ni objet"],
-    ["option qui donne un objet", (c) => { c.missions.h3.choice!.options[0].effects = [{ type: "setFlag", key: "voie", value: "a" }, { type: "giveItem", itemId: "armure_x" }]; }, "mission h3 / voie_a : une option ne donne ni or ni objet"],
+    // les effets d'une approche se limitent aux drapeaux : ce qu'elle rapporte est annoncé par `rewards`
+    ["option qui donne de l'or", (c) => { c.missions.c_choix.choice!.options[0].effects = [{ type: "giveGold", amount: 50 }]; }, "mission c_choix / dur : or et objets d'une approche se déclarent dans rewards"],
+    ["option qui donne un objet", (c) => { c.missions.h3.choice!.options[0].effects = [{ type: "setFlag", key: "voie", value: "a" }, { type: "giveItem", itemId: "armure_x" }]; }, "mission h3 / voie_a : or et objets d'une approche se déclarent dans rewards"],
     ["libellé d'option vide", (c) => { c.missions.c_choix.choice!.options[0].label = ""; }, "mission c_choix / dur : libellé vide"],
     // histoire et arcs
     ["mission d'histoire hors de tout arc", (c) => { c.arcs[0].missionIds = ["h1", "h2", "h3"]; }, "mission h4 : une mission d'histoire appartient à exactement un arc"],
@@ -140,8 +175,9 @@ describe("intégrité du contenu", () => {
     // A3 — règles
     ["A3 — niveau maximum nul", (c) => { c.rules.maxLevel = 0; }, "règles : maxLevel doit être un entier ≥ 1"],
     ["A3 — XP par niveau nulle", (c) => { c.rules.xpPerLevel = 0; }, "règles : xpPerLevel doit être un entier ≥ 1"],
+    ["hausse d'XP négative", (c) => { c.rules.xpRise = -1; }, "règles : xpRise doit être un entier ≥ 0"],
     ["A3 — diviseur d'échec nul", (c) => { c.rules.failureXpDivisor = 0; }, "règles : failureXpDivisor doit être ≥ 1"],
-    ["A3 — puissance par niveau négative", (c) => { c.rules.powerPerLevel = -1; }, "règles : powerPerLevel doit être ≥ 0"],
+    ["bonus de meneur négatif", (c) => { c.rules.leadershipPerPoint = -0.1; }, "règles : leadershipPerPoint doit être ≥ 0"],
     ["A3 — chance minimale au-dessus de la maximale", (c) => { c.rules.minChance = 0.95; }, "règles : il faut 0 ≤ minChance ≤ maxChance ≤ 1 (et maxChance > 0)"],
     ["A3 — chance maximale au-dessus de 1", (c) => { c.rules.maxChance = 1.2; }, "règles : il faut 0 ≤ minChance ≤ maxChance ≤ 1 (et maxChance > 0)"],
     // règles du lot « Équipes »
@@ -180,7 +216,7 @@ describe("intégrité du contenu", () => {
     expect(validateContent(broken((c) => { Object.assign(c.missions.c_equipe, { heroSlots: 3, troopSlots: 3, consumableSlots: 2 }); }))).toEqual([]);
   });
 
-  it("un contenu sans bataillon, consommable, capacité ni caractéristique est valide (le jeu d'avant les équipes)", () => {
+  it("un contenu sans bataillon, consommable, capacité ni caractéristique d'affrontement est valide", () => {
     const content = broken((c) => {
       c.traits = {};
       c.abilities = {};
@@ -190,7 +226,7 @@ describe("intégrité du contenu", () => {
       delete c.missions.c_equipe;
     });
     expect(validateContent(content)).toEqual([]);
-    expect(checkInvariants(content, newGame(content))).toEqual([]);
+    expect(checkInvariants(content, newTeam(content))).toEqual([]);
   });
 
   it("A5 — le lieu d'une mission est facultatif", () => {
@@ -202,7 +238,10 @@ describe("intégrité du contenu", () => {
       c.chronicles = {};
       c.arcs = [];
       for (const id of ["h1", "h2", "h3", "h4", "c_drapeau"]) delete c.missions[id];
-      for (const m of Object.values(c.missions)) delete m.locationId;
+      for (const m of Object.values(c.missions)) {
+        delete m.locationId;
+        delete m.requires;
+      }
     });
     expect(validateContent(content)).toEqual([]);
     expect(exploreStory(content)).toEqual([]);
@@ -214,14 +253,29 @@ describe("atteignabilité de l'histoire", () => {
     const content = broken((c) => { c.missions.h4.requires = flagIs("voie", "a"); });
     expect(validateContent(content)).toEqual([]);
     const problems = exploreStory(content);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("cul-de-sac : histoire bloquée avant h4");
-    expect(problems[0]).toContain('"voie":"b"');
+    // Le même cul-de-sac, pour chaque suite possible des deux rencontres : pas décidée, acceptée, refusée.
+    expect(problems).toHaveLength(3 * 3);
+    for (const problem of problems) {
+      expect(problem).toContain("cul-de-sac : histoire bloquée avant h4");
+      expect(problem).toContain('"voie":"b"');
+    }
   });
 
   it("A2 — un refus n'ouvre ni ne ferme aucun chemin (il n'est pas exploré)", () => {
     // Si un refus pouvait clore h3, cette histoire aurait un cul-de-sac ; ce n'est pas le cas.
     expect(exploreStory(FIXTURE)).toEqual([]);
+  });
+
+  it("détecte un cul-de-sac ouvert par un refus : la suite exige un compagnon que le joueur a pu perdre", () => {
+    const content = broken((c) => { c.missions.h4.requires = heroOwned("h_b"); });
+    expect(validateContent(content)).toEqual([]);
+    const problems = exploreStory(content);
+    expect(problems.length).toBeGreaterThan(0);
+    for (const problem of problems) expect(problem).toContain('"rencontre_h_b":"adieu"');
+  });
+
+  it("une mission propre à un compagnon est atteignable (en l'accueillant)", () => {
+    expect(exploreStory(broken((c) => { c.missions.c_rencontre.requires = all(succeeded("h1"), not(succeeded("h1"))); }))).toContain("mission c_de_b jamais disponible");
   });
 
   it("détecte une mission et une chronique jamais atteignables", () => {
@@ -260,7 +314,7 @@ describe("atteignabilité de l'histoire", () => {
 });
 
 describe("invariants de l'état", () => {
-  const fresh = newGame(FIXTURE);
+  const fresh = newTeam(FIXTURE);
   const instance: MissionInstance = {
     id: "i1",
     missionId: "c_simple",
@@ -290,7 +344,7 @@ describe("invariants de l'état", () => {
       missions: [team],
       nextInstanceSeq: 2,
       consumables: { co_duree: 2 },
-      troopCaps: { tr_a: 3, tr_b: 1 },
+      troopCaps: { tr_a: 3, tr_b: 1, tr_c: 1 },
       gold: 0,
       inventory: { ...fresh.inventory, armure_x: 2 },
     });
@@ -299,7 +353,8 @@ describe("invariants de l'état", () => {
 
   const hero = (over: object): GameState => ({ ...fresh, heroes: { ...fresh.heroes, h_a: { ...fresh.heroes.h_a, ...over } } });
   const cases: [string, GameState, string][] = [
-    ["héros manquant", { ...fresh, heroes: { h_a: fresh.heroes.h_a } }, "I1 : les héros sauvegardés sont exactement ceux du contenu"],
+    ["équipe vide", { ...fresh, heroes: {} }, "I1 : l'équipe a au moins un héros"],
+    ["héros inconnu du contenu", { ...fresh, heroes: { ...fresh.heroes, intrus: fresh.heroes.h_a } }, "I1 : héros inconnu intrus"],
     ["objet inconnu dans l'inventaire commun", { ...fresh, inventory: { ...fresh.inventory, fantome: 1 } }, "I2 : objet inconnu fantome dans l'inventaire"],
     ["nombre d'exemplaires nul (une clé à 0 ne se garde pas)", { ...fresh, inventory: { ...fresh.inventory, armure_x: 0 } }, "I2 : nombre d'exemplaires de armure_x"],
     ["nombre d'exemplaires non entier", { ...fresh, inventory: { ...fresh.inventory, armure_x: 1.5 } }, "I2 : nombre d'exemplaires de armure_x"],
@@ -359,6 +414,7 @@ describe("invariants de l'état", () => {
     ["consommable d'équipe inconnu", withTroops([t1], { missions: [{ ...team, consumableIds: ["fantome"] }], nextInstanceSeq: 2 }), "I6 : instance i1 référence un consommable inconnu"],
     ["consommable d'équipe en double", withTroops([t1], { missions: [{ ...team, consumableIds: ["co_force", "co_force"] }], nextInstanceSeq: 2 }), "I6 : consommable en double dans i1"],
     ["équipe plus grande que les emplacements", { ...fresh, missions: [{ ...instance, heroIds: ["h_a", "h_b"] }], nextInstanceSeq: 2 }, "I6 : équipe de i1 plus grande que les emplacements"],
+    ["mission unique lancée deux fois", { ...fresh, missions: [{ ...instance, missionId: "c_rencontre" }, led("h_b", { id: "i2", missionId: "c_rencontre" })], nextInstanceSeq: 3 }, "I7 : mission unique c_rencontre lancée deux fois"],
     ["A7 — mission d'histoire déjà réussie encore en vol", { ...fresh, missions: [{ ...instance, missionId: "h1" }], stats: { h1: { successes: 1, failures: 0, declines: 0 } }, nextInstanceSeq: 2 }, "I7 : mission unique h1 déjà réussie et encore en vol"],
     ["compteur d'instances en retard", { ...fresh, missions: [instance], nextInstanceSeq: 1 }, "I8 : nextInstanceSeq ≤ id existant i1"],
     ["compteur sur mission inconnue", { ...fresh, stats: { fantome: { successes: 1, failures: 0, declines: 0 } } }, "I9 : compteur sur mission inconnue fantome"],
@@ -380,10 +436,10 @@ describe("traçabilité vis-à-vis du livre", () => {
     expect(new Set(refs).size).toBe(refs.length);
     expect(refs).toEqual(expect.arrayContaining(["heros:h_a", "objet:arme_a", "chronique:lieu_depart", "mission:c_choix", "option:c_choix/dur", "option:c_choix/refus", "arc:arc_a"]));
     expect(refs).toEqual(
-      expect.arrayContaining(["caracteristique:t_gros", "capacite:cap_gros", "troupe:tr_a", "consommable:co_force", "decor:s_essai", "regle:startingGold", "regle:maxLevel"])
+      expect.arrayContaining(["caracteristique:t_gros", "capacite:cap_gros", "troupe:tr_a", "consommable:co_force", "decor:s_essai", "regle:startingGold", "regle:maxLevel", "rencontre:h_b", "option:c_approches/nuit"])
     );
-    // héros, objets, chroniques, missions, options, arc ; puis caractéristiques, capacités, troupes, consommables, décors ; puis une ligne par règle
-    expect(refs).toHaveLength(3 + 5 + 5 + 9 + 6 + 1 + 3 + 5 + 2 + 4 + 2 + Object.keys(FIXTURE.rules).length);
+    // héros, objets, chroniques, missions, options, rencontres, arc ; puis caractéristiques, capacités, troupes, consommables, décors ; puis une ligne par règle
+    expect(refs).toHaveLength(4 + 6 + 5 + 15 + 11 + 2 + 1 + 3 + 6 + 3 + 4 + 2 + Object.keys(FIXTURE.rules).length);
   });
 
   it("contentElements : une règle n'a pas d'origine propre (elle ne peut pas être déclarée « invente » dans les données)", () => {
@@ -396,20 +452,32 @@ describe("traçabilité vis-à-vis du livre", () => {
     expect(inventedElements(FIXTURE).map((e) => e.ref)).toEqual([
       "heros:h_a",
       "heros:h_b",
+      "heros:h_d",
       "objet:arme_a",
       "objet:bijou_b",
+      "objet:arme_nuit",
       "chronique:perso_x",
       "option:c_choix/dur",
       "mission:c_drapeau",
       "mission:c_equipe",
+      "mission:c_approches",
+      "mission:c_meneur",
+      "mission:c_unique",
+      "mission:c_rencontre",
+      "rencontre:h_b",
+      "mission:c_rencontre_d",
+      "rencontre:h_d",
+      "mission:c_de_b",
       "caracteristique:t_gros",
       "caracteristique:t_foule",
       "capacite:cap_gros",
       "capacite:cap_avec_a",
       "capacite:cap_par_troupe",
       "capacite:cap_foule",
+      "capacite:cap_magie",
       "troupe:tr_a",
       "troupe:tr_b",
+      "troupe:tr_c",
       "consommable:co_duree",
       "consommable:co_force",
       "consommable:co_armes",
@@ -417,6 +485,6 @@ describe("traçabilité vis-à-vis du livre", () => {
     ]);
     expect(listInvented(FIXTURE)).toContain("mission c_choix / option dur « À la dure » — contenu d'essai des tests");
     expect(listInvented(FIXTURE)).toContain("troupe tr_a « Troupe A » — contenu d'essai des tests");
-    expect(listInvented(FIXTURE)).toHaveLength(20);
+    expect(listInvented(FIXTURE)).toHaveLength(32);
   });
 });

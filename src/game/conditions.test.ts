@@ -1,9 +1,8 @@
-import { FIXTURE } from "./__fixtures__/content";
+import { FIXTURE, newTeam } from "./__fixtures__/content";
 import { all, any, applyEffects, evalCondition, flagIs, flagSet, giveGold, giveItem, heroLevel, not, setFlag, succeeded } from "./conditions";
-import { newGame } from "./save";
 import { Condition, GameState } from "./types";
 
-const base = newGame(FIXTURE);
+const base = newTeam(FIXTURE);
 const state: GameState = {
   ...base,
   heroes: { ...base.heroes, h_a: { ...base.heroes.h_a, level: 3 } },
@@ -53,11 +52,11 @@ describe("conditions", () => {
 describe("effets", () => {
   it("posent un drapeau, donnent un objet à l'inventaire commun, donnent de l'or au pot commun", () => {
     const next = applyEffects(base, [setFlag("k", "v"), giveItem("bijou_y"), giveGold(4)]);
-    expect(next.flags).toEqual({ k: "v" });
+    expect(next.flags).toEqual({ depart: "h_a", k: "v" });
     expect(next.inventory).toEqual({ arme_a: 1, bijou_b: 1, bijou_y: 1 });
     expect(next.gold).toBe(12 + 4);
     expect(next.heroes).toBe(base.heroes); // les héros ne portent plus ni or ni inventaire
-    expect(base.flags).toEqual({}); // l'état d'origine n'est pas modifié
+    expect(base.flags).toEqual({ depart: "h_a" }); // l'état d'origine n'est pas modifié
     expect(base.inventory).toEqual({ arme_a: 1, bijou_b: 1 });
   });
 

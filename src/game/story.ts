@@ -1,6 +1,6 @@
 // Histoire : TOUT l'état de déblocage est DÉRIVÉ ici à partir des faits sauvegardés
 // (compteurs, drapeaux, niveaux, instances actives). Rien n'est stocké.
-import { evalCondition } from "./conditions";
+import { evalCondition, isCheating } from "./conditions";
 import { lookup } from "./lookup";
 import {
   ArcDef,
@@ -20,6 +20,7 @@ import {
   MissionStats,
   MissionStatus,
   OptionId,
+  TroopTypeId,
   Unlocks,
 } from "./types";
 
@@ -54,12 +55,37 @@ export function resultText(mission: MissionDef, optionId: OptionId | null, outco
   return option?.resultText ?? mission.successText ?? null;
 }
 
-/** Un contrat se rejoue ; une mission d'histoire est unique. */
+/** Seules les missions marquées `repeatable` se refont ; toutes les autres sont uniques. */
 export function isRepeatable(mission: MissionDef): boolean {
-  return mission.kind === "contrat";
+  return mission.kind === "contrat" && mission.repeatable === true;
 }
 
-/** Mission d'histoire « derrière nous » : réussie une fois. (Un refus ne clôt jamais rien.) */
+/**
+ * La mission telle qu'elle se joue avec cette approche : difficulté, caractéristique demandée, durée et
+ * récompenses de l'option appliquées. C'est elle qu'il faut passer aux calculs (équipe, durée, coffre).
+ */
+export function effectiveMission(mission: MissionDef, optionId: OptionId | null): MissionDef {
+  const option = findOption(mission, optionId);
+  if (!option || option.decline) return mission;
+  const factor = option.durationFactor ?? 1;
+  return {
+    ...mission,
+    difficulty: mission.difficulty + (option.difficultyModifier ?? 0),
+    stat: option.stat ?? mission.stat,
+    durationSec: Math.max(1, Math.round(mission.durationSec * (Number.isFinite(factor) && factor > 0 ? factor : 1))),
+    xpReward: option.rewards?.xp ?? mission.xpReward,
+    goldReward: option.rewards?.gold ?? mission.goldReward,
+    itemReward: option.rewards?.itemReward === undefined ? mission.itemReward : (option.rewards.itemReward ?? undefined),
+  };
+}
+
+/** Peut-on recruter ce type de bataillon ? (Débloqué par des missions secondaires ; tout l'est en mode triche.) */
+export function isTroopUnlocked(content: GameContent, state: GameState, typeId: TroopTypeId): boolean {
+  const type = lookup(content.troopTypes, typeId);
+  return type !== undefined && (isCheating(state) || evalCondition(type.requires, state));
+}
+
+/** Mission unique « derrière nous » : réussie une fois. (Un refus ne clôt jamais rien.) */
 export function isResolved(state: GameState, mission: MissionDef): boolean {
   if (isRepeatable(mission)) return false;
   return statsOf(state, mission.id).successes > 0;
@@ -119,27 +145,38 @@ export function previousStep(content: GameContent, missionId: MissionId): Missio
   return index > 0 ? arc.missionIds[index - 1] : undefined;
 }
 
-/** Condition d'accès complète = étape précédente de l'arc RÉUSSIE, et `requires` de la mission. */
+/** Condition d'accès complète = étape précédente de l'arc RÉUSSIE, héros imposé dans l'équipe, et `requires` de la mission. */
 export function accessCondition(content: GameContent, mission: MissionDef): Condition | undefined {
   const previous = previousStep(content, mission.id);
-  const chain: Condition | undefined = previous ? { type: "missionSucceeded", missionId: previous } : undefined;
-  if (chain && mission.requires) return { type: "all", of: [chain, mission.requires] };
-  return chain ?? mission.requires;
+  const parts: Condition[] = [];
+  if (previous) parts.push({ type: "missionSucceeded", missionId: previous });
+  if (mission.requiredHeroId !== undefined) parts.push({ type: "heroOwned", heroId: mission.requiredHeroId });
+  if (mission.requires) parts.push(mission.requires);
+  return parts.length > 1 ? { type: "all", of: parts } : parts[0];
 }
 
 /**
  * locked | available | active | done.
- * Un contrat n'est jamais « active » ni « done » : il reste lançable par un autre héros et se rejoue.
- * Une mission d'histoire est « active » tant qu'une instance est en vol, « done » dès sa première réussite.
+ * Une mission répétable n'est jamais « active » ni « done » : elle reste lançable par un autre héros.
+ * Une mission unique est « active » tant qu'une instance est en vol, « done » dès sa première réussite.
+ * Mode triche : rien n'est « locked » ; une mission « done » peut être relancée (voir `canLaunch`).
  */
 export function missionStatus(content: GameContent, state: GameState, missionId: MissionId): MissionStatus {
   const mission = lookup(content.missions, missionId);
   if (!mission) return "locked";
   if (!isRepeatable(mission)) {
+    if (isCheating(state) && activeInstanceOfMission(state, missionId)) return "active";
     if (isResolved(state, mission)) return "done";
     if (activeInstanceOfMission(state, missionId)) return "active";
   }
+  if (isCheating(state)) return "available";
   return evalCondition(accessCondition(content, mission), state) ? "available" : "locked";
+}
+
+/** Peut-on lancer cette mission maintenant ? (En mode triche, une mission déjà faite se relance.) */
+export function canLaunch(content: GameContent, state: GameState, missionId: MissionId): boolean {
+  const status = missionStatus(content, state, missionId);
+  return status === "available" || (status === "done" && isCheating(state));
 }
 
 export function isChronicleRevealed(content: GameContent, state: GameState, chronicleId: ChronicleId): boolean {
@@ -162,11 +199,12 @@ export function missionLocation(content: GameContent, missionId: MissionId): Chr
   return locationId === undefined ? undefined : lookup(content.chronicles, locationId);
 }
 
-/** Photographie de ce qui est débloqué (missions non verrouillées, chroniques révélées). */
+/** Photographie de ce qui est débloqué (missions non verrouillées, chroniques révélées, bataillons recrutables). */
 export function unlockSnapshot(content: GameContent, state: GameState): Unlocks {
   return {
     missionIds: Object.keys(content.missions).filter((id) => missionStatus(content, state, id) !== "locked"),
     chronicleIds: revealedChronicles(content, state).map((c) => c.id),
+    troopTypeIds: Object.keys(content.troopTypes).filter((id) => isTroopUnlocked(content, state, id)),
   };
 }
 
@@ -175,6 +213,7 @@ export function diffUnlocks(before: Unlocks, after: Unlocks): Unlocks {
   return {
     missionIds: after.missionIds.filter((id) => !before.missionIds.includes(id)),
     chronicleIds: after.chronicleIds.filter((id) => !before.chronicleIds.includes(id)),
+    troopTypeIds: after.troopTypeIds.filter((id) => !before.troopTypeIds.includes(id)),
   };
 }
 
@@ -218,7 +257,7 @@ export function storyLog(content: GameContent, state: GameState): StoryLogLine[]
   const lines: StoryLogLine[] = [];
   for (const entry of state.journal) {
     const mission = lookup(content.missions, entry.missionId);
-    if (!mission || isRepeatable(mission) || entry.outcome !== "success") continue;
+    if (!mission || mission.kind !== "histoire" || entry.outcome !== "success") continue;
     lines.push({ entry, mission, text: resultText(mission, entry.optionId, entry.outcome) });
   }
   return lines;

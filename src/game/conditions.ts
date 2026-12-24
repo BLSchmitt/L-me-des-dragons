@@ -3,6 +3,15 @@
 import { lookup } from "./lookup";
 import { Condition, Effect, FlagKey, GameState, HeroId, ItemId, MissionId } from "./types";
 
+/** Drapeau du personnage de départ (valeur = id du héros choisi). */
+export const START_FLAG = "depart";
+/** Drapeau du mode triche des réglages : toute mission peut être (re)lancée. */
+export const CHEAT_FLAG = "triche";
+/** Drapeau d'une rencontre (valeur = id de l'option choisie, définitive). */
+export const encounterFlag = (heroId: HeroId): FlagKey => `rencontre_${heroId}`;
+
+export const isCheating = (state: GameState): boolean => state.flags[CHEAT_FLAG] !== undefined;
+
 /** Vrai si la condition est satisfaite par l'état sauvegardé. `undefined` = toujours vrai. */
 export function evalCondition(cond: Condition | undefined, state: GameState): boolean {
   if (!cond) return true;
@@ -15,6 +24,8 @@ export function evalCondition(cond: Condition | undefined, state: GameState): bo
     }
     case "heroLevel":
       return (state.heroes[cond.heroId]?.level ?? 0) >= cond.atLeast;
+    case "heroOwned":
+      return lookup(state.heroes, cond.heroId) !== undefined;
     case "all":
       return cond.of.every((c) => evalCondition(c, state));
     case "any":
@@ -66,6 +77,7 @@ export const succeeded = (missionId: MissionId, atLeast?: number): Condition =>
 export const flagIs = (key: FlagKey, equals: string): Condition => ({ type: "flag", key, equals });
 export const flagSet = (key: FlagKey): Condition => ({ type: "flag", key });
 export const heroLevel = (heroId: HeroId, atLeast: number): Condition => ({ type: "heroLevel", heroId, atLeast });
+export const heroOwned = (heroId: HeroId): Condition => ({ type: "heroOwned", heroId });
 export const all = (...of: Condition[]): Condition => ({ type: "all", of });
 export const any = (...of: Condition[]): Condition => ({ type: "any", of });
 export const not = (of: Condition): Condition => ({ type: "not", of });
