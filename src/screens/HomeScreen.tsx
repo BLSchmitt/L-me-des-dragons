@@ -21,9 +21,10 @@ import {
 } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
-import { formatCountdown, heroStatus, lookup, spokenDuration } from "../game/engine";
+import { formatCountdown, heroStatus, lookup, pendingEncounters, spokenDuration } from "../game/engine";
 import type { HeroId, MissionId, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
+import { playSound, soundForHero } from "../services/gameSound";
 import {
   collectMission,
   dismissNotifBanner,
@@ -41,7 +42,7 @@ import type { LoadResult } from "../state/store";
 import { color, radius, size, space } from "../theme";
 import { CONDITION_COLOR } from "./HeroPanel";
 import { campSummary, crewBackLine, heroConditionView } from "./campView";
-import { GAME_TITLE, instanceRemainingMs, missionOverline, piecesLabel } from "./shared";
+import { GAME_TITLE, instanceRemainingMs, missionOverline, piecesLabel, tileRows } from "./shared";
 import { partyLabel } from "./teamView";
 
 /** Chargement dont la bannière « sauvegarde illisible » a été fermée (retenu le temps de la session). */
@@ -53,6 +54,39 @@ function heroNameOf(heroId: HeroId): string {
 
 function missionNameOf(missionId: MissionId): string {
   return lookup(content.missions, missionId)?.name ?? "Mission inconnue";
+}
+
+// ---------- Une rencontre à décider ----------
+
+/** La carte la plus voyante de l'Accueil : un compagnon attend une réponse. */
+function EncounterCard({ heroId, onOpen }: { heroId: HeroId; onOpen: (heroId: HeroId) => void }): React.JSX.Element {
+  const name = heroNameOf(heroId);
+  return (
+    <Card
+      variant="highlight"
+      onPress={() => onOpen(heroId)}
+      accessibilityLabel={`Rencontre. ${name} attend ta réponse.`}
+      accessibilityHint="Ouvre la rencontre"
+      style={styles.encounter}
+      testID={`home-encounter-${heroId}`}
+    >
+      <View style={styles.cardRow}>
+        <HeroAvatar heroId={heroId} name={name} size={72} decorative />
+        <View style={styles.cardTexts}>
+          <AppText variant="overline" color={color.brass300}>
+            Rencontre
+          </AppText>
+          <AppText variant="h2" numberOfLines={2}>
+            {name}
+          </AppText>
+          <AppText variant="caption" color={color.parch100}>
+            Attend ta réponse
+          </AppText>
+        </View>
+        <Icon name="back" flip size={size.icon} color={color.brass300} />
+      </View>
+    </Card>
+  );
 }
 
 // ---------- À récupérer ----------
@@ -136,11 +170,13 @@ function RunningCard({ instance }: { instance: MissionInstance }): React.JSX.Ele
 
 interface HeroTileProps {
   heroId: HeroId;
+  /** Tuiles côte à côte dans la rangée : à quatre, elles se resserrent. */
+  columns: number;
   onOpen: (heroId: HeroId) => void;
 }
 
 /** Emblème, nom, points de vie, état. Bat chaque seconde : décompte de la mission, récupération. */
-function HeroTile({ heroId, onOpen }: HeroTileProps): React.JSX.Element {
+function HeroTile({ heroId, columns, onOpen }: HeroTileProps): React.JSX.Element {
   const now = useNow();
   const view = heroConditionView(content, useGame(), heroId, now);
   const name = heroNameOf(heroId);
@@ -149,10 +185,10 @@ function HeroTile({ heroId, onOpen }: HeroTileProps): React.JSX.Element {
       onPress={() => onOpen(heroId)}
       accessibilityLabel={`${name}, ${view.spoken}, ${view.hp} points de vie sur ${view.maxHp}`}
       accessibilityHint="Ouvre la fiche du héros"
-      style={styles.tile}
+      style={[styles.tile, columns === 1 && styles.tileAlone, columns > 3 && styles.tileNarrow]}
     >
       <HeroAvatar heroId={heroId} name={name} size={44} busy={view.condition === "in_mission"} decorative />
-      <AppText variant="bodyStrong" align="center" numberOfLines={2} style={styles.tileName}>
+      <AppText variant={columns > 3 ? "smallStrong" : "bodyStrong"} align="center" numberOfLines={2} style={styles.tileName}>
         {name}
       </AppText>
       <HpBar value={view.hp} max={view.maxHp} />
@@ -184,7 +220,10 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
   const { push, selectTab } = useNavActions();
   const [corruptDismissed, setCorruptDismissed] = useState<LoadResult | null>(dismissedCorruptLoad);
 
-  const heroIds = Object.keys(content.heroes);
+  // L'équipe seulement, dans l'ordre des données : un héros pas encore rencontré n'est pas annoncé.
+  const heroIds = Object.keys(content.heroes).filter((id) => lookup(game.heroes, id) !== undefined);
+  const heroRows = tileRows(heroIds);
+  const encounters = pendingEncounters(content, game);
   const totalGold = game.gold; // l'or est commun
   const ready = game.missions.filter((m) => m.status === "ready").sort((a, b) => a.endTime - b.endTime);
   const running = game.missions.filter((m) => m.status === "in_progress").sort((a, b) => a.endTime - b.endTime);
@@ -198,7 +237,19 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
     const result = collectMission(instanceId);
     if (result !== null) push({ name: "result", result });
   };
-  const openHero = (heroId: HeroId): void => push({ name: "heroDetail", heroId });
+  const openHero = (heroId: HeroId): void => {
+    playSound(soundForHero(heroId));
+    push({ name: "heroDetail", heroId });
+  };
+  /** Changer d'écran s'entend, comme par la barre d'onglets. */
+  const go = (action: () => void) => (): void => {
+    playSound("tap");
+    action();
+  };
+  const openEncounter = (heroId: HeroId): void => {
+    playSound("tap");
+    push({ name: "encounter", heroId });
+  };
   const enableNotifications = (): void => {
     // Tant que le système accepte de reposer la question, on la repose ; sinon, réglages du téléphone.
     if (permission.canAskAgain) void requestNotificationPermission();
@@ -213,7 +264,7 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
         <AppHeader
           large
           title={GAME_TITLE}
-          right={<IconButton icon="settings" onPress={() => push({ name: "settings" })} accessibilityLabel="Réglages" />}
+          right={<IconButton icon="settings" onPress={go(() => push({ name: "settings" }))} accessibilityLabel="Réglages" />}
         />
       }
     >
@@ -260,6 +311,10 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
         </View>
       )}
 
+      {encounters.map((mission) => (
+        <EncounterCard key={mission.id} heroId={mission.encounter.heroId} onOpen={openEncounter} />
+      ))}
+
       {ready.length > 0 && (
         <>
           <SectionHeader title="À récupérer" count={ready.length} />
@@ -295,7 +350,7 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
                 title="Aucune mission en cours"
                 text="Tes héros attendent tes ordres."
                 actionLabel="Choisir une mission"
-                onAction={() => selectTab("missions")}
+                onAction={go(() => selectTab("missions"))}
               />
             </Card>
           </>
@@ -304,14 +359,20 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
 
       <SectionHeader title="Tes héros" />
       <View style={styles.tiles}>
-        {heroIds.map((heroId) => (
-          <HeroTile key={heroId} heroId={heroId} onOpen={openHero} />
+        {heroRows.map((row) => (
+          <View key={row[0]} style={styles.tileRow}>
+            {row.map((heroId) => (
+              <HeroTile key={heroId} heroId={heroId} columns={heroRows[0].length} onOpen={openHero} />
+            ))}
+            {/* Rangée incomplète : la place vide garde les tuiles à la même largeur que celles du dessus. */}
+            {row.length < heroRows[0].length && <View style={styles.flex} />}
+          </View>
         ))}
       </View>
 
       <Card
-        onPress={() => selectTab("camp")}
-        accessibilityLabel={`Camp. ${campSummary(game)}.`}
+        onPress={go(() => selectTab("camp"))}
+        accessibilityLabel={`Camp. ${campSummary(game, content)}.`}
         accessibilityHint="Ouvre le camp"
         style={styles.camp}
       >
@@ -319,7 +380,7 @@ export function HomeScreen({ scrollRef }: HomeScreenProps): React.JSX.Element {
         <View style={styles.flex}>
           <AppText variant="bodyStrong">Camp</AppText>
           <AppText variant="caption" color={color.parch300}>
-            {campSummary(game)}
+            {campSummary(game, content)}
           </AppText>
         </View>
         <Icon name="back" flip size={size.iconSmall} color={color.parch500} />
@@ -349,7 +410,11 @@ const styles = StyleSheet.create({
   legend: { marginTop: space.s12 },
   camp: { marginTop: space.s12, flexDirection: "row", alignItems: "center", gap: space.s12 },
   tileName: { flexGrow: 1 },
-  tiles: { flexDirection: "row", gap: space.s8 },
+  encounter: { marginTop: space.s12 },
+  tiles: { gap: space.s8 },
+  tileRow: { flexDirection: "row", gap: space.s8 },
+  tileAlone: { flexGrow: 0, flexShrink: 0, flexBasis: "34%" },
+  tileNarrow: { paddingHorizontal: space.s4 },
   tile: {
     flex: 1,
     minHeight: size.touch * 2,

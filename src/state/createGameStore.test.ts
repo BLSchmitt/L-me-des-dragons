@@ -1,15 +1,12 @@
 // Tests PURS du store : stockage en mémoire, horloge et hasard injectés. Aucun import de React Native.
-import { content as realContent } from "../data";
-import { FIXTURE } from "../game/__fixtures__/content";
-import sampleV1 from "../game/__fixtures__/save_v1_sample.json";
-import { checkInvariants, newGame, planNotifications, serializeSave } from "../game/engine";
+import { FIXTURE, newTeam } from "../game/__fixtures__/content";
+import { CHEAT_GOLD, checkInvariants, needsStart, newGame, pendingEncounters, planNotifications, serializeSave } from "../game/engine";
 import { GameContent, GameState, StartError } from "../game/types";
 import {
   CORRUPT_BACKUP_KEY,
+  FAST_MISSIONS_SCALE,
   GameEvent,
   KeyValueStorage,
-  LEGACY_SAVE_KEY_V1,
-  LEGACY_SAVE_KEY_V2,
   PREFS_KEY,
   SAVE_KEY,
   createGameStore,
@@ -42,13 +39,16 @@ function memoryStorage(initial: Record<string, string> = {}) {
   return { storage, data, log, control };
 }
 
-function setup(initial: Record<string, string> = {}, content: GameContent = FIXTURE) {
+function setup(initial: Record<string, string> = {}, content: GameContent = FIXTURE, timeScale?: () => number) {
   const mem = memoryStorage(initial);
   const clock = { now: T0 };
   const chance = { value: 0 };
-  const make = () => createGameStore({ content, storage: mem.storage, now: () => clock.now, rng: () => chance.value });
+  const make = () => createGameStore({ content, storage: mem.storage, now: () => clock.now, rng: () => chance.value, timeScale });
   return { ...mem, clock, chance, make, store: make() };
 }
+
+/** Un téléphone dont la partie sauvegardée réunit déjà h_a, h_b et h_c. */
+const setupTeam = () => setup({ [SAVE_KEY]: serializeSave(newTeam(), T0) });
 
 const saved = (mem: { data: Map<string, string> }): { version: number; savedAt: number; state: GameState } => JSON.parse(mem.data.get(SAVE_KEY)!);
 
@@ -56,10 +56,8 @@ const saved = (mem: { data: Map<string, string> }): { version: number; savedAt: 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("A1 — clés de stockage", () => {
-  it("les cinq clés sont celles de la décision", () => {
-    expect(SAVE_KEY).toBe("lmd_save_v3");
-    expect(LEGACY_SAVE_KEY_V2).toBe("lmd_save_v2");
-    expect(LEGACY_SAVE_KEY_V1).toBe("lmd_save_v1");
+  it("les trois clés sont celles de la décision", () => {
+    expect(SAVE_KEY).toBe("lmd_save_v4");
     expect(CORRUPT_BACKUP_KEY).toBe("lmd_save_corrupt");
     expect(PREFS_KEY).toBe("lmd_prefs_v1");
   });
@@ -69,6 +67,32 @@ describe("A1 — clés de stockage", () => {
     expect(Object.keys(storage).sort()).toEqual(["getItem", "setItem"]);
     await store.load();
     await store.reset();
+  });
+
+  it("une partie d'avant (lmd_save_v1 à v3) n'est ni lue, ni écrite, ni supprimée, même après une remise à zéro", async () => {
+    const old = {
+      lmd_save_v3: JSON.stringify({ version: 3, savedAt: T0, state: { ...newTeam(), gold: 777 } }),
+      lmd_save_v2: '{"version":2}',
+      lmd_save_v1: "{oups",
+    };
+    const t = setup(old);
+    expect(await t.store.load()).toMatchObject({ origin: "new", repairs: [] });
+    expect(t.store.getState()).toEqual(newGame(FIXTURE)); // rien n'est repris
+    t.store.launchMission("c_simple", "h_a", null);
+    await t.store.flush();
+    await t.store.reset();
+    await t.make().load();
+    expect([...new Set(t.log)].sort()).toEqual([`get ${SAVE_KEY}`, `set ${SAVE_KEY}`]); // aucune autre clé touchée
+    for (const [key, value] of Object.entries(old)) expect(t.data.get(key)).toBe(value);
+  });
+
+  it("un fichier v3 rangé sous la clé v4 n'est pas relu : copie de secours, puis partie neuve", async () => {
+    const raw = JSON.stringify({ version: 3, savedAt: T0, state: newTeam() });
+    const t = setup({ [SAVE_KEY]: raw });
+    expect((await t.store.load())?.origin).toBe("corrupt");
+    await settle();
+    expect(t.data.get(CORRUPT_BACKUP_KEY)).toBe(raw);
+    expect(saved(t).state).toEqual(newGame(FIXTURE));
   });
 });
 
@@ -88,16 +112,16 @@ describe("garde « sauvegarde chargée »", () => {
     expect(store.getState()).toEqual(newGame(FIXTURE));
   });
 
-  it("aucune sauvegarde : partie neuve, écrite sous la clé v3", async () => {
+  it("aucune sauvegarde : partie neuve, écrite sous la clé v4", async () => {
     const t = setup();
     const result = await t.store.load();
     await settle(); // pas de flush() : c'est le chargement lui-même qui doit écrire
-    expect(t.log).toEqual([`get ${SAVE_KEY}`, `get ${LEGACY_SAVE_KEY_V2}`, `get ${LEGACY_SAVE_KEY_V1}`, `set ${SAVE_KEY}`]); // une seule écriture
+    expect(t.log).toEqual([`get ${SAVE_KEY}`, `set ${SAVE_KEY}`]); // une seule écriture
     expect(result).toMatchObject({ origin: "new", repairs: [] });
     expect(t.store.getHydration()).toBe("ready");
     expect(t.store.getLastLoad()).toBe(result);
     expect([...t.data.keys()]).toEqual([SAVE_KEY]);
-    expect(saved(t)).toEqual({ version: 3, savedAt: T0, state: newGame(FIXTURE) });
+    expect(saved(t)).toEqual({ version: 4, savedAt: T0, state: newGame(FIXTURE) });
   });
 
   it("load() est idempotent : une seule lecture, la même promesse", async () => {
@@ -111,7 +135,7 @@ describe("garde « sauvegarde chargée »", () => {
   });
 
   it("échec de LECTURE : « error », aucune écriture (la sauvegarde existante n'est pas écrasée), nouvel essai possible", async () => {
-    const existing = serializeSave({ ...newGame(FIXTURE), flags: { voie: "a" } }, T0 - 1000);
+    const existing = serializeSave({ ...newGame(FIXTURE), flags: { depart: "h_a", voie: "a" } }, T0 - 1000);
     const t = setup({ [SAVE_KEY]: existing });
     t.control.failRead = true;
     await expect(t.store.load()).resolves.toBeNull();
@@ -123,9 +147,9 @@ describe("garde « sauvegarde chargée »", () => {
 
     t.control.failRead = false; // « Réessayer »
     const retry = await t.store.load();
-    expect(retry?.origin).toBe("v3");
+    expect(retry?.origin).toBe("v4");
     expect(t.store.getHydration()).toBe("ready");
-    expect(t.store.getState().flags).toEqual({ voie: "a" });
+    expect(t.store.getState().flags).toEqual({ depart: "h_a", voie: "a" });
   });
 
   it("A1 — sauvegarde illisible : copiée sous lmd_save_corrupt AVANT toute réécriture, puis partie neuve", async () => {
@@ -157,21 +181,21 @@ describe("garde « sauvegarde chargée »", () => {
     expect(t.store.getHydration()).toBe("ready");
   });
 
-  it("une sauvegarde v3 saine n'est pas réécrite au chargement", async () => {
+  it("une sauvegarde v4 saine n'est pas réécrite au chargement", async () => {
     const existing = serializeSave(newGame(FIXTURE), T0 - 5000);
     const t = setup({ [SAVE_KEY]: existing });
-    expect((await t.store.load())?.origin).toBe("v3");
+    expect((await t.store.load())?.origin).toBe("v4");
     await settle();
     expect(t.log).toEqual([`get ${SAVE_KEY}`]);
     expect(t.data.get(SAVE_KEY)).toBe(existing);
     expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
   });
 
-  /** Une v3 lisible écrite par une version plus riche du jeu : un objet, un compteur et une instance inconnus d'ici. */
+  /** Une v4 lisible écrite par une version plus riche du jeu : un objet, un compteur et une instance inconnus d'ici. */
   const richer = () => {
     const state = newGame(FIXTURE);
     return JSON.stringify({
-      version: 3,
+      version: 4,
       savedAt: T0 - 1000,
       state: {
         ...state,
@@ -183,12 +207,12 @@ describe("garde « sauvegarde chargée »", () => {
     });
   };
 
-  it("A1 — sauvegarde v3 lisible mais RÉPARÉE : le texte lu est recopié sous lmd_save_corrupt avant la réécriture", async () => {
+  it("A1 — sauvegarde v4 lisible mais RÉPARÉE : le texte lu est recopié sous lmd_save_corrupt avant la réécriture", async () => {
     const raw = richer();
     const t = setup({ [SAVE_KEY]: raw });
     const result = await t.store.load();
     await settle();
-    expect(result?.origin).toBe("v3");
+    expect(result?.origin).toBe("v4");
     expect(result?.repairs).toEqual([
       "objet objet_futur retiré de l'inventaire (inconnu ou nombre invalide)",
       "compteur contrat_futur retiré",
@@ -202,13 +226,13 @@ describe("garde « sauvegarde chargée »", () => {
     // au lancement suivant la sauvegarde est saine : ni copie ni réécriture
     t.log.length = 0;
     const next = t.make();
-    expect(await next.load()).toMatchObject({ origin: "v3", repairs: [] });
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
     await settle();
     expect(t.log).toEqual([`get ${SAVE_KEY}`]);
     expect(t.data.get(CORRUPT_BACKUP_KEY)).toBe(raw);
   });
 
-  it("A1 — v3 réparée : si la copie de secours échoue, la sauvegarde lue n'est pas écrasée (« error », nouvel essai possible)", async () => {
+  it("A1 — v4 réparée : si la copie de secours échoue, la sauvegarde lue n'est pas écrasée (« error », nouvel essai possible)", async () => {
     const raw = richer();
     const t = setup({ [SAVE_KEY]: raw });
     t.control.failWrite = (key) => key === CORRUPT_BACKUP_KEY;
@@ -219,121 +243,10 @@ describe("garde « sauvegarde chargée »", () => {
     expect(t.log.filter((l) => l === `set ${SAVE_KEY}`)).toEqual([]);
 
     t.control.failWrite = () => false;
-    expect((await t.store.load())?.origin).toBe("v3");
+    expect((await t.store.load())?.origin).toBe("v4");
     await settle();
     expect(t.store.getHydration()).toBe("ready");
     expect(t.data.get(CORRUPT_BACKUP_KEY)).toBe(raw);
-  });
-});
-
-describe("A1 — migration de l'ancienne sauvegarde lmd_save_v1 (contenu réel, sauvegarde authentique)", () => {
-  const V1 = JSON.stringify(sampleV1);
-
-  it("lue une seule fois, migrée sous lmd_save_v3, JAMAIS supprimée ni réécrite", async () => {
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: V1 }, realContent);
-    t.clock.now = 1_798_000_410_000;
-    const result = await t.store.load();
-    await settle(); // pas de flush() : c'est la migration elle-même qui doit écrire la clé v3
-    expect(t.log.filter((l) => l.startsWith("set"))).toEqual([`set ${SAVE_KEY}`]);
-    expect(result?.origin).toBe("v1");
-    expect(checkInvariants(realContent, t.store.getState())).toEqual([]);
-    expect(t.store.getState().heroes.pierre.level).toBe(2);
-    expect(t.store.getState().inventory).toMatchObject({ marteau_fer: 1, totem_tempete: 1 });
-    const goldV1 = Object.values(sampleV1.heroes).reduce((sum, h) => sum + h.gold, 0);
-    expect(t.store.getState().gold).toBe(goldV1); // l'or des trois héros est mis en commun
-    expect(t.store.getState().stats.culte_ombres).toEqual({ successes: 0, failures: 1, declines: 1 });
-
-    // la nouvelle clé porte la version 3 ; l'ancienne est intacte, à l'octet près
-    expect(saved(t).version).toBe(3);
-    expect(saved(t).state).toEqual(t.store.getState());
-    expect(t.data.get(LEGACY_SAVE_KEY_V1)).toBe(V1);
-    expect(t.log.filter((l) => l === `set ${LEGACY_SAVE_KEY_V1}`)).toEqual([]);
-    expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
-
-    // au lancement suivant, seule la clé v3 est lue
-    t.log.length = 0;
-    const next = t.make();
-    expect((await next.load())?.origin).toBe("v3");
-    expect(t.log).toEqual([`get ${SAVE_KEY}`]);
-    expect(next.getState()).toEqual(t.store.getState());
-  });
-
-  it("jouer, remettre à zéro, relancer : l'ancienne sauvegarde ne bouge jamais et n'est jamais re-migrée", async () => {
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: V1 }, realContent);
-    t.clock.now = 1_798_000_410_000;
-    await t.store.load();
-    expect(t.store.collectMission("mission_1798000000000_6")?.success).toBe(true);
-    await t.store.reset();
-    expect(t.store.getState()).toEqual(newGame(realContent));
-    expect(t.data.get(LEGACY_SAVE_KEY_V1)).toBe(V1);
-    expect(t.log.filter((l) => l === `set ${LEGACY_SAVE_KEY_V1}`)).toEqual([]);
-    const next = t.make();
-    expect((await next.load())?.origin).toBe("v3");
-    expect(next.getState()).toEqual(newGame(realContent)); // la partie remise à zéro n'est pas remplacée par la v1
-  });
-
-  it("v1 saine, sans doublon (aucune réparation) : la clé v3 est quand même écrite, sans copie de secours, v1 intacte", async () => {
-    const state = newGame(realContent);
-    const v1 = JSON.stringify({
-      heroes: Object.fromEntries(Object.entries(state.heroes).map(([id, h]) => [id, { id, name: "x", title: "x", basePower: 1, currentMissionId: null, level: h.level, xp: h.xp, gold: 0, inventory: Object.values(h.equipped), equipped: h.equipped }])),
-      missions: [],
-      narrativeFlags: {},
-    });
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: v1 }, realContent);
-    const result = await t.store.load();
-    await settle();
-    expect(result).toMatchObject({ origin: "v1", repairs: [] });
-    expect(t.log).toEqual([`get ${SAVE_KEY}`, `get ${LEGACY_SAVE_KEY_V2}`, `get ${LEGACY_SAVE_KEY_V1}`, `set ${SAVE_KEY}`]);
-    expect(saved(t)).toEqual({ version: 3, savedAt: T0, state: { ...state, gold: 0 } });
-    expect(t.data.get(LEGACY_SAVE_KEY_V1)).toBe(v1);
-    expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
-  });
-
-  it("v1 avec réparations : aucune copie de secours, la clé v1 intacte en tient lieu", async () => {
-    const damaged = JSON.stringify({ ...sampleV1, heroes: { ...sampleV1.heroes, pierre: { ...sampleV1.heroes.pierre, xp: -5 } } });
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: damaged }, realContent);
-    t.clock.now = 1_798_000_410_000;
-    const result = await t.store.load();
-    await settle();
-    expect(result?.origin).toBe("v1");
-    expect(result?.repairs.length).toBeGreaterThan(0);
-    expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
-    expect(t.data.get(LEGACY_SAVE_KEY_V1)).toBe(damaged);
-  });
-
-  it("ancienne sauvegarde illisible : copie de secours, partie neuve sous v3, ancienne clé intacte", async () => {
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: "[1,2" }, realContent);
-    expect((await t.store.load())?.origin).toBe("corrupt");
-    await settle();
-    expect(t.log.filter((l) => l.startsWith("set"))).toEqual([`set ${CORRUPT_BACKUP_KEY}`, `set ${SAVE_KEY}`]);
-    expect(t.data.get(CORRUPT_BACKUP_KEY)).toBe("[1,2");
-    expect(t.data.get(LEGACY_SAVE_KEY_V1)).toBe("[1,2");
-    expect(saved(t).state).toEqual(newGame(realContent));
-  });
-
-  it("la v2 passe avant la v1, migre sous la clé v3 et reste intacte", async () => {
-    const v2 = JSON.stringify({
-      version: 2,
-      savedAt: T0,
-      state: { heroes: { pierre: { level: 4, xp: 7, gold: 12, inventory: ["marteau_fer"], equipped: { weapon: "marteau_fer" } } }, missions: [], stats: {}, flags: {}, journal: [], nextInstanceSeq: 1 },
-    });
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: V1, [LEGACY_SAVE_KEY_V2]: v2 }, realContent);
-    expect((await t.store.load())?.origin).toBe("v2");
-    await settle();
-    expect(t.store.getState().heroes.pierre).toMatchObject({ level: 4, xp: 7 });
-    expect(t.store.getState().gold).toBe(12);
-    expect(t.log).toEqual([`get ${SAVE_KEY}`, `get ${LEGACY_SAVE_KEY_V2}`, `set ${SAVE_KEY}`]);
-    expect(t.data.get(LEGACY_SAVE_KEY_V2)).toBe(v2);
-  });
-
-  it("la clé v3 a toujours priorité sur les anciennes", async () => {
-    const fresh = newGame(realContent);
-    const witness: GameState = { ...fresh, gold: 4242 };
-    const v3 = serializeSave(witness, T0);
-    const t = setup({ [LEGACY_SAVE_KEY_V1]: V1, [SAVE_KEY]: v3 }, realContent);
-    expect(await t.store.load()).toMatchObject({ origin: "v3", repairs: [] });
-    expect(t.store.getState()).toEqual(witness); // la v1 (Pierre : 39 pièces) n'a pas été lue
-    expect(t.log).toEqual([`get ${SAVE_KEY}`]);
   });
 });
 
@@ -353,12 +266,12 @@ describe("A6 — les actions ne lèvent jamais", () => {
     ["mission inconnue", "fantome", "h_a", null, "unknown_mission"],
     ["héros inconnu", "c_simple", "personne", null, "unknown_hero"],
     ["mission verrouillée", "h2", "h_a", null, "locked"],
-    ["héros non autorisé", "h1", "h_b", null, "wrong_hero"],
+    ["héros non autorisé", "h1", "h_c", null, "wrong_hero"],
     ["choix obligatoire", "c_choix", "h_a", null, "choice_required"],
     ["option inconnue", "c_choix", "h_a", "zzz", "unknown_option"],
     ["option de refus", "c_choix", "h_a", "refus", "option_declines"],
   ])("lancement interdit (%s) : { ok: false, error }, état et disque inchangés", async (_name, missionId, heroId, optionId, error) => {
-    const t = setup();
+    const t = setupTeam();
     await t.store.load();
     await t.store.flush();
     const before = t.store.getState();
@@ -385,7 +298,7 @@ describe("A6 — les actions ne lèvent jamais", () => {
   });
 
   it("A7 — plusieurs héros lancent le même contrat en parallèle", async () => {
-    const t = setup();
+    const t = setupTeam();
     await t.store.load();
     expect(t.store.launchMission("c_simple", "h_a", null).ok).toBe(true);
     expect(t.store.launchMission("c_simple", "h_b", null).ok).toBe(true);
@@ -438,7 +351,7 @@ describe("A6 — les actions ne lèvent jamais", () => {
 
 describe("parcours et horloge", () => {
   it("parcours complet : lancer, fermer, rouvrir plus tard, récupérer", async () => {
-    const t = setup();
+    const t = setupTeam();
     await t.store.load();
     expect(t.store.launchMission("c_objet", "h_b", null).ok).toBe(true);
     await t.store.flush(); // passage en arrière-plan
@@ -446,13 +359,13 @@ describe("parcours et horloge", () => {
     t.clock.now += 30_000;
     const reopened = t.make();
     expect(reopened.getHydration()).toBe("loading");
-    expect((await reopened.load())?.origin).toBe("v3");
+    expect((await reopened.load())?.origin).toBe("v4");
     expect(reopened.getState().missions[0].status).toBe("ready");
     const result = reopened.collectMission("i1");
     expect(result).toMatchObject({ success: true, xpGained: 30, goldGained: 10, itemsGained: ["bijou_y"] });
     await reopened.flush();
     expect(saved(t).state.heroes.h_b.xp).toBe(30);
-    expect(saved(t).state).toMatchObject({ gold: newGame(FIXTURE).gold + 10, inventory: { bijou_b: 1, bijou_y: 1 } });
+    expect(saved(t).state).toMatchObject({ gold: newTeam().gold + 10, inventory: { bijou_b: 1, bijou_y: 1 } });
     expect(saved(t).state.missions).toEqual([]);
     expect(saved(t).savedAt).toBe(T0 + 30_000);
   });
@@ -509,7 +422,7 @@ describe("parcours et horloge", () => {
 
   it("équiper ou déséquiper juste après un recul d'horloge n'en efface pas la trace : le temps restant est conservé", async () => {
     for (const action of ["aucune", "equip", "unequip"] as const) {
-      const t = setup({ [SAVE_KEY]: serializeSave({ ...newGame(FIXTURE), inventory: { ...newGame(FIXTURE).inventory, bijou_b: 1, bijou_y: 1 }, heroes: { ...newGame(FIXTURE).heroes, h_b: { ...newGame(FIXTURE).heroes.h_b, equipped: { trinket: "bijou_b" } } } }, T0) });
+      const t = setup({ [SAVE_KEY]: serializeSave({ ...newTeam(), inventory: { ...newTeam().inventory, bijou_b: 1, bijou_y: 1 }, heroes: { ...newTeam().heroes, h_b: { ...newTeam().heroes.h_b, equipped: { trinket: "bijou_b" } } } }, T0) });
       await t.store.load();
       t.store.launchMission("c_objet", "h_a", null); // 30 s
       t.clock.now += 25_000;
@@ -526,7 +439,7 @@ describe("parcours et horloge", () => {
   it.each(["launch", "decline", "collect"] as const)(
     "une action (%s) faite juste après un recul d'horloge, sans battement entre-temps, recale d'abord les missions en cours",
     async (action) => {
-      const t = setup();
+      const t = setupTeam();
       await t.store.load();
       expect(t.store.launchMission("c_simple", "h_c", null).ok).toBe(true); // i1 : 10 s
       t.clock.now += 10_000;
@@ -562,7 +475,7 @@ describe("parcours et horloge", () => {
 
 describe("abonnements et événements", () => {
   it("subscribe : prévenu à chaque changement d'état ou d'hydratation, plus après désabonnement", async () => {
-    const { store } = setup();
+    const { store } = setupTeam();
     let calls = 0;
     const unsubscribe = store.subscribe(() => {
       calls += 1;
@@ -626,7 +539,7 @@ describe("abonnements et événements", () => {
   });
 
   it("les événements suffisent à tenir les notifications à jour (plan vide une fois appliqué)", async () => {
-    const t = setup();
+    const t = setupTeam();
     const scheduled = new Map<string, number>();
     const replan = (state: GameState) => {
       const plan = planNotifications(state, scheduled, t.clock.now);
@@ -668,6 +581,114 @@ describe("abonnements et événements", () => {
   });
 });
 
+describe("personnage de départ et rencontres", () => {
+  it("avant le chargement : refusés sans lever", () => {
+    const { store } = setup();
+    expect(store.chooseStart("h_a")).toBe(false);
+    expect(store.resolveEncounter("h_b", "ruse")).toEqual({ ok: false, error: "not_hydrated" });
+    expect(store.cheatMax()).toBe(false);
+  });
+
+  it("chooseStart : une fois par partie, retrouvé au redémarrage, redemandé après une remise à zéro", async () => {
+    const t = setup();
+    await t.store.load();
+    expect(needsStart(t.store.getState())).toBe(true);
+    expect(t.store.chooseStart("h_b")).toBe(false);
+    expect(t.store.chooseStart("h_a")).toBe(true);
+    expect(t.store.chooseStart("h_a")).toBe(false);
+    await t.store.flush();
+    const next = t.make();
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(needsStart(next.getState())).toBe(false);
+    await next.reset();
+    expect(needsStart(next.getState())).toBe(true);
+  });
+
+  it("rencontre : réussir la mission, fermer sans choisir, choisir à la réouverture ; le choix est écrit et définitif", async () => {
+    const t = setup();
+    await t.store.load();
+    t.store.chooseStart("h_a");
+    for (const missionId of ["h1", "c_rencontre"]) {
+      const launched = t.store.launchMission(missionId, "h_a", null);
+      if (!launched.ok) throw new Error(launched.error);
+      t.clock.now = launched.instance.endTime;
+      expect(t.store.collectMission(launched.instance.id)?.success).toBe(true);
+    }
+    expect(t.store.resolveEncounter("h_b", "zzz")).toEqual({ ok: false, error: "unknown_option" });
+    await t.store.flush(); // l'application est fermée avant le choix
+
+    const next = t.make();
+    await next.load();
+    expect(pendingEncounters(FIXTURE, next.getState()).map((m) => m.id)).toEqual(["c_rencontre"]);
+    expect(next.resolveEncounter("h_b", "ruse")).toEqual({
+      ok: true,
+      recruited: true,
+      option: expect.objectContaining({ id: "ruse" }),
+      xpHeroId: null,
+      xpGained: 0,
+      levelBefore: null,
+      levelAfter: null,
+      goldGained: 0,
+      unlocked: { missionIds: ["c_de_b"], chronicleIds: [], troopTypeIds: [] },
+    });
+    expect(next.resolveEncounter("h_b", "adieu")).toEqual({ ok: false, error: "already_decided" });
+    await settle(); // l'action écrit d'elle-même
+    expect(saved(t).state).toEqual(next.getState());
+    const last = t.make();
+    expect(await last.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(last.getState().heroes.h_b).toMatchObject({ level: 2 });
+    expect(checkInvariants(FIXTURE, last.getState())).toEqual([]);
+  });
+});
+
+describe("outils de développement", () => {
+  it.each(["neuve", "en cours"])("cheatMax sur une partie %s : écrite, relue à l'identique sans réparation, et toujours jouable", async (kind) => {
+    const t = kind === "neuve" ? setup() : setupTeam();
+    await t.store.load();
+    if (kind === "en cours") {
+      expect(t.store.launchMission("c_equipe", { heroIds: ["h_a", "h_b"] }, null).ok).toBe(true);
+      expect(t.store.launchMission("c_simple", "h_c", null).ok).toBe(true);
+    }
+    const flying = t.store.getState().missions;
+    expect(t.store.cheatMax()).toBe(true);
+    const state = t.store.getState();
+    expect(state.missions).toEqual(flying);
+    expect(state.gold).toBe(CHEAT_GOLD);
+    expect(checkInvariants(FIXTURE, state)).toEqual([]);
+    await settle();
+    const next = t.make();
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(next.getState()).toEqual(state);
+    expect(t.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
+
+    t.clock.now += 40_000;
+    next.tick();
+    for (const instance of flying) expect(next.collectMission(instance.id)?.success).toBe(true);
+    expect(next.launchMission("h1", "h_a", null).ok).toBe(true); // une mission unique déjà faite se relance
+    await next.flush();
+    expect(await t.make().load()).toMatchObject({ origin: "v4", repairs: [] });
+  });
+
+  it("missions 10 fois plus courtes : lu à CHAQUE lancement ; une mission déjà partie garde sa durée", async () => {
+    const scale = { value: 1 };
+    const t = setup({ [SAVE_KEY]: serializeSave(newTeam(), T0) }, FIXTURE, () => scale.value);
+    await t.store.load();
+    const slow = t.store.launchMission("c_objet", "h_a", null);
+    scale.value = FAST_MISSIONS_SCALE;
+    const quick = t.store.launchMission("c_objet", "h_b", null);
+    if (!slow.ok || !quick.ok) throw new Error("lancement refusé");
+    expect([slow.instance.endTime - T0, quick.instance.endTime - T0]).toEqual([30_000, 3000]);
+    t.clock.now += 3000;
+    t.store.tick();
+    expect(t.store.getState().missions.map((m) => m.status)).toEqual(["in_progress", "ready"]);
+    // au rechargement, la mission courte n'est ni rallongée ni « réparée »
+    await t.store.flush();
+    const next = t.make();
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(next.getState()).toEqual(t.store.getState());
+  });
+});
+
 describe("écritures", () => {
   it("échec d'écriture : la partie continue en mémoire, l'erreur est exposée puis effacée", async () => {
     const t = setup();
@@ -694,7 +715,7 @@ describe("écritures", () => {
   });
 
   it("jamais deux écritures concurrentes, et le disque finit sur le dernier état", async () => {
-    const t = setup();
+    const t = setupTeam();
     let inFlight = 0;
     let maxInFlight = 0;
     const slow: KeyValueStorage = {
@@ -720,7 +741,7 @@ describe("écritures", () => {
 });
 
 describe("remise à zéro", () => {
-  it("repart d'une partie neuve écrite sous v3", async () => {
+  it("repart d'une partie neuve écrite sous v4", async () => {
     const t = setup();
     await t.store.load();
     t.store.launchMission("c_simple", "h_a", null);
@@ -728,7 +749,7 @@ describe("remise à zéro", () => {
     await t.store.reset();
     expect(t.store.getState()).toEqual(newGame(FIXTURE));
     expect(t.store.getHydration()).toBe("ready");
-    expect(saved(t)).toEqual({ version: 3, savedAt: T0 + 500, state: newGame(FIXTURE) });
+    expect(saved(t)).toEqual({ version: 4, savedAt: T0 + 500, state: newGame(FIXTURE) });
     expect(t.store.launchMission("c_simple", "h_a", null)).toMatchObject({ ok: true, instance: { id: "i1" } });
   });
 

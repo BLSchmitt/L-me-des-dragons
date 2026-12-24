@@ -1,6 +1,7 @@
 // Onglet Camp : un grand rond par type de troupe, un petit rond par bataillon (niveau, effectif), un rond
 // « + » pour recruter, un cadenas pour agrandir la limite. Dessous, les consommables. Le reste s'ouvre d'un
-// appui, dans une feuille. Fusionner : glisser un bataillon sur un autre du même type, ou passer par sa feuille.
+// appui, dans une feuille. Un type pas encore débloqué est montré grisé, avec un cadenas et ce qui l'ouvre.
+// Fusionner : glisser un bataillon sur un autre du même type, ou passer par sa feuille.
 // Prix, refus et aperçus viennent du moteur ; leurs phrases de ./campView.
 import React, { useState } from "react";
 import type { Ref } from "react";
@@ -23,9 +24,11 @@ import {
   Token,
 } from "../components";
 import type { ScreenScrollRef } from "../components";
+import { StatMarks } from "../components/StatRow";
 import { content } from "../data";
 import type { TroopTypeId } from "../game/engine";
 import { useToast } from "../nav";
+import { playSound, soundForTroop } from "../services/gameSound";
 import { buyConsumable, mergeTroops, recruitTroop, upgradeTroopCap, useGame } from "../state/store";
 import { border, color, radius, size, space } from "../theme";
 import {
@@ -34,6 +37,7 @@ import {
   buyErrorText,
   capUpgradeErrorText,
   consumableRows,
+  gainsText,
   mergePreviewView,
   mergeTargets,
   mergedToast,
@@ -43,10 +47,12 @@ import {
   upgradedToast,
 } from "./campView";
 import type { ConsumableRow, TroopGroup, TroopRow } from "./campView";
+import { gainMarks } from "./HeroPanel";
 import { piecesLabel, spokenGold } from "./shared";
 import { emblemOf } from "./teamView";
 
 const TYPE_TOKEN = 72;
+const LOCKED_TOKEN = 56;
 const TROOP_SLOT = 46;
 const TROOP_TOKEN = 42;
 const ITEM_TOKEN = 56;
@@ -99,10 +105,10 @@ function TroopCircle({ row, onOpen, onMerge }: { row: TroopRow; onOpen: () => vo
             <Draggable
               id={`troop-${row.id}`}
               payload={{ troopId: row.id } satisfies TroopPayload}
-              disabled={row.away !== null}
+              locked={row.away !== null}
               onTap={onOpen}
               accessibilityLabel={row.spoken}
-              accessibilityHint="Appuie pour les détails, ou glisse-le sur un autre pour fusionner"
+              accessibilityHint={row.away !== null ? "Appuie pour les détails" : "Appuie pour les détails, ou glisse-le sur un autre pour fusionner"}
               testID={`troop-${row.id}`}
             >
               {({ dragging }) => (
@@ -131,6 +137,28 @@ function troopType(game: ReturnType<typeof useGame>, troopId: string): TroopType
   return game.troops.find((troop) => troop.id === troopId)?.typeId ?? "";
 }
 
+/** Un type pas encore débloqué : son emblème éteint, un cadenas, ce qui l'ouvre. */
+function LockedGroup({ group, onOpen }: { group: TroopGroup; onOpen: () => void }): React.JSX.Element {
+  return (
+    <Card variant="locked" onPress={onOpen} accessibilityLabel={group.spokenHeading} accessibilityHint="Montre ses capacités" style={styles.group} testID={`type-${group.typeId}`}>
+      <View style={styles.type}>
+        <Token emblem={emblemOf({ family: "troop", id: group.typeId })} tone={color.disabled} size={LOCKED_TOKEN} dimmed />
+      </View>
+      <View style={styles.lockText}>
+        <AppText variant="smallStrong" color={color.parch300}>
+          {group.name}
+        </AppText>
+        <View style={styles.lockLine}>
+          <Icon name="lock" size={size.iconSmall} color={color.brass300} />
+          <AppText variant="small" color={color.parch300} style={styles.lockReason}>
+            {group.locked}
+          </AppText>
+        </View>
+      </View>
+    </Card>
+  );
+}
+
 interface GroupCardProps {
   group: TroopGroup;
   gold: number;
@@ -155,6 +183,7 @@ function GroupCard({ group, gold, onPanel, onRecruit }: GroupCardProps): React.J
         <AppText variant="smallStrong" align="center" numberOfLines={2}>
           {group.name}
         </AppText>
+        <StatMarks size="sm" marks={gainMarks(group.gains)} />
         {group.abilities.map((ability) => (
           <AppText key={ability.id} variant="small" color={color.verd300} align="center">
             {ability.short}
@@ -209,6 +238,10 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
   const game = useGame();
   const toast = useToast();
   const [panel, setPanel] = useState<Panel | null>(null);
+  const openPanel = (next: Panel): void => {
+    playSound("sheet_open");
+    setPanel(next);
+  };
   const close = (): void => setPanel(null);
 
   const groups = troopGroups(content, game);
@@ -216,19 +249,23 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
 
   const recruit = (typeId: TroopTypeId): void => {
     const outcome = recruitTroop(typeId);
+    playSound(outcome.ok ? soundForTroop(typeId) : "deny");
     toast.show(outcome.ok ? recruitedToast(content, outcome.troop) : recruitErrorText(content, game, typeId, outcome.error));
   };
   const upgrade = (typeId: TroopTypeId): void => {
     const outcome = upgradeTroopCap(typeId);
+    playSound(outcome.ok ? "cap_up" : "deny");
     close();
     toast.show(outcome.ok ? upgradedToast(content, typeId, outcome.cap) : capUpgradeErrorText(content, game, typeId, outcome.error));
   };
   const buy = (row: ConsumableRow): void => {
     const outcome = buyConsumable(row.id);
+    playSound(outcome.ok ? "consumable" : "deny");
     toast.show(outcome.ok ? boughtToast(content, row.id, outcome.count) : buyErrorText(content, game, row.id, outcome.error));
   };
   const merge = (aId: string, bId: string): void => {
     const outcome = mergeTroops(aId, bId);
+    playSound(outcome.ok ? "merge" : "deny");
     close();
     toast.show(outcome.ok ? mergedToast(content, outcome.troop) : MERGE_ERROR_TEXT[outcome.error]);
   };
@@ -265,14 +302,18 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
         testID="camp-screen"
       >
         <View style={styles.groups}>
-          {groups.map((group) => (
-            <GroupCard key={group.typeId} group={group} gold={game.gold} onPanel={setPanel} onRecruit={() => recruit(group.typeId)} />
-          ))}
+          {groups.map((group) =>
+            group.locked !== null ? (
+              <LockedGroup key={group.typeId} group={group} onOpen={() => openPanel({ kind: "type", typeId: group.typeId })} />
+            ) : (
+              <GroupCard key={group.typeId} group={group} gold={game.gold} onPanel={openPanel} onRecruit={() => recruit(group.typeId)} />
+            ),
+          )}
           <Card style={styles.items}>
             {consumables.map((row) => (
               <Pressable
                 key={row.id}
-                onPress={() => setPanel({ kind: "consumable", consumableId: row.id })}
+                onPress={() => openPanel({ kind: "consumable", consumableId: row.id })}
                 accessibilityRole="button"
                 accessibilityLabel={`${row.name}. ${row.effect}. ${row.stockLabel}. ${spokenGold(row.price)}.`}
                 style={styles.item}
@@ -307,7 +348,7 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
               label={`Fusionner avec le nº\u00A0${other.id.slice(1)} (${other.count}/${other.size})`}
               icon="merge"
               variant="secondary"
-              onPress={() => troop !== undefined && setPanel({ kind: "merge", aId: troop.id, bId: other.id })}
+              onPress={() => troop !== undefined && openPanel({ kind: "merge", aId: troop.id, bId: other.id })}
               testID={`merge-with-${other.id}`}
             />
           ))}
@@ -359,11 +400,11 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
           visible={type !== undefined}
           onClose={close}
           title={type?.name ?? ""}
-          subtitle={type !== undefined ? `Bataillons\u00A0: ${type.counter}` : undefined}
+          subtitle={type === undefined ? undefined : (type.locked ?? `Bataillons\u00A0: ${type.counter}`)}
           tone={color.copper300}
           testID="sheet-type"
           footer={
-            type !== undefined && type.upgrade.price !== null ? (
+            type !== undefined && type.locked === null && type.upgrade.price !== null ? (
               <Button
                 label={`Agrandir la limite · ${type.upgrade.price}`}
                 icon="coin"
@@ -375,6 +416,7 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
             ) : undefined
           }
         >
+          {type !== undefined && <StatMarks marks={gainMarks(type.gains)} accessibilityLabel={gainsText(type.gains)} style={styles.left} />}
           {type?.abilities.map((ability) => (
             <View key={ability.id}>
               <AppText variant="bodyStrong">{ability.name}</AppText>
@@ -386,7 +428,7 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
               </AppText>
             </View>
           ))}
-          {type !== undefined && (
+          {type !== undefined && type.locked === null && (
             <AppText variant="body" color={color.parch300}>
               {type.upgrade.price === null || type.upgrade.reason !== null ? type.upgrade.reason : type.upgrade.gain}
             </AppText>
@@ -433,6 +475,10 @@ const styles = StyleSheet.create({
   groups: { gap: space.s8, paddingBottom: space.s12 },
   group: { flexDirection: "row", alignItems: "center", gap: space.s8, padding: space.s8 },
   type: { width: 96, alignItems: "center", gap: 2 },
+  left: { justifyContent: "flex-start" },
+  lockText: { flex: 1, gap: space.s4 },
+  lockLine: { flexDirection: "row", alignItems: "center", gap: space.s4 },
+  lockReason: { flexShrink: 1 },
   troops: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" },
   troop: { width: 64, alignItems: "center", paddingBottom: space.s4 },
   troopHp: { width: 44, alignSelf: "center" },

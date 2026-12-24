@@ -26,6 +26,12 @@ export const EQUIPMENT_SLOTS: readonly EquipmentSlot[] = ["weapon", "armor", "tr
 export type Rarity = "vert" | "bleu" | "violet" | "or";
 export const RARITIES: readonly Rarity[] = ["vert", "bleu", "violet", "or"];
 
+// ---------- Caractéristiques ----------
+/** Les quatre caractéristiques d'un héros. Chaque mission (ou chaque approche) en demande une. */
+export type Stat = "force" | "agilite" | "magie" | "meneur";
+export const STATS: readonly Stat[] = ["force", "agilite", "magie", "meneur"];
+export type Stats = Record<Stat, number>;
+
 // ---------- Traçabilité vis-à-vis du livre ----------
 /** `livre` = page du manuscrit ; `invente` = ce qui est inventé et pourquoi (à valider par l'auteur). */
 export type Origin = { livre: number } | { invente: string };
@@ -36,6 +42,8 @@ export type Condition =
   | { type: "missionSucceeded"; missionId: MissionId; atLeast?: number }
   | { type: "flag"; key: FlagKey; equals?: string }
   | { type: "heroLevel"; heroId: HeroId; atLeast: number }
+  /** Le héros fait partie de l'équipe du joueur. */
+  | { type: "heroOwned"; heroId: HeroId }
   | { type: "all"; of: Condition[] }
   | { type: "any"; of: Condition[] }
   | { type: "not"; of: Condition };
@@ -50,14 +58,18 @@ export type Effect =
 
 /** Règles d'équilibrage : elles vivent dans le contenu (src/data/balance.ts), jamais dans le moteur. */
 export interface GameRules {
-  /** Puissance gagnée à chaque niveau au-delà du premier. */
-  powerPerLevel: number;
+  /** Un point de Meneur du meilleur meneur de l'équipe augmente la puissance des bataillons de cette part (0,04 = +4 %). */
+  leadershipPerPoint: number;
   /** Niveau maximal ; une fois atteint, l'XP ne monte plus (elle reste à 0). */
   maxLevel: number;
-  /** XP requise pour quitter le niveau n = xpPerLevel × n. */
+  /** XP requise pour quitter le niveau n = xpPerLevel × n + xpRise × n(n − 1)/2. */
   xpPerLevel: number;
+  /** Rend les hauts niveaux plus chers : ce que chaque niveau ajoute à l'écart entre deux paliers. Absent = 0. */
+  xpRise?: number;
   /** XP d'un échec = floor(xp de la mission / failureXpDivisor). */
   failureXpDivisor: number;
+  /** Rencontre : or reçu pour chaque point d'XP que plus aucun héros ne peut recevoir (équipe au niveau maximal). Absent = 0. */
+  goldPerExtraXp?: number;
   /** Bornes de la chance de réussite (0 à 1). */
   minChance: number;
   maxChance: number;
@@ -99,7 +111,8 @@ export interface ItemDef {
   id: ItemId;
   name: string;
   slot: EquipmentSlot;
-  powerBonus: number;
+  /** Points ajoutés aux caractéristiques de celui qui le porte (0 ou absent = rien). */
+  stats: Partial<Stats>;
   /** Donne sa couleur à l'objet et au coffre qui le contient. */
   rarity: Rarity;
   description: string;
@@ -108,18 +121,37 @@ export interface ItemDef {
   origin: Origin;
 }
 
+/** Capacité d'un héros, acquise en atteignant un niveau. */
+export interface HeroAbility {
+  abilityId: AbilityId;
+  /** Niveau du héros à partir duquel elle s'applique (1 = dès le début). */
+  level: number;
+}
+
+/**
+ * depart = on peut commencer la partie avec lui ; bientot = protagoniste annoncé, pas encore jouable ;
+ * compagnon = il se rencontre en mission (voir `EncounterDef`).
+ */
+export type HeroRole = "depart" | "bientot" | "compagnon";
+
 export interface HeroDef {
   id: HeroId;
   name: string;
   title: string;
-  basePower: number;
+  role: HeroRole;
+  /** Deux ou trois phrases : qui il est (écran de départ, rencontre, fiche du héros). */
+  description: string;
+  /** Caractéristiques au niveau 1, sans équipement. */
+  stats: Stats;
+  /** Points gagnés PAR NIVEAU dans chaque caractéristique (décimales permises : le total est arrondi en dessous). */
+  growth: Stats;
   /** Points de vie maximaux (entier > 0). Un héros ne meurt jamais : à 0 il est seulement blessé. */
   maxHp: number;
-  /** Capacités du héros (clés de `GameContent.abilities`), évaluées quand il part en mission. */
-  abilities: AbilityId[];
+  /** Capacités du héros, dans l'ordre des niveaux qui les débloquent. */
+  abilities: HeroAbility[];
   /**
-   * Ce que le héros porte dans une partie neuve. Chaque objet cité ici entre aussi dans l'inventaire
-   * commun de départ (un exemplaire par héros qui le porte).
+   * Ce que le héros porte en rejoignant l'équipe. Chaque objet cité ici entre alors dans l'inventaire
+   * commun (un exemplaire par héros qui le porte).
    */
   startingEquipment: Partial<Record<EquipmentSlot, ItemId>>;
   origin: Origin;
@@ -136,6 +168,10 @@ export interface TraitDef {
 export type AbilityEffect =
   /** La mission a cette caractéristique. */
   | { type: "vsTrait"; trait: TraitId; power: number }
+  /** La mission (ou l'approche choisie) demande cette caractéristique. */
+  | { type: "onStat"; stat: Stat; power: number }
+  /** Toujours. */
+  | { type: "always"; power: number }
   /** Par bataillon présent dans l'équipe. */
   | { type: "perTroop"; power: number }
   /** Ce héros est dans l'équipe. */
@@ -161,8 +197,10 @@ export interface TroopTypeDef {
   cost: number;
   /** Effectif d'un bataillon neuf. */
   size: number;
-  /** Puissance à effectif complet, niveau 1. */
-  power: number;
+  /** Ce qu'il apporte dans chaque caractéristique, à effectif complet et au niveau 1. */
+  stats: Stats;
+  /** Condition pour pouvoir en recruter. Absent = dès le départ. */
+  requires?: Condition;
   /** Limite de départ du nombre de bataillons de ce type. */
   startCap: number;
   /** Limite après tous les agrandissements. */
@@ -230,6 +268,12 @@ export interface ChoiceOptionDef {
   decline?: boolean;
   /** Ajouté à la difficulté de la mission (défaut 0 ; interdit si decline). */
   difficultyModifier?: number;
+  /** Caractéristique demandée par CETTE approche (défaut : celle de la mission). */
+  stat?: Stat;
+  /** Multiplie la durée de la mission (défaut 1). */
+  durationFactor?: number;
+  /** Récompenses propres à l'approche : chaque champ présent remplace celui de la mission (`itemReward: null` = pas d'objet). */
+  rewards?: { xp?: number; gold?: number; itemReward?: ItemId | null };
   /** Drapeaux posés au SUCCÈS de la mission lancée avec cette option (interdits si decline). */
   effects?: Effect[];
   /** Texte de résultat propre à l'option (succès, ou message de refus si decline). */
@@ -243,15 +287,57 @@ export interface ChoiceDef {
   options: ChoiceOptionDef[];
 }
 
+// ---------- Rencontres (nouveaux compagnons) ----------
+export interface EncounterOptionDef {
+  id: OptionId;
+  /** Un à trois mots. */
+  label: string;
+  /** Une ligne : ce que ce choix donne. */
+  description: string;
+  /** true = le héros rejoint l'équipe ; false = il est perdu pour de bon et l'on reçoit autre chose. */
+  recruits: boolean;
+  /** Points que ce choix ajoute au compagnon, pour toujours (seulement si `recruits`). */
+  bonus?: Partial<Stats>;
+  /**
+   * XP donnée au héros qui a mené la mission (seulement si `recruits` est faux). S'il est au niveau maximal,
+   * elle va au premier héros de l'équipe qui ne l'est pas ; ce que personne ne peut recevoir devient de l'or.
+   */
+  xp?: number;
+  /** Or, objet ou drapeau donné par ce choix. */
+  effects?: Effect[];
+  /** Ce qui se passe ensuite. */
+  resultText: string;
+}
+
+/**
+ * Rencontre d'un compagnon à la réussite d'une mission. Le joueur choisit UNE option, une seule fois :
+ * le choix est définitif (drapeau `rencontre_<heroId>` = id de l'option).
+ */
+export interface EncounterDef {
+  heroId: HeroId;
+  text: string;
+  /** Niveau du compagnon s'il rejoint l'équipe. */
+  level: number;
+  /** Au moins une option qui recrute et une qui ne recrute pas. */
+  options: EncounterOptionDef[];
+  origin: Origin;
+}
+
 export type MissionKind = "contrat" | "histoire";
 
 export interface MissionDef {
   id: MissionId;
   /**
-   * contrat = répétable, plusieurs équipes peuvent le mener en parallèle ;
-   * histoire = une seule instance à la fois, close à sa première réussite (un échec se retente).
+   * histoire = chapitre de la quête principale ; contrat = mission secondaire.
+   * Une mission se fait UNE fois (close à sa première réussite, un échec se retente), sauf `repeatable`.
    */
   kind: MissionKind;
+  /** Mission qui se refait à volonté, par plusieurs équipes à la fois (jamais pour kind "histoire"). */
+  repeatable?: boolean;
+  /** Niveau de la mission (1 à `rules.maxLevel`) : il annonce sa difficulté et la valeur de ses récompenses. */
+  level: number;
+  /** Caractéristique demandée. */
+  stat: Stat;
   name: string;
   description: string;
   /** Chronique de catégorie « lieu » où se passe la mission (facultatif). */
@@ -282,6 +368,8 @@ export interface MissionDef {
   intro?: string;
   successText?: string;
   failureText?: string;
+  /** Compagnon rencontré à la première réussite. */
+  encounter?: EncounterDef;
   /** Effets appliqués à chaque succès, avant ceux de l'option choisie. */
   onSuccess?: Effect[];
   origin: Origin;
@@ -383,6 +471,7 @@ export interface JournalEntry {
 }
 
 export interface GameState {
+  /** Les héros de l'équipe SEULEMENT (les autres héros du contenu n'y sont pas). */
   heroes: Record<HeroId, HeroState>;
   missions: MissionInstance[];
   stats: Record<MissionId, MissionStats>;
@@ -403,7 +492,7 @@ export interface GameState {
 
 /** Enveloppe écrite dans le stockage. `savedAt` sert de « dernière heure vue » au chargement. */
 export interface SaveFile {
-  version: 3;
+  version: 4;
   savedAt: number;
   state: GameState;
 }
@@ -418,6 +507,7 @@ export type HeroStatus = "available" | "in_mission" | "returned";
 export interface Unlocks {
   missionIds: MissionId[];
   chronicleIds: ChronicleId[];
+  troopTypeIds: TroopTypeId[];
 }
 
 /** Ce qu'une collecte a fait à un héros de l'équipe. */
@@ -440,7 +530,9 @@ export interface TroopMissionResult {
   typeId: TroopTypeId;
   xpGained: number;
   levelBefore: number;
+  xpBefore: number;
   levelAfter: number;
+  xpAfter: number;
   countBefore: number;
   losses: number;
   countAfter: number;
@@ -470,6 +562,8 @@ export interface MissionResult {
   text: string | null;
   /** Ce que cette collecte vient de débloquer (différence avant / après). */
   unlocked: Unlocks;
+  /** Compagnon que cette réussite vient de faire rencontrer : le joueur doit choisir (voir `resolveEncounter`). */
+  encounterHeroId: HeroId | null;
   /** Tous les héros de l'équipe, chef en premier. */
   heroes: HeroMissionResult[];
   /** Les bataillons de l'équipe. */
@@ -502,9 +596,11 @@ export type StartError =
 
 export type EquipError = "unknown_hero" | "unknown_item" | "already_equipped" | "exclusive" | "none_free";
 
-export type RecruitError = "unknown_type" | "cap_reached" | "camp_full" | "not_enough_gold";
+export type RecruitError = "unknown_type" | "locked" | "cap_reached" | "camp_full" | "not_enough_gold";
 
-export type CapUpgradeError = "unknown_type" | "cap_max" | "not_enough_gold";
+export type EncounterError = "unknown_hero" | "not_met" | "already_decided" | "unknown_option";
+
+export type CapUpgradeError = "unknown_type" | "locked" | "cap_max" | "not_enough_gold";
 
 export type MergeError = "unknown_troop" | "same_troop" | "different_types" | "troop_busy" | "both_full";
 

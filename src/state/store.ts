@@ -18,7 +18,6 @@ import type {
   MissionResult,
   OptionId,
   PartyInput,
-  TroopState,
   TroopTypeId,
 } from "../game/types";
 import { expoNotifications, isAppActive, openSystemSettings } from "../services/notifications";
@@ -31,6 +30,7 @@ import type {
   Hydration,
   LaunchResult,
   MergeOutcome,
+  EncounterOutcome,
   RecruitOutcome,
 } from "./createGameStore";
 import type { Prefs } from "./prefs";
@@ -42,6 +42,7 @@ export type { NotificationPermission, NotificationPermissionStatus } from "../se
 export type {
   BuyOutcome,
   CapUpgradeOutcome,
+  EncounterOutcome,
   GameEvent,
   Hydration,
   LaunchResult,
@@ -127,19 +128,6 @@ export function useHydration(): Hydration {
  */
 export function useNow(): number {
   return useSyncExternalStore(ticker.subscribe, ticker.getNow, ticker.getNow);
-}
-
-const getGold = (): number => store.getState().gold;
-const getTroops = (): TroopState[] => store.getState().troops;
-
-/** L'or commun ; l'écran n'est redessiné que quand il change. */
-export function useGold(): number {
-  return useSyncExternalStore(store.subscribe, getGold, getGold);
-}
-
-/** Les bataillons (au camp ou en mission) ; l'écran n'est redessiné que quand la liste change. */
-export function useTroops(): TroopState[] {
-  return useSyncExternalStore(store.subscribe, getTroops, getTroops);
 }
 
 /** Préférences d'interface (`lmd_prefs_v1`) ; jamais dans une condition de jeu. */
@@ -235,6 +223,21 @@ export function buyConsumable(consumableId: ConsumableId): BuyOutcome {
   return runtime.buyConsumable(consumableId);
 }
 
+/** Choisit le personnage de départ. */
+export function chooseStart(heroId: HeroId): boolean {
+  return runtime.chooseStart(heroId);
+}
+
+/** Décide d'une rencontre, définitivement. */
+export function resolveEncounter(heroId: HeroId, optionId: OptionId): EncounterOutcome {
+  return runtime.resolveEncounter(heroId, optionId);
+}
+
+/** Outil de développement (Réglages) : tout au maximum. */
+export function cheatMax(): boolean {
+  return runtime.cheatMax();
+}
+
 /**
  * Repart d'une partie neuve : notifications annulées et retirées, préférences remises à zéro (sauf la
  * mémoire de la demande de permission). À n'appeler qu'après la confirmation du joueur.
@@ -275,6 +278,21 @@ export function dismissNotifBanner(): void {
 /** Ouverture animée des coffres, ou récompenses montrées tout de suite (Réglages). */
 export function setChestAnimation(on: boolean): void {
   prefs.update({ chestAnimation: on });
+}
+
+/** Bruitages du jeu (Réglages). */
+export function setSound(on: boolean): void {
+  prefs.update({ sound: on });
+}
+
+/** Réglage de développement : missions dix fois plus courtes. */
+export function setFastMissions(on: boolean): void {
+  prefs.update({ fastMissions: on });
+}
+
+/** Préférences courantes, HORS d'un composant (dans un composant : `usePrefs`). */
+export function getPrefs(): Prefs {
+  return prefs.get();
 }
 
 // ---------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { FIXTURE } from "./__fixtures__/content";
+import { FIXTURE, newTeam } from "./__fixtures__/content";
 import { reconcileClock } from "./clock";
 import { collectMission, startMission, tickMissions } from "./missions";
 import {
@@ -11,7 +11,6 @@ import {
   planNotifications,
   secondsUntil,
 } from "./notify";
-import { newGame } from "./save";
 import { GameState } from "./types";
 
 const C = FIXTURE;
@@ -32,7 +31,7 @@ function apply(scheduled: Map<string, number>, plan: ReturnType<typeof planNotif
 }
 
 describe("planNotifications", () => {
-  const two = launch(launch(newGame(C), "c_simple", "h_a", T0), "c_objet", "h_b", T0 + 250);
+  const two = launch(launch(newTeam(C), "c_simple", "h_a", T0), "c_objet", "h_b", T0 + 250);
 
   it("identifiant déterministe « mission:<id d'instance> »", () => {
     expect(NOTIFICATION_PREFIX).toBe("mission:");
@@ -76,7 +75,7 @@ describe("planNotifications", () => {
   });
 
   it("instance déjà prête dont la fin est dans le futur (recul d'horloge) : aucune notification, et rien n'est annulé", () => {
-    const one = launch(newGame(C), "c_simple", "h_a", T0);
+    const one = launch(newTeam(C), "c_simple", "h_a", T0);
     const ready = tickMissions(one, T0 + 10_000); // prête : le verrou est définitif
     const now = T0 - 3_600_000; // puis l'horloge recule d'une heure : la fin (T0 + 10 s) est « dans le futur »
     const state = reconcileClock(ready, T0 + 10_000, now);
@@ -112,12 +111,12 @@ describe("planNotifications", () => {
 
   it("partie remise à zéro : tout ce qui porte le préfixe est annulé", () => {
     const scheduled = apply(new Map(), planNotifications(two, new Map(), T0));
-    expect(planNotifications(newGame(C), scheduled, T0)).toEqual({ cancel: ["mission:i1", "mission:i2"], schedule: [] });
+    expect(planNotifications(newTeam(C), scheduled, T0)).toEqual({ cancel: ["mission:i1", "mission:i2"], schedule: [] });
   });
 
   it("ne programme rien pour une mission qui finit dans moins d'une seconde", () => {
     expect(MIN_NOTIFICATION_LEAD_MS).toBe(1000);
-    const one = launch(newGame(C), "c_simple", "h_a", T0);
+    const one = launch(newTeam(C), "c_simple", "h_a", T0);
     expect(planNotifications(one, new Map(), T0 + 9_001).schedule).toEqual([]);
     expect(planNotifications(one, new Map(), T0 + 9_000).schedule).toHaveLength(1);
   });
@@ -149,7 +148,7 @@ describe("texte de la notification", () => {
   });
 
   it("le plan transmet toute l'équipe, chef en premier, et le texte qui en découle", () => {
-    const started = startMission(C, newGame(C), "c_equipe", { heroIds: ["h_c", "h_a"] }, null, T0, () => 0);
+    const started = startMission(C, newTeam(C), "c_equipe", { heroIds: ["h_c", "h_a"] }, null, T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     const [planned] = planNotifications(started.state, new Map(), T0).schedule;
     expect(planned).toMatchObject({ heroId: "h_c", heroIds: ["h_c", "h_a"], missionId: "c_equipe" });

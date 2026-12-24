@@ -1,11 +1,12 @@
-// Progression : XP, niveaux, puissance, chance de réussite, points de vie, inventaire commun, équipement.
+// Progression : XP, niveaux, chance de réussite, points de vie, inventaire commun, équipement.
 // Toutes les valeurs d'équilibrage viennent de `content.rules` (aucune constante ici).
 import { lookup } from "./lookup";
 import { EquipError, EquipmentSlot, GameContent, GameState, HeroId, HeroState, ItemId } from "./types";
 
-/** XP nécessaire pour passer du niveau `level` au suivant (xpPerLevel × niveau). */
+/** XP nécessaire pour passer du niveau `level` au suivant : xpPerLevel × n + xpRise × n(n − 1)/2. */
 export function xpForLevel(content: GameContent, level: number): number {
-  return content.rules.xpPerLevel * level;
+  const { xpPerLevel, xpRise = 0 } = content.rules;
+  return xpPerLevel * level + (xpRise * level * (level - 1)) / 2;
 }
 
 /** Vrai quand le niveau maximal est atteint : l'XP ne monte plus. */
@@ -38,38 +39,11 @@ export function addXp(
   return { hero: { ...hero, level, xp }, leveledUp: levelsGained > 0, levelsGained };
 }
 
-/** Somme des bonus des objets équipés (ids inconnus ignorés). */
-export function equipmentBonus(content: GameContent, hero: HeroState): number {
-  let bonus = 0;
-  for (const itemId of Object.values(hero.equipped)) {
-    const item = lookup(content.items, itemId);
-    if (item) bonus += item.powerBonus;
-  }
-  return bonus;
-}
-
-export interface PowerBreakdown {
-  base: number;
-  /** powerPerLevel × (niveau − 1). */
-  level: number;
-  equipment: number;
-  total: number;
-}
-
-/** Détail de la puissance d'un héros (zéros si héros inconnu). */
-export function heroPowerBreakdown(content: GameContent, state: GameState, heroId: HeroId): PowerBreakdown {
-  const def = lookup(content.heroes, heroId);
-  const hero = lookup(state.heroes, heroId);
-  if (!def || !hero) return { base: 0, level: 0, equipment: 0, total: 0 };
-  const base = def.basePower;
-  const level = content.rules.powerPerLevel * (hero.level - 1);
-  const equipment = equipmentBonus(content, hero);
-  return { base, level, equipment, total: base + level + equipment };
-}
-
-/** Puissance = base du héros + powerPerLevel × (niveau − 1) + bonus des objets équipés. 0 si héros inconnu. */
-export function heroPower(content: GameContent, state: GameState, heroId: HeroId): number {
-  return heroPowerBreakdown(content, state, heroId).total;
+/** XP que ce héros peut encore recevoir avant le niveau maximal (0 s'il y est). */
+export function xpRoom(content: GameContent, hero: HeroState): number {
+  let room = 0;
+  for (let level = hero.level; level < content.rules.maxLevel; level += 1) room += Math.max(0, xpForLevel(content, level));
+  return Math.max(0, room - hero.xp);
 }
 
 /**

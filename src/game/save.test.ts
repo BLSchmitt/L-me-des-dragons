@@ -1,103 +1,49 @@
-// Sauvegarde : format v3, migrations v1 -> v2 -> v3 et réparations, sur le CONTENU D'ESSAI.
-// (La migration des sauvegardes authentiques est testée sur le contenu réel : src/data/migration.test.ts.)
-import { FIXTURE, withRules } from "./__fixtures__/content";
+// Sauvegarde : format v4 et réparations, sur le CONTENU D'ESSAI. Les formats v1 à v3 ne sont pas repris.
+import { FIXTURE, newTeam, withRules } from "./__fixtures__/content";
 import { collectMission, missionDurationMs, startMission, tickMissions } from "./missions";
 import { JOURNAL_MAX } from "./missions";
-import { heroHp, heroReadyAt, isHeroWounded } from "./progression";
+import { heroReadyAt, isHeroWounded } from "./progression";
 import {
   MAX_SANE_NUMBER,
   MAX_TIMESTAMP,
   SAVE_VERSION,
   loadSave,
-  migrateV1,
-  migrateV2,
   newGame,
   sanitizeState,
   serializeSave,
-  startingInventory,
   startingTroopCaps,
 } from "./save";
-import { isHeroBusy, isTroopBusy, statsOf } from "./story";
+import { addHero, needsStart, startingInventory } from "./companions";
+import { isHeroBusy, isTroopBusy } from "./story";
 import { recruitTroop } from "./troops";
 import { GameState } from "./types";
 import { checkInvariants } from "./validate";
 
 const C = FIXTURE;
 const T0 = 1_800_000_000_000;
+/** Partie neuve, personnage de départ choisi. */
+const begun = (): GameState => ({ ...newGame(C), flags: { depart: "h_a" } });
 
-/** Une sauvegarde au format v1 (Jalon 0), écrite avec les ids du contenu d'essai. */
-function v1Save() {
-  const hero = (id: string, over: object) => ({ id, name: "Nom v1", title: "Titre v1", basePower: 99, level: 1, xp: 0, gold: 0, inventory: [], equipped: {}, currentMissionId: null, ...over });
-  const mission = (n: number, missionId: string, heroId: string, over: object) => ({
-    id: `mission_${T0}_${n}`, missionId, heroId, startTime: T0 + n * 1000, endTime: T0 + n * 1000 + 10_000, status: "collected", willSucceed: true, choiceMade: null, ...over,
-  });
-  return {
-    heroes: {
-      h_a: hero("h_a", { level: 2, xp: 10, gold: 39, inventory: ["arme_a", "bijou_y", "bijou_y"], equipped: { weapon: "arme_a", trinket: "bijou_y" } }),
-      h_b: hero("h_b", { gold: 3, inventory: ["bijou_b"], equipped: { trinket: "bijou_b" }, currentMissionId: `mission_${T0}_5` }),
-      h_c: hero("h_c", { xp: 23, gold: 7, currentMissionId: `mission_${T0}_6` }),
-    },
-    missions: [
-      mission(1, "c_simple", "h_a", {}),
-      mission(2, "c_objet", "h_a", {}),
-      mission(3, "c_objet", "h_a", {}),
-      mission(4, "c_choix", "h_c", { willSucceed: false, choiceMade: "dur" }),
-      mission(5, "c_objet", "h_b", { status: "in_progress", startTime: T0 + 400_000, endTime: T0 + 430_000 }),
-      mission(6, "c_choix", "h_c", { status: "ready", choiceMade: "doux", startTime: T0 + 400_000, endTime: T0 + 420_000 }),
-    ],
-    narrativeFlags: {
-      [`mission_${T0}_4`]: "dur",
-      [`mission_${T0}_6`]: "doux",
-      skip_c_choix: "refus",
-      skip_fantome: "refus",
-    },
-  };
-}
-
-/** Une sauvegarde au format v2 (Fondations) : or et inventaire PAR HÉROS, un héros par mission. */
-function v2State() {
-  return {
-    heroes: {
-      h_a: { level: 2, xp: 10, gold: 39, inventory: ["arme_a", "bijou_y", "arme_z"], equipped: { weapon: "arme_z", trinket: "bijou_y" } },
-      h_b: { level: 1, xp: 0, gold: 3, inventory: ["bijou_b", "bijou_y"], equipped: { trinket: "bijou_b" } },
-      h_c: { level: 1, xp: 23, gold: 7, inventory: [], equipped: {} },
-    },
-    missions: [
-      { id: "i7", missionId: "c_objet", heroId: "h_b", optionId: null, startTime: T0, endTime: T0 + 30_000, status: "in_progress", willSucceed: true },
-      { id: "i8", missionId: "c_choix", heroId: "h_c", optionId: "doux", startTime: T0 - 20_000, endTime: T0, status: "ready", willSucceed: false },
-    ],
-    stats: { c_simple: { successes: 3, failures: 1, declines: 0 }, c_choix: { successes: 0, failures: 0, declines: 2 } },
-    flags: { voie: "a" },
-    journal: [{ at: T0 - 50_000, missionId: "c_simple", heroId: "h_a", optionId: null, outcome: "success" }],
-    nextInstanceSeq: 9,
-  };
-}
-const v2Save = (state: unknown = v2State(), savedAt: unknown = T0 + 5_000) => JSON.stringify({ version: 2, savedAt, state });
-
-describe("partie neuve et format v3", () => {
-  it("une partie neuve vient du contenu : héros au niveau 1, pleins points de vie ; or et inventaire COMMUNS", () => {
+describe("partie neuve et format v4", () => {
+  it("une partie neuve n'a que le héros de départ, au niveau 1 et en pleine forme ; or et inventaire COMMUNS", () => {
     const state = newGame(C);
     expect(state).toEqual<GameState>({
-      heroes: {
-        h_a: { level: 1, xp: 0, equipped: { weapon: "arme_a" }, hp: 20, hpAt: 0 },
-        h_b: { level: 1, xp: 0, equipped: { trinket: "bijou_b" }, hp: 10, hpAt: 0 },
-        h_c: { level: 1, xp: 0, equipped: {}, hp: 16, hpAt: 0 },
-      },
+      heroes: { h_a: { level: 1, xp: 0, equipped: { weapon: "arme_a" }, hp: 20, hpAt: 0 } },
       missions: [],
       stats: {},
-      flags: {},
+      flags: {}, // le choix du personnage reste à confirmer (chooseStart)
       journal: [],
       nextInstanceSeq: 1,
       gold: 12, // rules.startingGold
-      inventory: { arme_a: 1, bijou_b: 1 }, // un exemplaire de chaque objet porté au départ
+      inventory: { arme_a: 1 }, // ce que porte le héros de départ, rien des compagnons à venir
       consumables: {},
       troops: [],
-      troopCaps: { tr_a: 2, tr_b: 1 },
+      troopCaps: { tr_a: 2, tr_b: 1, tr_c: 1 },
       nextTroopSeq: 1,
     });
     expect(checkInvariants(C, state)).toEqual([]);
-    expect(startingInventory(C)).toEqual({ arme_a: 1, bijou_b: 1 });
-    expect(startingTroopCaps(C)).toEqual({ tr_a: 2, tr_b: 1 });
+    expect(startingInventory(C, ["h_a", "h_b"])).toEqual({ arme_a: 1, bijou_b: 1 });
+    expect(startingTroopCaps(C)).toEqual({ tr_a: 2, tr_b: 1, tr_c: 1 });
     // les objets du contenu ne sont pas partagés avec l'état
     state.heroes.h_a.equipped.armor = "armure_x";
     expect(C.heroes.h_a.startingEquipment).toEqual({ weapon: "arme_a" });
@@ -105,26 +51,26 @@ describe("partie neuve et format v3", () => {
   });
 
   it("deux héros qui portent le même objet au départ donnent deux exemplaires", () => {
-    const content = JSON.parse(JSON.stringify(C)) as typeof C;
-    content.heroes.h_c.startingEquipment = { weapon: "arme_a" };
-    expect(newGame(content).inventory).toEqual({ arme_a: 2, bijou_b: 1 });
-    expect(checkInvariants(content, newGame(content))).toEqual([]);
+    const state = addHero(C, newGame(C), "h_d", T0); // h_a et h_d portent « arme_a »
+    expect(state.inventory).toEqual({ arme_a: 2 });
+    expect(checkInvariants(C, state)).toEqual([]);
+    expect(startingInventory(C, ["h_a", "h_d", "personne"])).toEqual({ arme_a: 2 });
   });
 
   it("pas de sauvegarde : partie neuve, origine « new »", () => {
     expect(loadSave(C, null, T0)).toEqual({ state: newGame(C), origin: "new", repairs: [] });
   });
 
-  it("l'enveloppe porte la version 3 et l'heure d'écriture", () => {
-    expect(SAVE_VERSION).toBe(3);
+  it("l'enveloppe porte la version 4 et l'heure d'écriture", () => {
+    expect(SAVE_VERSION).toBe(4);
     const file = JSON.parse(serializeSave(newGame(C), 1234));
-    expect(file.version).toBe(3);
+    expect(file.version).toBe(4);
     expect(file.savedAt).toBe(1234);
     expect(file.state).toEqual(newGame(C));
   });
 
-  it("l'aller-retour v3 est stable avec une équipe en vol, des bataillons, des consommables et un héros blessé", () => {
-    let state: GameState = { ...newGame(C), gold: 60, consumables: { co_force: 2, co_pertes: 1 }, inventory: { ...newGame(C).inventory, armure_x: 1 } };
+  it("l'aller-retour v4 est stable avec une équipe en vol, des bataillons, des consommables et un héros blessé", () => {
+    let state: GameState = { ...newTeam(C), gold: 60, consumables: { co_force: 2, co_pertes: 1 }, inventory: { ...newTeam(C).inventory, armure_x: 1 } };
     for (const typeId of ["tr_a", "tr_a", "tr_b"]) {
       const recruited = recruitTroop(C, state, typeId);
       if (!recruited.ok) throw new Error(recruited.error);
@@ -138,7 +84,7 @@ describe("partie neuve et format v3", () => {
     state = team.state;
     expect(checkInvariants(C, state)).toEqual([]);
     const loaded = loadSave(C, serializeSave(state, T0 + 12_000), T0 + 12_000);
-    expect(loaded.origin).toBe("v3");
+    expect(loaded.origin).toBe("v4");
     expect(loaded.repairs).toEqual([]);
     expect(loaded.state).toEqual(state);
     expect(loaded.state.missions[0]).toMatchObject({ heroId: "h_c", heroIds: ["h_c", "h_a"], troopIds: ["t2", "t3"], consumableIds: ["co_force"] });
@@ -146,8 +92,8 @@ describe("partie neuve et format v3", () => {
     expect(loaded.state.consumables).toEqual({ co_force: 1, co_pertes: 1 });
   });
 
-  it("l'aller-retour v3 est stable : recharger ne change rien et ne répare rien", () => {
-    let state = newGame(C);
+  it("l'aller-retour v4 est stable : recharger ne change rien et ne répare rien", () => {
+    let state = newTeam(C);
     const started = startMission(C, state, "c_choix", "h_a", "doux", T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     state = tickMissions(started.state, T0 + 20_000);
@@ -156,13 +102,13 @@ describe("partie neuve et format v3", () => {
     if (!again.ok) throw new Error(again.error);
     state = again.state;
     const loaded = loadSave(C, serializeSave(state, T0 + 22_000), T0 + 22_000);
-    expect(loaded.origin).toBe("v3");
+    expect(loaded.origin).toBe("v4");
     expect(loaded.repairs).toEqual([]);
     expect(loaded.state).toEqual(state);
   });
 
   it("au chargement, les missions échues pendant la fermeture sont prêtes", () => {
-    const started = startMission(C, newGame(C), "c_simple", "h_a", null, T0, () => 0);
+    const started = startMission(C, begun(), "c_simple", "h_a", null, T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     const raw = serializeSave(started.state, T0 + 1000);
     expect(loadSave(C, raw, T0 + 9_999).state.missions[0].status).toBe("in_progress");
@@ -171,7 +117,7 @@ describe("partie neuve et format v3", () => {
   });
 
   it("au chargement, un recul d'horloge depuis la dernière écriture ne rallonge pas l'attente", () => {
-    const started = startMission(C, newGame(C), "c_simple", "h_a", null, T0, () => 0);
+    const started = startMission(C, begun(), "c_simple", "h_a", null, T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     const raw = serializeSave(started.state, T0 + 4000); // il restait 6 s
     const now = T0 - 86_400_000;
@@ -182,12 +128,12 @@ describe("partie neuve et format v3", () => {
   });
 
   it("au chargement, un héros blessé n'attend jamais plus que le temps de récupération prévu, quelle que soit l'horloge", () => {
-    const base = newGame(C);
+    const base = newTeam(C);
     const far = 50 * 365 * 86_400_000;
     for (const hpAt of [T0, T0 + far, T0 - far, MAX_TIMESTAMP]) {
       for (const savedAt of [T0, T0 + far, null]) {
         const state = { ...base, heroes: { ...base.heroes, h_b: { ...base.heroes.h_b, hp: 0, hpAt } } };
-        const loaded = loadSave(C, JSON.stringify({ version: 3, savedAt, state }), T0).state;
+        const loaded = loadSave(C, JSON.stringify({ version: 4, savedAt, state }), T0).state;
         expect(checkInvariants(C, loaded)).toEqual([]);
         // 4 PV à regagner à 1 PV toutes les 12 s : 48 s au plus
         expect(heroReadyAt(C, loaded, "h_b") - T0).toBeLessThanOrEqual(48_000);
@@ -197,190 +143,26 @@ describe("partie neuve et format v3", () => {
   });
 });
 
-describe("migration v2 -> v3", () => {
-  const now = T0 + 10_000;
-  const loaded = loadSave(C, v2Save(), now);
-  const state = loaded.state;
-
-  it("reconnaît le format v2 et produit un état valide, sans réparation", () => {
-    expect(loaded.origin).toBe("v2");
-    expect(loaded.repairs).toEqual([]);
-    expect(checkInvariants(C, state)).toEqual([]);
+describe("compagnon illisible", () => {
+  it("un compagnon recruté dont la fiche est illisible n'est pas perdu en silence", () => {
+    // Sa rencontre est déjà décidée : sans cette réparation, il serait perdu pour de bon.
+    const state = { ...addHero(C, newGame(C), "h_b", T0, 2), flags: { depart: "h_a", rencontre_h_b: "ruse" }, stats: { c_rencontre: { successes: 1, failures: 0, declines: 0 } } };
+    const file = JSON.parse(serializeSave(state, T0));
+    file.state.heroes.h_b = "abîmé";
+    const loaded = loadSave(C, JSON.stringify(file), T0);
+    expect(loaded.repairs.some((line) => line.includes("h_b"))).toBe(true);
+    expect(loaded.state.heroes.h_b).toBeDefined();
   });
 
-  it("or commun = somme de l'or des héros", () => {
-    expect(state.gold).toBe(39 + 3 + 7);
-  });
-
-  it("inventaire commun = somme des inventaires : deux héros qui avaient le même objet donnent deux exemplaires", () => {
-    expect(state.inventory).toEqual({ arme_a: 1, bijou_b: 1, bijou_y: 2, arme_z: 1 });
-  });
-
-  it("héros : niveau, XP et équipement conservés ; pleins points de vie ; plus d'or ni d'inventaire propres", () => {
-    expect(state.heroes).toEqual({
-      h_a: { level: 2, xp: 10, equipped: { weapon: "arme_z", trinket: "bijou_y" }, hp: 20, hpAt: 0 }, // jamais blessé, comme en partie neuve
-      h_b: { level: 1, xp: 0, equipped: { trinket: "bijou_b" }, hp: 10, hpAt: 0 },
-      h_c: { level: 1, xp: 23, equipped: {}, hp: 16, hpAt: 0 },
-    });
-    for (const heroId of ["h_a", "h_b", "h_c"]) {
-      expect(heroHp(C, state, heroId, now)).toBe(C.heroes[heroId].maxHp);
-      expect(isHeroWounded(C, state, heroId, now)).toBe(false);
-    }
-  });
-
-  it("aucun bataillon, aucun consommable, limites de départ", () => {
-    expect(state.troops).toEqual([]);
-    expect(state.consumables).toEqual({});
-    expect(state.troopCaps).toEqual({ tr_a: 2, tr_b: 1 });
-    expect(state.nextTroopSeq).toBe(1);
-  });
-
-  it("missions en cours : l'équipe est le héros seul, mêmes id, heures, option et issue", () => {
-    expect(state.missions).toEqual([
-      { id: "i7", missionId: "c_objet", heroId: "h_b", heroIds: ["h_b"], troopIds: [], consumableIds: [], optionId: null, startTime: T0, endTime: T0 + 30_000, status: "in_progress", willSucceed: true },
-      { id: "i8", missionId: "c_choix", heroId: "h_c", heroIds: ["h_c"], troopIds: [], consumableIds: [], optionId: "doux", startTime: T0 - 20_000, endTime: T0, status: "ready", willSucceed: false },
-    ]);
-    expect(state.nextInstanceSeq).toBe(9);
-  });
-
-  it("compteurs, drapeaux et journal recopiés tels quels", () => {
-    const v2 = v2State();
-    expect(state.stats).toEqual(v2.stats);
-    expect(state.flags).toEqual(v2.flags);
-    expect(state.journal).toEqual(v2.journal);
-  });
-
-  it("les missions migrées se terminent et se collectent avec les règles v3", () => {
-    const ready = collectMission(C, state, "i8", now);
-    expect(ready.result).toMatchObject({ success: false, heroId: "h_c", xpGained: 10, goldGained: 0 }); // 40 / 4
-    expect(ready.result?.heroes).toEqual([
-      { heroId: "h_c", xpGained: 10, levelBefore: 1, xpBefore: 23, levelAfter: 1, xpAfter: 33, leveledUp: false, hpLost: 4, hpAfter: 12 },
-    ]);
-    const end = T0 + 30_000;
-    const won = collectMission(C, tickMissions(ready.state, end), "i7", end);
-    // l'équipe possède déjà deux « bijou_y » : la récompense d'objet n'est pas redonnée
-    expect(won.result).toMatchObject({ success: true, goldGained: 10, itemsGained: [], duplicateItem: "bijou_y" });
-    expect(won.state.gold).toBe(49 + 10);
-    expect(won.state.inventory.bijou_y).toBe(2);
-    expect(checkInvariants(C, won.state)).toEqual([]);
-    const next = startMission(C, won.state, "c_equipe", { heroIds: ["h_a", "h_b"] }, null, end, () => 0);
-    expect(next.ok && next.instance.id).toBe("i9");
-  });
-
-  it("recharger la partie migrée, une fois écrite en v3, ne change plus rien", () => {
-    const again = loadSave(C, serializeSave(state, now), now);
-    expect(again).toEqual({ state, origin: "v3", repairs: [] });
-  });
-
-  it("un recul d'horloge depuis l'écriture v2 ne rallonge pas l'attente de la mission en cours", () => {
-    const back = T0 + 5_000 - 86_400_000;
-    const { state: shifted } = loadSave(C, v2Save(), back);
-    expect(shifted.missions[0].endTime - back).toBe(25_000); // il restait 25 s à l'écriture
-    expect(shifted.heroes).toEqual(state.heroes); // des héros jamais blessés ne sont pas touchés par le recalage
-  });
-
-  it("un même héros ne compte jamais deux fois le même objet ; les objets inconnus sont ignorés", () => {
-    const v2 = v2State();
-    v2.heroes.h_a.inventory = ["arme_a", "bijou_y", "bijou_y", "fantome", "arme_z"];
-    expect(loadSave(C, v2Save(v2), now).state.inventory).toEqual({ arme_a: 1, bijou_b: 1, bijou_y: 2, arme_z: 1 });
-  });
-
-  it("un héros inconnu du contenu est retiré AVEC son or et ses objets : le pot commun ne reçoit que ceux des vrais héros", () => {
-    const v2 = v2State();
-    const heroes = { ...v2.heroes, intrus: { ...v2.heroes.h_a, gold: 500 } };
-    const result = loadSave(C, v2Save({ ...v2, heroes }), now);
-    expect(result.repairs).toEqual(["héros inconnu intrus retiré"]);
-    expect(result.state).toEqual(state);
-  });
-
-  it("une v2 abîmée est migrée au mieux puis réparée : les objets de départ ne se perdent pas", () => {
-    const v2 = { heroes: { h_a: { level: 3, xp: 5, gold: 4, inventory: [], equipped: { weapon: "arme_a", armor: "armure_x" } }, h_b: null } };
-    const result = loadSave(C, v2Save(v2), now);
-    expect(result.origin).toBe("v2");
-    expect(checkInvariants(C, result.state)).toEqual([]);
-    expect(result.state.gold).toBe(4);
-    expect(result.state.inventory).toEqual({ arme_a: 1, bijou_b: 1 });
-    expect(result.state.heroes.h_a).toMatchObject({ level: 3, xp: 5, equipped: { weapon: "arme_a" } });
-    expect(result.repairs).toEqual(expect.arrayContaining(["objet de départ arme_a rendu", "h_a : emplacement armor vidé (armure_x invalide)", "héros h_b recréé"]));
-  });
-
-  it("migrateV2 ne lève sur aucune forme", () => {
-    for (const weird of [null, 3, "x", [], {}, { heroes: 3 }, { heroes: { h_a: null, h_b: { gold: "riche", inventory: "sac" } }, missions: "x" }, { missions: [null, 3, {}, { heroId: 4 }] }]) {
-      expect(() => migrateV2(C, weird)).not.toThrow();
-      expect(checkInvariants(C, sanitizeState(C, migrateV2(C, weird), T0).state)).toEqual([]);
-    }
-  });
-});
-
-describe("migration v1 -> v3", () => {
-  const now = T0 + 410_000;
-  const loaded = loadSave(C, JSON.stringify(v1Save()), now);
-  const state = loaded.state;
-
-  it("reconnaît le format v1 et produit un état valide", () => {
-    expect(loaded.origin).toBe("v1");
-    expect(checkInvariants(C, state)).toEqual([]);
-  });
-
-  it("ne garde des héros que les faits (niveau, xp, équipement), avec pleins points de vie", () => {
-    expect(state.heroes.h_a).toEqual({ level: 2, xp: 10, equipped: { weapon: "arme_a", trinket: "bijou_y" }, hp: 20, hpAt: 0 });
-    expect(Object.keys(state.heroes.h_b).sort()).toEqual(["equipped", "hp", "hpAt", "level", "xp"]);
-  });
-
-  it("or et inventaire deviennent communs ; A8 — un objet en double chez un héros ne compte qu'une fois", () => {
-    expect(state.gold).toBe(39 + 3 + 7);
-    expect(state.inventory).toEqual({ arme_a: 1, bijou_b: 1, bijou_y: 1 });
-    expect(loaded.repairs).toEqual([]);
-  });
-
-  it("transforme les missions collectées en compteurs et en journal", () => {
-    expect(statsOf(state, "c_simple")).toEqual({ successes: 1, failures: 0, declines: 0 });
-    expect(statsOf(state, "c_objet")).toEqual({ successes: 2, failures: 0, declines: 0 });
-    expect(state.journal.map((e) => [e.missionId, e.heroId, e.optionId, e.outcome])).toEqual([
-      ["c_simple", "h_a", null, "success"],
-      ["c_objet", "h_a", null, "success"],
-      ["c_objet", "h_a", null, "success"],
-      ["c_choix", "h_c", "dur", "failure"],
-    ]);
-    expect(state.journal[0].at).toBe(T0 + 11_000); // heure de fin de l'instance v1
-  });
-
-  it("A2 — l'ancien drapeau « skip_<mission> » devient un refus compté ; rien d'autre", () => {
-    expect(statsOf(state, "c_choix")).toEqual({ successes: 0, failures: 1, declines: 1 });
-    expect(state.stats.fantome).toBeUndefined(); // refus d'une mission disparue : ignoré
-  });
-
-  it("abandonne les drapeaux v1 indexés par id d'instance", () => {
-    expect(state.flags).toEqual({});
-  });
-
-  it("conserve les instances en vol (choiceMade -> optionId), leurs heures et leur issue", () => {
-    expect(state.missions).toEqual([
-      { id: `mission_${T0}_5`, missionId: "c_objet", heroId: "h_b", heroIds: ["h_b"], troopIds: [], consumableIds: [], optionId: null, startTime: T0 + 400_000, endTime: T0 + 430_000, status: "in_progress", willSucceed: true },
-      { id: `mission_${T0}_6`, missionId: "c_choix", heroId: "h_c", heroIds: ["h_c"], troopIds: [], consumableIds: [], optionId: "doux", startTime: T0 + 400_000, endTime: T0 + 420_000, status: "ready", willSucceed: true },
-    ]);
-    expect(isHeroBusy(state, "h_b")).toBe(true);
-    expect(isHeroBusy(state, "h_a")).toBe(false);
-  });
-
-  it("les instances conservées se terminent et se collectent ; les nouveaux ids ne les heurtent pas", () => {
-    let next = tickMissions(state, T0 + 430_000);
-    const a = collectMission(C, next, `mission_${T0}_5`, T0 + 430_000);
-    // l'équipe possède déjà « bijou_y » (il était à h_a) : l'inventaire étant commun, il n'est pas redonné
-    expect(a.result).toMatchObject({ success: true, itemsGained: [], duplicateItem: "bijou_y" });
-    const b = collectMission(C, a.state, `mission_${T0}_6`, T0 + 430_000);
-    expect(b.result).toMatchObject({ success: true, optionId: "doux", xpGained: 40 });
-    next = b.state;
-    const started = startMission(C, next, "c_simple", "h_a", null, T0 + 431_000, () => 0);
-    if (!started.ok) throw new Error(started.error);
-    expect(started.instance.id).toBe("i1");
-    expect(checkInvariants(C, started.state)).toEqual([]);
-  });
-
-  it("migrateV1 ne lève sur aucune forme", () => {
-    for (const weird of [{}, { heroes: 3 }, { heroes: { h_a: null }, missions: "x", narrativeFlags: [] }, { missions: [null, 3, {}, { status: "collected" }] }]) {
-      expect(() => migrateV1(C, weird as Record<string, unknown>)).not.toThrow();
-    }
+  it.each([true, false])("le personnage de départ revient toujours dans l'équipe (drapeau « depart » présent : %s)", (flagged) => {
+    const flags: Record<string, string> = { rencontre_h_b: "ruse", ...(flagged ? { depart: "h_a" } : {}) };
+    const state = { ...addHero(C, newGame(C), "h_b", T0, 2), flags, stats: { c_rencontre: { successes: 1, failures: 0, declines: 0 } } };
+    const file = JSON.parse(serializeSave(state, T0));
+    delete file.state.heroes.h_a;
+    const loaded = loadSave(C, JSON.stringify(file), T0);
+    expect(Object.keys(loaded.state.heroes).sort()).toEqual(["h_a", "h_b"]);
+    expect(loaded.state.flags.depart).toBe("h_a");
+    expect(loaded.repairs.some((line) => line.includes("h_a"))).toBe(true);
   });
 });
 
@@ -394,36 +176,29 @@ describe("sauvegardes abîmées", () => {
     ["tableau", "[]"],
     ["tableau d'objets", '[{"heroes":{}}]'],
     ["objet vide", "{}"],
-    ["version future", '{"version":4,"state":{}}'],
-    ["version 3 sans état", '{"version":3}'],
-    ["version 3, état nul", '{"version":3,"state":null}'],
-    ["version 3, état tableau", '{"version":3,"state":[]}'],
-    ["version 3, état vide", '{"version":3,"savedAt":"hier","state":{}}'],
-    ["version 3 : types faux partout", '{"version":3,"state":{"gold":"riche","inventory":[1,2],"consumables":"sac","troops":{"a":1},"troopCaps":[3],"nextTroopSeq":"x","heroes":{"h_a":{"level":"dix","xp":null,"hp":"plein","hpAt":{},"equipped":[]}},"missions":{"a":1}}}'],
-    ["version 3 : clés piégées", '{"version":3,"state":{"inventory":{"__proto__":3,"constructor":2,"toString":1},"consumables":{"__proto__":3,"hasOwnProperty":1},"troopCaps":{"__proto__":9,"constructor":9},"troops":[{"id":"t1","typeId":"__proto__","count":3,"level":1,"xp":0},{"id":"__proto__","typeId":"tr_a","count":3,"level":1,"xp":0}],"missions":[{"id":"i1","missionId":"c_equipe","heroId":"h_a","heroIds":["h_a","__proto__","constructor"],"troopIds":["__proto__","t1"],"consumableIds":["constructor","__proto__"],"willSucceed":true,"startTime":0,"endTime":1,"status":"ready"}]}}'],
-    ["version 3 : nombres démesurés", '{"version":3,"state":{"gold":1e308,"inventory":{"arme_a":1e308,"armure_x":-1e308},"consumables":{"co_force":1e308},"troopCaps":{"tr_a":1e308,"tr_b":-1e308},"troops":[{"id":"t1","typeId":"tr_a","count":1e308,"level":1e308,"xp":1e308},{"id":"t9007199254740993","typeId":"tr_a","count":1,"level":1,"xp":0}],"nextTroopSeq":1e308,"heroes":{"h_a":{"level":1,"xp":0,"hp":1e308,"hpAt":1e308,"equipped":{}},"h_b":{"level":1,"xp":0,"hp":-1e308,"hpAt":-1e308,"equipped":{}}}}}'],
-    ["version 3 : trop de bataillons", JSON.stringify({ version: 3, savedAt: T0, state: { troops: Array.from({ length: 500 }, (_, i) => ({ id: `t${i + 1}`, typeId: i % 2 ? "tr_a" : "tr_b", count: 3, level: 1, xp: 0 })) } })],
-    ["version 3 : équipe incohérente", JSON.stringify({ version: 3, savedAt: T0, state: { missions: [
+    ["version future", '{"version":5,"state":{}}'],
+    ["version 4 sans état", '{"version":4}'],
+    ["version 4, état nul", '{"version":4,"state":null}'],
+    ["version 4, état tableau", '{"version":4,"state":[]}'],
+    ["version 4, état vide", '{"version":4,"savedAt":"hier","state":{}}'],
+    ["version 4 : types faux partout", '{"version":4,"state":{"gold":"riche","inventory":[1,2],"consumables":"sac","troops":{"a":1},"troopCaps":[3],"nextTroopSeq":"x","heroes":{"h_a":{"level":"dix","xp":null,"hp":"plein","hpAt":{},"equipped":[]}},"missions":{"a":1}}}'],
+    ["version 4 : clés piégées", '{"version":4,"state":{"inventory":{"__proto__":3,"constructor":2,"toString":1},"consumables":{"__proto__":3,"hasOwnProperty":1},"troopCaps":{"__proto__":9,"constructor":9},"troops":[{"id":"t1","typeId":"__proto__","count":3,"level":1,"xp":0},{"id":"__proto__","typeId":"tr_a","count":3,"level":1,"xp":0}],"missions":[{"id":"i1","missionId":"c_equipe","heroId":"h_a","heroIds":["h_a","__proto__","constructor"],"troopIds":["__proto__","t1"],"consumableIds":["constructor","__proto__"],"willSucceed":true,"startTime":0,"endTime":1,"status":"ready"}]}}'],
+    ["version 4 : nombres démesurés", '{"version":4,"state":{"gold":1e308,"inventory":{"arme_a":1e308,"armure_x":-1e308},"consumables":{"co_force":1e308},"troopCaps":{"tr_a":1e308,"tr_b":-1e308},"troops":[{"id":"t1","typeId":"tr_a","count":1e308,"level":1e308,"xp":1e308},{"id":"t9007199254740993","typeId":"tr_a","count":1,"level":1,"xp":0}],"nextTroopSeq":1e308,"heroes":{"h_a":{"level":1,"xp":0,"hp":1e308,"hpAt":1e308,"equipped":{}},"h_b":{"level":1,"xp":0,"hp":-1e308,"hpAt":-1e308,"equipped":{}}}}}'],
+    ["version 4 : trop de bataillons", JSON.stringify({ version: 4, savedAt: T0, state: { troops: Array.from({ length: 500 }, (_, i) => ({ id: `t${i + 1}`, typeId: i % 2 ? "tr_a" : "tr_b", count: 3, level: 1, xp: 0 })) } })],
+    ["version 4 : équipe incohérente", JSON.stringify({ version: 4, savedAt: T0, state: { missions: [
       { id: "i1", missionId: "c_equipe", heroId: "h_a", heroIds: ["h_b", "h_a", "h_a", "h_c", "h_c"], troopIds: ["t1", "t1", "t2"], consumableIds: ["co_force", "co_force"], optionId: null, startTime: T0, endTime: T0 + 40_000, status: "in_progress", willSucceed: true },
       { id: "i2", missionId: "c_equipe", heroId: "h_c", heroIds: ["h_c", "h_b"], troopIds: ["t1"], consumableIds: [], optionId: null, startTime: T0, endTime: T0 + 40_000, status: "in_progress", willSucceed: false },
     ], troops: [{ id: "t1", typeId: "tr_a", count: 3, level: 1, xp: 0 }] } })],
-    ["version 2 sans état", '{"version":2}'],
-    ["version 2, état nul", '{"version":2,"state":null}'],
-    ["version 2, état tableau", '{"version":2,"state":[]}'],
-    ["version 2, état vide", '{"version":2,"savedAt":"hier","state":{}}'],
-    ["v1 : héros nul", '{"heroes":null,"missions":null}'],
-    ["v1 : héros tableau", '{"heroes":[],"missions":[]}'],
-    ["v1 : missions seules", '{"missions":[{"id":"m1","missionId":"c_simple","heroId":"h_a","status":"in_progress","startTime":1,"endTime":2,"willSucceed":true}]}'],
-    ["v1 : champs manquants", '{"heroes":{"h_a":{}}}'],
-    ["v1 : types faux partout", '{"heroes":{"h_a":{"level":"dix","xp":null,"gold":{},"inventory":"sac","equipped":[]}},"missions":{"a":1},"narrativeFlags":"non"}'],
-    ["clés piégées", '{"version":2,"state":{"heroes":{"__proto__":{"level":9},"constructor":{}},"stats":{"__proto__":{"successes":1},"toString":{"successes":1}},"missions":[{"id":"x","missionId":"__proto__","heroId":"constructor","willSucceed":true,"startTime":0,"endTime":1,"status":"ready"}],"flags":{"__proto__":"x"}}}'],
-    ["nombres démesurés", '{"version":2,"state":{"heroes":{"h_a":{"level":1e308,"xp":1e308,"gold":-1e308,"inventory":[],"equipped":{}}},"nextInstanceSeq":1e308}}'],
-    ["horodatages démesurés", '{"version":2,"savedAt":1e308,"state":{"missions":[{"id":"i1","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":-1e308,"endTime":-1e308,"status":"in_progress","willSucceed":true}],"journal":[{"at":1e308,"missionId":"c_simple","heroId":"h_a","optionId":null,"outcome":"success"}],"nextInstanceSeq":2}}'],
-    ["heure d'écriture démesurée", `{"version":2,"savedAt":1e308,"state":{"missions":[{"id":"i1","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}],"nextInstanceSeq":2}}`],
-    ["heure d'écriture négative", `{"version":2,"savedAt":-8e15,"state":{"missions":[{"id":"i1","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}],"nextInstanceSeq":2}}`],
-    ["id d'instance au bord de 2^53", `{"version":2,"savedAt":${T0},"state":{"missions":[{"id":"i9007199254740991","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}],"nextInstanceSeq":1}}`],
-    ["id d'instance à mille chiffres", `{"version":2,"savedAt":${T0},"state":{"missions":[{"id":"i${"9".repeat(1000)}","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}]}}`],
-    ["drapeaux et journal gonflés", JSON.stringify({ version: 2, savedAt: T0, state: { flags: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`f${i}`, "v".repeat(50)])), journal: Array.from({ length: 3000 }, (_, i) => ({ at: i, missionId: "h1", heroId: "h_a", optionId: null, outcome: "success" })) } })],
+    ["ancienne version 3", '{"version":3,"savedAt":1,"state":{"heroes":{"h_a":{"level":3,"xp":0,"hp":20,"hpAt":0,"equipped":{}}}}}'],
+    ["ancien format sans version", '{"heroes":{"h_a":{"level":3}},"missions":[]}'],
+    ["clés piégées", '{"version":4,"state":{"heroes":{"__proto__":{"level":9},"constructor":{}},"stats":{"__proto__":{"successes":1},"toString":{"successes":1}},"missions":[{"id":"x","missionId":"__proto__","heroId":"constructor","willSucceed":true,"startTime":0,"endTime":1,"status":"ready"}],"flags":{"__proto__":"x"}}}'],
+    ["nombres démesurés", '{"version":4,"state":{"heroes":{"h_a":{"level":1e308,"xp":1e308,"gold":-1e308,"inventory":[],"equipped":{}}},"nextInstanceSeq":1e308}}'],
+    ["horodatages démesurés", '{"version":4,"savedAt":1e308,"state":{"missions":[{"id":"i1","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":-1e308,"endTime":-1e308,"status":"in_progress","willSucceed":true}],"journal":[{"at":1e308,"missionId":"c_simple","heroId":"h_a","optionId":null,"outcome":"success"}],"nextInstanceSeq":2}}'],
+    ["heure d'écriture démesurée", `{"version":4,"savedAt":1e308,"state":{"missions":[{"id":"i1","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}],"nextInstanceSeq":2}}`],
+    ["heure d'écriture négative", `{"version":4,"savedAt":-8e15,"state":{"missions":[{"id":"i1","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}],"nextInstanceSeq":2}}`],
+    ["id d'instance au bord de 2^53", `{"version":4,"savedAt":${T0},"state":{"missions":[{"id":"i9007199254740991","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}],"nextInstanceSeq":1}}`],
+    ["id d'instance à mille chiffres", `{"version":4,"savedAt":${T0},"state":{"missions":[{"id":"i${"9".repeat(1000)}","missionId":"c_simple","heroId":"h_a","optionId":null,"startTime":${T0 - 1000},"endTime":${T0 + 9000},"status":"in_progress","willSucceed":true}]}}`],
+    ["drapeaux et journal gonflés", JSON.stringify({ version: 4, savedAt: T0, state: { flags: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`f${i}`, "v".repeat(50)])), journal: Array.from({ length: 3000 }, (_, i) => ({ at: i, missionId: "h1", heroId: "h_a", optionId: null, outcome: "success" })) } })],
   ];
 
   it.each(hostile)("ne lève jamais et rend un état valide : %s", (_name, raw) => {
@@ -432,26 +207,20 @@ describe("sauvegardes abîmées", () => {
       result = loadSave(C, raw, T0);
     }).not.toThrow();
     expect(checkInvariants(C, result!.state)).toEqual([]);
-    expect(Object.keys(result!.state.heroes)).toEqual(["h_a", "h_b", "h_c"]);
+    // jamais une équipe vide : au pire, le héros de départ
+    expect(Object.keys(result!.state.heroes).length).toBeGreaterThan(0);
+    for (const heroId of Object.keys(result!.state.heroes)) expect(C.heroes[heroId]).toBeDefined();
     // l'état rendu se sauvegarde et se recharge à l'identique
     const again = loadSave(C, serializeSave(result!.state, T0), T0);
     expect(again.state).toEqual(result!.state);
     expect(again.repairs).toEqual([]);
   });
 
-  it("classe l'origine : illisible = « corrupt », forme v1 partielle = « v1 »", () => {
-    const origin = (raw: string) => loadSave(C, raw, T0).origin;
-    expect(origin("{oups")).toBe("corrupt");
-    expect(origin("null")).toBe("corrupt");
-    expect(origin("[]")).toBe("corrupt");
-    expect(origin("{}")).toBe("corrupt");
-    expect(origin('{"version":4,"state":{}}')).toBe("corrupt");
-    expect(origin('{"version":3}')).toBe("corrupt");
-    expect(origin('{"version":2}')).toBe("corrupt");
-    expect(origin('{"heroes":{"h_a":{}}}')).toBe("v1");
-    expect(origin('{"missions":[]}')).toBe("v1");
-    expect(origin('{"version":2,"state":{}}')).toBe("v2");
-    expect(origin('{"version":3,"state":{}}')).toBe("v3");
+  it("classe l'origine : seul le format v4 est relu, tout le reste donne une partie neuve", () => {
+    for (const raw of ["{oups", "null", "[]", "{}", '{"version":5,"state":{}}', '{"version":4}', '{"version":3,"state":{}}', '{"version":2,"state":{}}', '{"heroes":{"h_a":{}}}', '{"missions":[]}']) {
+      expect(loadSave(C, raw, T0)).toMatchObject({ origin: "corrupt", state: newGame(C) });
+    }
+    expect(loadSave(C, '{"version":4,"state":{}}', T0).origin).toBe("v4");
   });
 
   it("répare or, inventaire, héros, équipement, compteurs et drapeaux en gardant le reste", () => {
@@ -460,7 +229,8 @@ describe("sauvegardes abîmées", () => {
       inventory: { arme_a: 1, fantome: 2, bijou_y: 1, armure_x: 0, arme_z: "deux" },
       heroes: {
         h_a: { level: 2, xp: 30, hp: 99, hpAt: "hier", equipped: { weapon: "bijou_y", trinket: "bijou_y", armor: "armure_x" } },
-        h_b: "abîmé",
+        h_b: { level: 1, xp: 0, hp: 10, hpAt: 0, equipped: { trinket: "bijou_b" } },
+        h_c: "abîmé",
         intrus: { level: 1, xp: 0, hp: 5, hpAt: 0, equipped: {} },
       },
       stats: { c_simple: { successes: 2, failures: -4, declines: "x" }, fantome: { successes: 1, failures: 0, declines: 0 }, c_objet: 3 },
@@ -478,13 +248,14 @@ describe("sauvegardes abîmées", () => {
     const { state, repairs } = sanitizeState(C, candidate, T0);
     expect(checkInvariants(C, state)).toEqual([]);
     expect(state.gold).toBe(12);
-    expect(state.inventory).toEqual({ arme_a: 1, bijou_y: 1, bijou_b: 1 }); // « bijou_b », objet de départ, est rendu
+    expect(state.inventory).toEqual({ arme_a: 1, bijou_y: 1, bijou_b: 1 }); // « bijou_b », que h_b portait en arrivant, est rendu
     expect(state.heroes.h_a).toEqual({ level: 2, xp: 30, equipped: { trinket: "bijou_y" }, hp: 20, hpAt: T0 });
-    expect(state.heroes.h_b).toEqual(newGame(C).heroes.h_b); // recréé
-    expect(state.heroes.h_c).toEqual(newGame(C).heroes.h_c); // absent de la sauvegarde : ajouté
+    expect(state.heroes.h_b).toEqual(newTeam(C).heroes.h_b);
+    expect(state.heroes.h_c).toBeUndefined(); // illisible, et aucune rencontre ne dit qu'il devrait être là
+    expect(state.heroes.h_d).toBeUndefined(); // jamais rencontré
     expect(state.heroes.intrus).toBeUndefined();
     expect(state.stats).toEqual({ c_simple: { successes: 2, failures: 0, declines: 0 } });
-    expect(state.flags).toEqual({ voie: "a" });
+    expect(state.flags).toEqual({ voie: "a", depart: "h_a" });
     expect(state.journal).toEqual([
       { at: 5, missionId: "c_simple", heroId: "h_a", optionId: null, outcome: "success" },
       { at: T0, missionId: "c_choix", heroId: null, optionId: null, outcome: "declined" },
@@ -500,13 +271,12 @@ describe("sauvegardes abîmées", () => {
         "h_a : emplacement weapon vidé (bijou_y invalide)",
         "h_a : emplacement armor vidé (armure_x invalide)",
         "h_a : points de vie corrigés",
-        "héros h_b recréé",
-        "héros h_c recréé",
         "héros inconnu intrus retiré",
         "compteur c_simple corrigé",
         "compteur fantome retiré",
         "compteur c_objet retiré",
         "drapeau nombre retiré",
+        "drapeau depart rétabli (h_a)",
       ])
     );
   });
@@ -523,8 +293,8 @@ describe("sauvegardes abîmées", () => {
     expect(sanitizeState(low, { heroes: { h_a: { level: 4, xp: 3, hp: 20, hpAt: 0, equipped: {} } } }, T0).state.heroes.h_a).toMatchObject({ level: 2, xp: 0 });
   });
 
-  describe("v3 abîmée : or, inventaire, points de vie, consommables, bataillons", () => {
-    const base = newGame(C);
+  describe("v4 abîmée : or, inventaire, points de vie, consommables, bataillons", () => {
+    const base = newTeam(C);
     const fix = (over: object) => sanitizeState(C, { ...base, ...over }, T0);
     const heroesWith = (heroId: string, over: object) => ({ ...base.heroes, [heroId]: { ...base.heroes[heroId], ...over } });
 
@@ -593,11 +363,11 @@ describe("sauvegardes abîmées", () => {
     });
 
     it("limites : une par type, entre la limite de départ et la limite maximale", () => {
-      expect(fix({ troopCaps: { tr_a: 3, tr_b: 1 } })).toMatchObject({ state: { troopCaps: { tr_a: 3, tr_b: 1 } }, repairs: [] });
+      expect(fix({ troopCaps: { tr_a: 3, tr_b: 1, tr_c: 2 } })).toMatchObject({ state: { troopCaps: { tr_a: 3, tr_b: 1, tr_c: 2 } }, repairs: [] });
       const { state, repairs } = fix({ troopCaps: { tr_a: 99, tr_b: 0, fantome: 2 } });
-      expect(state.troopCaps).toEqual({ tr_a: 3, tr_b: 1 });
+      expect(state.troopCaps).toEqual({ tr_a: 3, tr_b: 1, tr_c: 1 });
       expect(repairs).toEqual(["limite de tr_a corrigée", "limite de tr_b corrigée", "limite du type inconnu fantome retirée"]);
-      expect(fix({ troopCaps: {} })).toMatchObject({ state: { troopCaps: { tr_a: 2, tr_b: 1 } }, repairs: [] }); // un type ajouté par une mise à jour apparaît tout seul
+      expect(fix({ troopCaps: {} })).toMatchObject({ state: { troopCaps: { tr_a: 2, tr_b: 1, tr_c: 1 } }, repairs: [] }); // un type ajouté par une mise à jour apparaît tout seul
       expect(fix({ troopCaps: "x" }).repairs).toEqual(["limites de bataillons illisibles : limites de départ"]);
     });
 
@@ -668,10 +438,10 @@ describe("sauvegardes abîmées", () => {
       willSucceed: true,
       ...over,
     });
-    const fix = (missions: unknown, extra: object = {}) => sanitizeState(C, { heroes: {}, missions, ...extra }, T0);
+    const fix = (missions: unknown, extra: object = {}) => sanitizeState(C, { ...newTeam(C), missions, ...extra }, T0);
 
     it("une instance saine est conservée telle quelle", () => {
-      const { state, repairs } = sanitizeState(C, { ...newGame(C), missions: [instance({})], nextInstanceSeq: 2 }, T0);
+      const { state, repairs } = sanitizeState(C, { ...newTeam(C), missions: [instance({})], nextInstanceSeq: 2 }, T0);
       expect(state.missions).toEqual([instance({})]);
       expect(repairs).toEqual([]);
     });
@@ -763,10 +533,39 @@ describe("sauvegardes abîmées", () => {
       expect(isTroopBusy(state, "t1")).toBe(false);
     });
 
-    it("A7 — retire l'instance d'une mission d'histoire déjà réussie", () => {
-      const { state, repairs } = fix([instance({ missionId: "h1" })], { stats: { h1: { successes: 1, failures: 0, declines: 0 } } });
-      expect(state.missions).toEqual([]);
-      expect(repairs).toContain("instance i1 retirée (mission d'histoire déjà réussie)");
+    it("retire l'instance d'une mission unique déjà réussie (chapitre ou mission secondaire), sauf en mode triche", () => {
+      const done = { successes: 1, failures: 0, declines: 0 };
+      for (const missionId of ["h1", "c_unique"]) {
+        const over = { missionId, optionId: missionId === "h1" ? null : "oui" };
+        const { state, repairs } = fix([instance(over)], { stats: { [missionId]: done } });
+        expect(state.missions).toEqual([]);
+        expect(repairs).toContain("instance i1 retirée (mission unique déjà réussie)");
+        const cheating = fix([instance(over)], { stats: { [missionId]: done }, flags: { depart: "h_a", triche: "1" }, nextInstanceSeq: 2 });
+        expect(cheating.state.missions).toHaveLength(1);
+        expect(cheating.repairs).toEqual([]);
+        expect(checkInvariants(C, cheating.state)).toEqual([]);
+      }
+      // une mission répétable réussie dix fois se refait
+      expect(fix([instance({})], { stats: { c_simple: { ...done, successes: 10 } } }).state.missions).toHaveLength(1);
+    });
+
+    it("une mission unique n'a qu'une instance : la seconde est retirée, même menée par un autre héros", () => {
+      const { state, repairs } = fix([instance({ missionId: "c_rencontre" }), instance({ id: "i2", missionId: "c_rencontre", heroId: "h_b" })]);
+      expect(state.missions.map((m) => m.id)).toEqual(["i1"]);
+      expect(repairs).toContain("instance i2 retirée (doublon)");
+      expect(isHeroBusy(state, "h_b")).toBe(false);
+    });
+
+    it("la durée d'une instance se juge sur l'approche choisie : une approche plus longue n'est pas raccourcie", () => {
+      const slow = instance({ missionId: "c_approches", optionId: "nuit", endTime: T0 + 30_000 }); // 20 s × 1,5
+      expect(fix([slow], { nextInstanceSeq: 2 })).toMatchObject({ state: { missions: [slow] }, repairs: [] });
+      const tooLong = fix([{ ...slow, optionId: "front" }]);
+      expect(tooLong.state.missions[0].endTime).toBe(T0 + 20_000);
+    });
+
+    it("une instance raccourcie (missions 10 fois plus courtes) se relit telle quelle", () => {
+      const quick = instance({ endTime: T0 + 1000 });
+      expect(fix([quick], { nextInstanceSeq: 2 })).toMatchObject({ state: { missions: [quick] }, repairs: [] });
     });
 
     it("A2 — une option inconnue ou de refus est retirée de l'instance, qui reste jouable", () => {
@@ -800,7 +599,7 @@ describe("sauvegardes abîmées", () => {
         [T0 - 5000, T0 + 5000],
       ];
       for (const [startTime, endTime] of times) {
-        const raw = JSON.stringify({ version: 3, savedAt: T0, state: { ...newGame(C), missions: [instance({ startTime, endTime })], nextInstanceSeq: 2 } });
+        const raw = JSON.stringify({ version: 4, savedAt: T0, state: { ...begun(), missions: [instance({ startTime, endTime })], nextInstanceSeq: 2 } });
         for (const now of [T0, T0 - far, T0 + far]) {
           const { state } = loadSave(C, raw, now);
           expect(checkInvariants(C, state)).toEqual([]);
@@ -810,12 +609,6 @@ describe("sauvegardes abîmées", () => {
           expect(tickMissions(state, now + 10_000).missions[0].status).toBe("ready");
         }
       }
-    });
-
-    it("les reliquats « collected » d'une v1 sont élagués sans bruit", () => {
-      const { state, repairs } = fix([instance({ status: "collected" })]);
-      expect(state.missions).toEqual([]);
-      expect(repairs.filter((r) => r.includes("instance"))).toEqual([]);
     });
 
     it("le compteur d'ids repart au-dessus de tout id existant", () => {
@@ -873,15 +666,13 @@ describe("sauvegardes abîmées", () => {
         expect(repairs).toContain("instance i1 : horaires ou statut invalides, rendue prête");
       }
       // à la borne exacte, les heures sont gardées
-      expect(fix([instance({ startTime: MAX_TIMESTAMP - 1000, endTime: MAX_TIMESTAMP })]).repairs).toEqual([
-        "or corrigé", "inventaire illisible : objets de départ rendus", "héros h_a recréé", "héros h_b recréé", "héros h_c recréé",
-      ]);
+      expect(fix([instance({ startTime: MAX_TIMESTAMP - 1000, endTime: MAX_TIMESTAMP })]).repairs).toEqual([]);
     });
   });
 
   it("heure d'écriture (savedAt) absurde : ignorée, les missions en cours ne sont ni terminées ni décalées", () => {
     const running = { id: "i1", missionId: "c_simple", heroId: "h_a", heroIds: ["h_a"], troopIds: [], consumableIds: [], optionId: null, startTime: T0 - 1000, endTime: T0 + 9000, status: "in_progress", willSucceed: true };
-    const raw = (savedAt: unknown) => JSON.stringify({ version: 3, savedAt, state: { ...newGame(C), missions: [running], nextInstanceSeq: 2 } });
+    const raw = (savedAt: unknown) => JSON.stringify({ version: 4, savedAt, state: { ...begun(), missions: [running], nextInstanceSeq: 2 } });
     for (const savedAt of [1e308, MAX_TIMESTAMP + 2, -1, -1e308, "demain", null]) {
       const { state, repairs } = loadSave(C, raw(savedAt), T0);
       expect(state.missions).toEqual([running]);
@@ -889,7 +680,7 @@ describe("sauvegardes abîmées", () => {
     }
     // une heure d'écriture plausible mais dans le futur reste un recul d'horloge ordinaire : temps restant conservé
     const later = { ...running, startTime: T0 + 3_600_000 - 4000, endTime: T0 + 3_600_000 + 6000 }; // 6 s restantes à l'écriture
-    const back = loadSave(C, JSON.stringify({ version: 3, savedAt: T0 + 3_600_000, state: { ...newGame(C), missions: [later], nextInstanceSeq: 2 } }), T0);
+    const back = loadSave(C, JSON.stringify({ version: 4, savedAt: T0 + 3_600_000, state: { ...begun(), missions: [later], nextInstanceSeq: 2 } }), T0);
     expect(back.state.missions).toEqual([{ ...running, startTime: T0 - 4000, endTime: T0 + 6000 }]);
   });
 
@@ -902,7 +693,7 @@ describe("sauvegardes abîmées", () => {
             const hpAt = startTime; // les mêmes extrêmes pour l'heure des points de vie
             const heroes = { h_a: { level: 1, xp: 0, hp: 1, hpAt, equipped: {} }, h_b: { level: 1, xp: 0, hp: 0, hpAt: endTime, equipped: {} } };
             const instance = { id: "i1", missionId: "c_simple", heroId: "h_a", heroIds: ["h_a"], troopIds: [], consumableIds: [], optionId: null, startTime, endTime, status, willSucceed: true };
-            const raw = JSON.stringify({ version: 3, savedAt, state: { heroes, missions: [instance], nextInstanceSeq: 2 } });
+            const raw = JSON.stringify({ version: 4, savedAt, state: { heroes, missions: [instance], nextInstanceSeq: 2 } });
             const { state } = loadSave(C, raw, T0);
             for (const hero of Object.values(state.heroes)) expect(Number.isFinite(hero.hpAt)).toBe(true);
             expect(heroReadyAt(C, state, "h_b") - T0).toBeLessThanOrEqual(48_000); // au camp : jamais bloqué au-delà du repos prévu
@@ -918,24 +709,55 @@ describe("sauvegardes abîmées", () => {
   });
 
   it("drapeaux : seuls ceux que le contenu sait poser (clé et valeur) sont gardés ; le nombre de réparations reste borné", () => {
-    const flags: Record<string, unknown> = { voie: "b", inconnu: "x" };
+    const flags: Record<string, unknown> = { depart: "h_a", voie: "b", inconnu: "x" };
     for (let i = 0; i < 10_000; i++) flags[`f${i}`] = "v".repeat(100);
     const { state, repairs } = sanitizeState(C, { ...newGame(C), flags }, T0);
-    expect(state.flags).toEqual({ voie: "b" });
+    expect(state.flags).toEqual({ depart: "h_a", voie: "b" });
     expect(repairs).toContain("drapeau inconnu retiré");
     expect(repairs.length).toBeLessThan(30);
     expect(repairs[repairs.length - 1]).toBe("9981 autres drapeaux retirés");
     // clé connue, valeur que le contenu n'écrit jamais : retirée aussi
     expect(sanitizeState(C, { ...newGame(C), flags: { voie: "z" } }, T0)).toEqual({ state: newGame(C), repairs: ["drapeau voie retiré"] });
-    expect(sanitizeState(C, { ...newGame(C), flags: { voie: "a" } }, T0).repairs).toEqual([]);
+    expect(sanitizeState(C, { ...newGame(C), flags: { depart: "h_a", voie: "a" } }, T0).repairs).toEqual([]);
   });
 
   it("journal gonflé (10 000 réussites de la même mission d'histoire) : ramené à la borne, réparation notée", () => {
     const journal = Array.from({ length: 10_000 }, (_, i) => ({ at: i, missionId: "h1", heroId: "h_a", optionId: null, outcome: "success" }));
-    const { state, repairs } = sanitizeState(C, { ...newGame(C), journal }, T0);
+    const { state, repairs } = sanitizeState(C, { ...begun(), journal }, T0);
     expect(state.journal).toHaveLength(JOURNAL_MAX + 1);
     expect(repairs).toEqual([`journal ramené à ${JOURNAL_MAX + 1} entrées`]);
     expect(serializeSave(state, T0).length).toBeLessThan(20_000);
+  });
+
+  describe("drapeau « depart » perdu", () => {
+    const lost = (state: GameState) => JSON.stringify({ version: 4, savedAt: T0, state: { ...state, flags: { ...state.flags, depart: undefined } } });
+
+    it("avec une mission en vol : rétabli, et la partie n'est plus bloquée sur l'écran de départ", () => {
+      const flying = startMission(C, begun(), "c_simple", "h_a", null, T0, () => 0);
+      if (!flying.ok) throw new Error(flying.error);
+      expect(loadSave(C, lost(flying.state), T0)).toEqual({ state: flying.state, origin: "v4", repairs: ["drapeau depart rétabli (h_a)"] });
+    });
+
+    it("avec des compagnons, un compteur, un journal ou une rencontre décidée : rétabli, et personne ne disparaît", () => {
+      const entry = { at: T0, missionId: "c_simple", heroId: "h_a", optionId: null, outcome: "declined" as const };
+      const met = { c_rencontre: { successes: 1, failures: 0, declines: 0 } };
+      for (const state of [
+        newTeam(C),
+        { ...begun(), stats: met },
+        { ...begun(), journal: [entry] },
+        { ...begun(), stats: met, flags: { depart: "h_a", rencontre_h_b: "adieu" } },
+      ]) {
+        const loaded = loadSave(C, lost(state), T0);
+        expect(loaded).toEqual({ state, origin: "v4", repairs: ["drapeau depart rétabli (h_a)"] });
+        expect(needsStart(loaded.state)).toBe(false);
+      }
+    });
+
+    it("partie pas encore commencée : le choix reste à faire", () => {
+      const loaded = loadSave(C, lost(newGame(C)), T0);
+      expect(loaded.repairs).toEqual([]);
+      expect(needsStart(loaded.state)).toBe(true);
+    });
   });
 
   it("une sauvegarde saine n'est pas modifiée (aucune réparation)", () => {

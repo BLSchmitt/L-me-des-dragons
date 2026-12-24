@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useSheetBack } from "../nav/NavContext";
+import { playSound } from "../services/gameSound";
 import { border, color, radius, size, space } from "../theme";
 import { AppText } from "./AppText";
 import { IconButton } from "./IconButton";
@@ -10,7 +12,7 @@ import { useReduceMotion } from "./useReduceMotion";
 
 export interface SheetProps {
   visible: boolean;
-  /** Appui hors de la feuille, croix, ou Retour d'Android. */
+  /** Appui hors de la feuille, croix, ou Retour (téléphone, navigateur) : la feuille joue elle-même son bruit. */
   onClose: () => void;
   title: string;
   /** Ligne sous le titre. */
@@ -30,6 +32,12 @@ export interface SheetProps {
 export function Sheet({ visible, onClose, title, subtitle, tone = color.brass300, footer, children, testID }: SheetProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
+  // Fermée par le joueur ; un bouton du pied qui la referme a déjà son propre bruit.
+  const dismiss = (): void => {
+    playSound("back");
+    onClose();
+  };
+  useSheetBack(visible, onClose);
   return (
     <Modal
       visible={visible}
@@ -37,10 +45,10 @@ export function Sheet({ visible, onClose, title, subtitle, tone = color.brass300
       statusBarTranslucent
       navigationBarTranslucent
       animationType={reduceMotion ? "none" : "fade"}
-      onRequestClose={onClose}
+      onRequestClose={dismiss}
     >
       <View style={styles.root}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Fermer" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} accessibilityRole="button" accessibilityLabel="Fermer" />
         <View
           accessibilityViewIsModal
           testID={testID}
@@ -57,7 +65,7 @@ export function Sheet({ visible, onClose, title, subtitle, tone = color.brass300
                 </AppText>
               )}
             </View>
-            <IconButton icon="close" onPress={onClose} accessibilityLabel="Fermer" />
+            <IconButton icon="close" onPress={dismiss} accessibilityLabel="Fermer" />
           </View>
           {children !== undefined && (
             <ScrollView style={styles.scroll} contentContainerStyle={styles.body}>

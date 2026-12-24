@@ -5,29 +5,49 @@ import type { EmblemName } from "../components/Icon";
 import type { LaunchFxKind } from "../components/LaunchFx";
 import {
   activeInstanceOfHero,
+  chanceBand,
   consumableStock,
+  effectiveMission,
+  estimateChance,
   formatChance,
   formatDuration,
   heroHp,
   heroMaxHp,
+  heroNameInSentence,
   heroPower,
   heroReadyAt,
   isHeroWounded,
   isTroopBusy,
+  isTroopUnlocked,
+  launchOptions,
   lookup,
+  missionChest,
+  partyDurationMs,
+  rarityRank,
+  spokenDuration,
   troopPower,
+  unlockedAbilities,
 } from "../game/engine";
 import type {
+  ChanceBand,
+  ChoiceOptionDef,
   ConsumableDef,
   FullParty,
   GameContent,
   GameState,
   HeroId,
   MissionDef,
+  OptionId,
+  Rarity,
+  Stat,
   TeamBreakdown,
   TeamLine,
 } from "../game/engine";
-import { START_ERROR_TEXT, allowedHeroes, heroLabel, woundedLine } from "./shared";
+import { missionRewards } from "./chestView";
+import type { RewardView } from "./chestView";
+import { emblemForId } from "./emblems";
+import { START_ERROR_TEXT, allowedHeroes, describeLock, heroLabel, optionHint, scaledDurationMs, woundedLine } from "./shared";
+import { STAT_LOOK } from "./statView";
 
 const NBSP = "\u00A0";
 
@@ -126,9 +146,10 @@ export function removeMember(party: FullParty, member: Member): FullParty {
   return next.heroIds.length === 0 && next.troopIds.length > 0 ? { ...next, troopIds: [] } : next;
 }
 
-/** Équipe à l'ouverture de l'écran : vide, ou le héros imposé s'il peut partir. */
+/** Équipe à l'ouverture de l'écran : le héros imposé, ou le seul héros de l'équipe, s'il peut partir ; sinon vide. */
 export function initialParty(content: GameContent, state: GameState, mission: MissionDef, now: number): FullParty {
-  const heroId = mission.requiredHeroId;
+  const team = Object.keys(state.heroes);
+  const heroId = mission.requiredHeroId ?? (team.length === 1 ? team[0] : undefined);
   if (heroId === undefined || lookup(state.heroes, heroId) === undefined) return EMPTY_PARTY;
   if (activeInstanceOfHero(state, heroId) !== undefined || isHeroWounded(content, state, heroId, now)) return EMPTY_PARTY;
   return { ...EMPTY_PARTY, heroIds: [heroId] };
@@ -146,8 +167,10 @@ export interface TokenView {
   emblem: EmblemName;
   /** Points de vie (héros) ou effectif (bataillon). */
   hp: { value: number; max: number } | null;
-  /** Petite étiquette : stock d'un consommable, niveau d'un bataillon. */
+  /** Petite étiquette : stock d'un consommable. */
   badge?: string;
+  /** Puissance d'un héros ou d'un bataillon DANS la caractéristique demandée ; null pour un consommable. */
+  power: number | null;
   /** Vrai si le jeton peut être posé. */
   available: boolean;
   /** Pourquoi il ne peut pas l'être (« En mission », « Repos : 1 min »). */
@@ -163,23 +186,10 @@ export function shortName(name: string): string {
   return name.replace(/^(?:Le|La|Les)[ \u00A0]/, "");
 }
 
-/** Emblème de chaque type de bataillon et de chaque consommable (images de `assets/emblems/`). */
-const EMBLEMS: Readonly<Record<string, EmblemName>> = {
-  pierre: "pierre",
-  chamane: "chamane",
-  prince: "prince",
-  archers_chasseurs: "archers",
-  fantassins: "fantassins",
-  mages: "mages",
-  parchemin_raccourci: "parchemin",
-  huile_affutage: "huile",
-  bandages: "bandages",
-};
-
 const FALLBACK_EMBLEM: Record<Family, EmblemName> = { hero: "prince", troop: "fantassins", consumable: "parchemin" };
 
 export function emblemOf(member: Member): EmblemName {
-  return lookup(EMBLEMS, member.id) ?? FALLBACK_EMBLEM[member.family];
+  return emblemForId(member.id, FALLBACK_EMBLEM[member.family]);
 }
 
 /** « 7 archers », « 1 archer », « 6 apprentis ». */
@@ -187,7 +197,12 @@ export function unitsLabel(unitName: string, count: number): string {
   return `${count}${NBSP}${unitName}${count > 1 ? "s" : ""}`;
 }
 
-function heroToken(content: GameContent, state: GameState, heroId: HeroId, now: number): TokenView {
+/** « 14 en Force » (lecteur d'écran). */
+function spokenPower(power: number, stat: Stat): string {
+  return `${power}${NBSP}en ${STAT_LOOK[stat].label}`;
+}
+
+function heroToken(content: GameContent, state: GameState, heroId: HeroId, now: number, stat: Stat): TokenView {
   const name = heroLabel(content, heroId);
   const hp = { value: heroHp(content, state, heroId, now), max: heroMaxHp(content, heroId) };
   const instance = activeInstanceOfHero(state, heroId);
@@ -204,25 +219,27 @@ function heroToken(content: GameContent, state: GameState, heroId: HeroId, now: 
     label = Number.isFinite(readyAt) ? wait : note;
   }
   const member: Member = { family: "hero", id: heroId };
-  const spoken = [name, `puissance${NBSP}${heroPower(content, state, heroId)}`, `${hp.value} points de vie sur ${hp.max}`];
+  const power = heroPower(content, state, heroId, stat);
+  const spoken = [name, spokenPower(power, stat), `${hp.value} points de vie sur ${hp.max}`];
   if (note !== undefined) spoken.push(note);
-  return { member, name, emblem: emblemOf(member), hp, available: note === undefined, note, label, spoken: spoken.join(", ") };
+  return { member, name, emblem: emblemOf(member), hp, power, available: note === undefined, note, label, spoken: spoken.join(", ") };
 }
 
-function troopToken(content: GameContent, state: GameState, troopId: string): TokenView | null {
+function troopToken(content: GameContent, state: GameState, troopId: string, stat: Stat): TokenView | null {
   const troop = state.troops.find((t) => t.id === troopId);
   const type = lookup(content.troopTypes, troop?.typeId);
   if (troop === undefined || type === undefined) return null;
   const busy = isTroopBusy(state, troopId);
   const name = unitsLabel(type.unitName, troop.count);
-  const spoken = [`${type.name}, ${name}`, `niveau${NBSP}${troop.level}`, `puissance${NBSP}${troopPower(content, troop)}`];
+  const power = troopPower(content, troop, stat);
+  const spoken = [`${type.name}, ${name}`, `niveau${NBSP}${troop.level}`, spokenPower(power, stat)];
   if (busy) spoken.push("En mission");
   return {
     member: { family: "troop", id: troopId },
     name,
     emblem: emblemOf({ family: "troop", id: type.id }),
     hp: { value: troop.count, max: type.size },
-    badge: troop.level > 1 ? `N${troop.level}` : undefined,
+    power,
     available: !busy,
     note: busy ? "En mission" : undefined,
     label: busy ? "En mission" : name,
@@ -241,32 +258,35 @@ function consumableToken(content: GameContent, state: GameState, consumableId: s
     emblem: emblemOf(member),
     hp: null,
     badge: `×${stock}`,
+    power: null,
     available: stock > 0,
     label: shortName(def.name).split(/[ \u00A0]/)[0],
     spoken: `${def.name}, ${consumableEffectText(def)}, ${stock} en stock`,
   };
 }
 
-/** Le jeton d'un membre ; null s'il n'existe plus. */
-export function tokenOf(content: GameContent, state: GameState, member: Member, now: number): TokenView | null {
+/** Le jeton d'un membre, avec sa puissance dans la caractéristique `stat` ; null s'il n'existe plus. */
+export function tokenOf(content: GameContent, state: GameState, member: Member, now: number, stat: Stat): TokenView | null {
   switch (member.family) {
     case "hero":
-      return lookup(state.heroes, member.id) === undefined ? null : heroToken(content, state, member.id, now);
+      return lookup(state.heroes, member.id) === undefined ? null : heroToken(content, state, member.id, now, stat);
     case "troop":
-      return troopToken(content, state, member.id);
+      return troopToken(content, state, member.id, stat);
     case "consumable":
       return consumableToken(content, state, member.id);
   }
 }
 
-/** Héros proposés : tous, sauf si la mission n'a qu'une place et qu'elle est réservée. */
+/** Héros proposés : toute l'équipe, sauf si la mission n'a qu'une place et qu'elle est réservée. */
 function offeredHeroes(content: GameContent, state: GameState, mission: MissionDef): HeroId[] {
   if (mission.requiredHeroId !== undefined && mission.heroSlots <= 1) return allowedHeroes(content, state, mission);
   return Object.keys(content.heroes).filter((id) => lookup(state.heroes, id) !== undefined);
 }
 
 /**
- * La réserve, famille par famille : ce qui n'est pas dans l'équipe. Les indisponibles viennent en dernier.
+ * La réserve, famille par famille : ce qui n'est pas posé, du plus fort au plus faible dans la
+ * caractéristique demandée (`mission` : celle de l'approche, voir `effectiveMission`). Les indisponibles
+ * viennent en dernier.
  * Une famille sans emplacement sur cette mission est vide ; un consommable épuisé n'apparaît pas.
  */
 export function reserveTokens(
@@ -280,8 +300,9 @@ export function reserveTokens(
     if (slotCount(mission, family) <= 0) return [];
     const views = ids
       .filter((id) => !membersOf(party, family).includes(id))
-      .map((id) => tokenOf(content, state, { family, id }, now))
-      .filter((view): view is TokenView => view !== null);
+      .map((id) => tokenOf(content, state, { family, id }, now, mission.stat))
+      .filter((view): view is TokenView => view !== null)
+      .sort((a, b) => (b.power ?? 0) - (a.power ?? 0));
     return [...views.filter((v) => v.available), ...views.filter((v) => !v.available)];
   };
   return {
@@ -303,7 +324,27 @@ export function acceptsMember(
 ): boolean {
   const member = asMember(payload);
   if (member === null || member.family !== family || !slotsOpen(party, family) || slotCount(mission, family) <= 0) return false;
-  return tokenOf(content, state, member, now)?.available === true;
+  return tokenOf(content, state, member, now, mission.stat)?.available === true;
+}
+
+/** Pourquoi un appui sur ce jeton de la réserve ne pose rien. */
+export function addRefusedText(party: FullParty, family: Family): string {
+  return slotsOpen(party, family) ? "Plus de place." : "Pose d'abord un héros.";
+}
+
+/** Ce que dit la réserve quand une famille n'a rien à proposer. */
+export function emptyReserveText(content: GameContent, state: GameState, mission: MissionDef, party: FullParty, family: Family): string {
+  if (family === "hero") {
+    const imposed = lookup(content.heroes, mission.requiredHeroId);
+    return imposed !== undefined && mission.heroSlots <= 1
+      ? `Une seule place, pour ${heroNameInSentence(imposed.name)}.`
+      : "Tous tes héros sont en place.";
+  }
+  if (membersOf(party, family).length > 0) return "Tout est dans l'équipe.";
+  if (family === "consumable") return "Rien en stock. Achètes-en au Camp.";
+  return Object.keys(content.troopTypes).some((typeId) => isTroopUnlocked(content, state, typeId))
+    ? "Aucun bataillon. Recrutes-en au Camp."
+    : "Aucun bataillon. Une mission secondaire en débloque.";
 }
 
 /** Familles proposées par la réserve : celles qui ont au moins un emplacement sur cette mission. */
@@ -311,18 +352,18 @@ export function offeredFamilies(mission: MissionDef): Family[] {
   return (["hero", "troop", "consumable"] as const).filter((family) => slotCount(mission, family) > 0);
 }
 
-/** Capacités d'un héros ou d'un bataillon (un consommable n'en a pas). */
+/** Capacités acquises d'un héros, ou celles d'un bataillon (un consommable n'en a pas). */
 function abilitiesOf(content: GameContent, state: GameState, member: Member): readonly string[] {
-  if (member.family === "hero") return lookup(content.heroes, member.id)?.abilities ?? [];
+  if (member.family === "hero") return unlockedAbilities(content, state, member.id);
   if (member.family !== "troop") return [];
   return lookup(content.troopTypes, state.troops.find((t) => t.id === member.id)?.typeId)?.abilities ?? [];
 }
 
-/** Ce membre sait-il répondre à l'un des adversaires de la mission ? (petite flèche sur son jeton) */
+/** Une capacité de ce membre s'applique-t-elle aux adversaires ou à la caractéristique demandée ? (petite flèche sur son jeton) */
 export function answersMission(content: GameContent, state: GameState, mission: MissionDef, member: Member): boolean {
   return abilitiesOf(content, state, member).some((id) => {
     const effect = lookup(content.abilities, id)?.effect;
-    return effect?.type === "vsTrait" && mission.traits.includes(effect.trait);
+    return (effect?.type === "vsTrait" && mission.traits.includes(effect.trait)) || (effect?.type === "onStat" && effect.stat === mission.stat);
   });
 }
 
@@ -357,6 +398,93 @@ export function consumableEffectText(def: ConsumableDef): string {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Approches
+// ---------------------------------------------------------------------------------------------------
+
+/** Une approche d'un coup d'œil : ce qu'elle demande, la chance de l'équipe posée, la durée, le coffre. */
+export interface ApproachView {
+  id: OptionId;
+  label: string;
+  stat: Stat;
+  /** null tant qu'aucun héros n'est posé. */
+  chance: number | null;
+  band: ChanceBand | null;
+  durationMs: number;
+  chest: Rarity;
+  /** Phrase complète pour le lecteur d'écran. */
+  spoken: string;
+}
+
+/** Les approches qui LANCENT la mission (le refus est à part : `declineOption`), dans l'ordre des données. */
+export function approachViews(
+  content: GameContent,
+  state: GameState,
+  mission: MissionDef,
+  party: FullParty,
+  chestLabel: Readonly<Record<Rarity, string>>,
+  timeScale = 1,
+): ApproachView[] {
+  return (mission.choice?.options ?? [])
+    .filter((option: ChoiceOptionDef) => option.decline !== true)
+    .map((option) => {
+      const played = effectiveMission(mission, option.id);
+      const chance = party.heroIds.length > 0 ? estimateChance(content, state, mission.id, party, option.id) : null;
+      const durationMs = scaledDurationMs(partyDurationMs(content, played, party.consumableIds), timeScale);
+      const chest = missionChest(content, state, played);
+      const spoken = [option.label, `demande${NBSP}: ${STAT_LOOK[played.stat].label}`];
+      if (chance !== null) spoken.push(`${formatChance(chance)} de réussite`);
+      spoken.push(spokenDuration(Math.round(durationMs / 1000)), chestLabel[chest]);
+      const { hint } = optionHint(mission, option);
+      if (hint !== undefined) spoken.push(hint);
+      return { id: option.id, label: option.label, stat: played.stat, chance, band: chance === null ? null : chanceBand(chance), durationMs, chest, spoken: spoken.join(". ") };
+    });
+}
+
+/** Ce que la fiche peut promettre : seulement ce qui est vrai, que l'approche soit choisie ou non. */
+export interface MissionFacts {
+  /** Caractéristiques possibles, sans doublon. Ne change pas quand on choisit : la pastille garde sa largeur. */
+  stats: Stat[];
+  /** Celle qui est demandée ; null tant qu'elle dépend de l'approche. */
+  stat: Stat | null;
+  /** Durée du lancement ; null tant qu'elle dépend de l'approche. */
+  durationMs: number | null;
+  /** Coffres possibles, du plus simple au plus beau : un seul dès que l'approche est choisie. */
+  chests: Rarity[];
+  /** Récompenses certaines. */
+  rewards: RewardView[];
+  /** Vrai si le reste des récompenses dépend de l'approche. */
+  partial: boolean;
+}
+
+/** `optionId` null, ou le refus : aucune approche n'est choisie, on ne garde que ce que toutes ont en commun. */
+export function missionFacts(
+  content: GameContent,
+  state: GameState,
+  mission: MissionDef,
+  optionId: OptionId | null,
+  consumableIds: readonly string[],
+  timeScale = 1,
+): MissionFacts {
+  const options = launchOptions(mission);
+  const every = options.length > 0 ? options.map((option) => effectiveMission(mission, option.id)) : [mission];
+  const variants = options.some((option) => option.id === optionId) ? [effectiveMission(mission, optionId)] : every;
+  const durations = new Set(variants.map((variant) => scaledDurationMs(partyDurationMs(content, variant, consumableIds), timeScale)));
+  const promised = variants.map((variant) => missionRewards(content, state, variant));
+  const rewards = promised[0].filter((reward) =>
+    promised.every((list) => list.some((other) => other.key === reward.key && other.value === reward.value)),
+  );
+  const stats = new Set(variants.map((variant) => variant.stat));
+  return {
+    stats: [...new Set(every.map((variant) => variant.stat))],
+    stat: stats.size === 1 ? variants[0].stat : null,
+    durationMs: durations.size === 1 ? [...durations][0] : null,
+    chests: [...new Set(variants.map((variant) => missionChest(content, state, variant)))].sort((a, b) => rarityRank(a) - rarityRank(b)),
+    rewards,
+    partial: promised.some((list) => list.length > rewards.length),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Pied et détail de la puissance
 // ---------------------------------------------------------------------------------------------------
 
@@ -371,6 +499,7 @@ export function partyLabel(content: GameContent, party: Pick<FullParty, "heroIds
 /** Phrase écrite au-dessus de « Lancer la mission » ; le bouton n'est actif que si le moteur ne refuse rien. */
 export function teamSummary(
   content: GameContent,
+  state: GameState,
   mission: MissionDef,
   party: FullParty,
   breakdown: TeamBreakdown,
@@ -385,6 +514,7 @@ export function teamSummary(
   }
   let summary = START_ERROR_TEXT[error];
   if (error === "no_hero") summary = awaitingOption ? "Choisis une approche" : "Pose un héros";
+  else if (error === "locked") summary = describeLock(content, state, mission) ?? summary;
   else if (error === "wrong_hero" && mission.requiredHeroId !== undefined) {
     summary = `Il faut ${heroLabel(content, mission.requiredHeroId)} dans l'équipe.`;
   } else if (error === "hero_wounded" && party.heroIds.length === 1) summary = woundedLine(content, party.heroIds[0]);
@@ -393,6 +523,8 @@ export function teamSummary(
 
 /** Libellé du bouton de lancement : l'action quand elle est possible, sinon ce qu'il manque. */
 export function launchLabel(breakdown: TeamBreakdown, summary: { summary: string; canLaunch: boolean }): string {
+  if (breakdown.error === "locked") return "Verrouillée"; // la raison est écrite sous le titre
+  if (breakdown.error === "done") return "Déjà réussie";
   return summary.canLaunch ? `Lancer · ${formatDuration(breakdown.durationMs / 1000)}` : summary.summary;
 }
 
@@ -417,6 +549,7 @@ function abilityDetail(content: GameContent, abilityId: string, owner: string): 
     const trait = lookup(content.traits, effect.trait)?.name;
     if (trait !== undefined) return `${owner} · contre «${NBSP}${trait}${NBSP}»`;
   }
+  if (effect?.type === "onStat") return `${owner} · mission de ${STAT_LOOK[effect.stat].label}`;
   if (effect?.type === "perTroop") return `${owner} · +${effect.power} par bataillon`;
   if (effect?.type === "withHero") return `${owner} · avec ${heroLabel(content, effect.heroId)}`;
   return owner;
@@ -428,10 +561,13 @@ export function powerLines(content: GameContent, breakdown: Pick<TeamBreakdown, 
     switch (line.kind) {
       case "hero": {
         const gear = line.detail.equipment;
-        return [{ key: `h-${line.heroId}`, kind: line.kind, label: line.name, detail: gear > 0 ? `dont équipement +${gear}` : undefined, amount: `+${line.amount}` }];
+        const stat = STAT_LOOK[line.detail.stat].label;
+        return [{ key: `h-${line.heroId}`, kind: line.kind, label: line.name, detail: gear > 0 ? `${stat}, dont équipement +${gear}` : stat, amount: `+${line.amount}` }];
       }
       case "troop":
         return [{ key: `t-${line.troopId}`, kind: line.kind, label: line.name, amount: `+${line.amount}` }];
+      case "leader":
+        return [{ key: `l-${line.heroId}`, kind: line.kind, label: STAT_LOOK.meneur.label, detail: `${line.name} renforce les bataillons`, amount: `+${line.amount}` }];
       case "ability":
         if (!line.active) return [];
         return [

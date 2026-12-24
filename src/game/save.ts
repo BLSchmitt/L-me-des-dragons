@@ -1,16 +1,19 @@
-// Sauvegarde : format v3 versionné, migrations v1 -> v2 -> v3, assainissement défensif.
+// Sauvegarde : format v4 versionné, assainissement défensif.
+// Les formats v1 à v3 (trois héros dès le départ, missions toutes rejouables) ne sont pas repris : la partie
+// recommence au choix du personnage. L'ancienne sauvegarde reste intacte sous son ancienne clé.
 // Chaîne de chargement (pure, ne lève jamais) :
-//   texte -> JSON.parse -> migration (selon version) -> sanitizeState -> reconcileClock -> tickMissions
+//   texte -> JSON.parse -> sanitizeState -> reconcileClock -> tickMissions
 import { reconcileClock } from "./clock";
 import { lookup } from "./lookup";
 import { capJournal, missionDurationMs, tickMissions } from "./missions";
+import { encounterMission, newHero, startingHeroes, startingInventory, writableFlags } from "./companions";
+import { CHEAT_FLAG, START_FLAG, encounterFlag } from "./conditions";
 import { addXp, canHeroUse, heroMaxHp } from "./progression";
-import { findOption, isRepeatable } from "./story";
+import { effectiveMission, findOption, isRepeatable } from "./story";
 import { addTroopXp } from "./troops";
 import {
   EQUIPMENT_SLOTS,
   EquipmentSlot,
-  Effect,
   GameContent,
   GameState,
   HeroState,
@@ -22,7 +25,7 @@ import {
   TroopState,
 } from "./types";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 type Dict = Record<string, unknown>;
 const isDict = (x: unknown): x is Dict => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -36,22 +39,6 @@ export const MAX_TIMESTAMP = 8.64e15;
 /** Heure lisible : nombre fini et borné, pour qu'aucun recalage d'horloge ne puisse déborder vers l'infini. */
 const isTimestamp = (x: unknown): x is number => isFiniteNumber(x) && Math.abs(x) <= MAX_TIMESTAMP;
 
-/**
- * Inventaire commun d'une partie neuve : un exemplaire de chaque objet de départ, par héros qui le porte.
- * C'est aussi le MINIMUM garanti à toute partie chargée (ces objets ne se perdent jamais).
- */
-export function startingInventory(content: GameContent): Record<ItemId, number> {
-  const inventory: Record<ItemId, number> = {};
-  for (const def of Object.values(content.heroes)) {
-    for (const slot of EQUIPMENT_SLOTS) {
-      const itemId = def.startingEquipment[slot];
-      if (itemId === undefined || !lookup(content.items, itemId)) continue;
-      inventory[itemId] = (lookup(inventory, itemId) ?? 0) + 1;
-    }
-  }
-  return inventory;
-}
-
 /** Limites de départ du nombre de bataillons, pour chaque type du contenu. */
 export function startingTroopCaps(content: GameContent): Record<string, number> {
   const caps: Record<string, number> = {};
@@ -59,10 +46,13 @@ export function startingTroopCaps(content: GameContent): Record<string, number> 
   return caps;
 }
 
-/** État d'une partie neuve, construit à partir du contenu : or commun de départ, aucun bataillon, aucun consommable. */
+/**
+ * État d'une partie neuve : le premier héros jouable au départ (à confirmer par `chooseStart`), l'or commun,
+ * aucun bataillon, aucun consommable.
+ */
 export function newGame(content: GameContent): GameState {
   const heroes: Record<string, HeroState> = {};
-  for (const def of Object.values(content.heroes)) heroes[def.id] = newHero(content, def.id, 0);
+  for (const def of startingHeroes(content).slice(0, 1)) heroes[def.id] = newHero(content, def.id, 0);
   return {
     heroes,
     missions: [],
@@ -71,18 +61,12 @@ export function newGame(content: GameContent): GameState {
     journal: [],
     nextInstanceSeq: 1,
     gold: toCount(content.rules.startingGold),
-    inventory: startingInventory(content),
+    inventory: startingInventory(content, Object.keys(heroes)),
     consumables: {},
     troops: [],
     troopCaps: startingTroopCaps(content),
     nextTroopSeq: 1,
   };
-}
-
-/** Héros neuf : niveau 1, équipement de départ, pleins points de vie. */
-function newHero(content: GameContent, heroId: string, now: number): HeroState {
-  const def = content.heroes[heroId];
-  return { level: 1, xp: 0, equipped: { ...def.startingEquipment }, hp: heroMaxHp(content, heroId), hpAt: now };
 }
 
 /** Texte à écrire dans le stockage. */
@@ -91,7 +75,7 @@ export function serializeSave(state: GameState, now: number): string {
   return JSON.stringify(file);
 }
 
-export type SaveOrigin = "new" | "v3" | "v2" | "v1" | "corrupt";
+export type SaveOrigin = "new" | "v4" | "corrupt";
 
 export interface LoadResult {
   state: GameState;
@@ -119,151 +103,14 @@ export function loadSave(content: GameContent, raw: string | null, now: number):
   const savedAt = isTimestamp(parsed.savedAt) && parsed.savedAt >= 0 ? parsed.savedAt : null;
   if (parsed.version === SAVE_VERSION && isDict(parsed.state)) {
     candidate = parsed.state;
-    origin = "v3";
+    origin = "v4";
     lastSeenAt = savedAt;
-  } else if (parsed.version === 2 && isDict(parsed.state)) {
-    // v2 (Fondations, Jalon 1) : or et inventaire par héros, un héros par mission.
-    candidate = migrateV2(content, parsed.state);
-    origin = "v2";
-    lastSeenAt = savedAt;
-  } else if (parsed.version === undefined && (isDict(parsed.heroes) || Array.isArray(parsed.missions))) {
-    // v1 : pas de champ `version`. Une forme partielle (héros ou missions seuls) est migrée au mieux.
-    candidate = migrateV2(content, migrateV1(content, parsed));
-    origin = "v1";
   } else {
     return { state: newGame(content), origin: "corrupt", repairs: ["version inconnue"] };
   }
 
   const { state, repairs } = sanitizeState(content, candidate, now);
   return { state: tickMissions(reconcileClock(state, lastSeenAt, now), now), origin, repairs };
-}
-
-/**
- * v1 -> forme v2 (conversion de FORME seulement ; la validation est faite ensuite par sanitizeState).
- * v1 = { heroes: Record<id, Hero complet>, missions: MissionInstance[] (jamais élaguées), narrativeFlags }.
- *  - name / title / basePower / currentMissionId des héros : abandonnés (contenu, ou dérivé des instances) ;
- *  - instances « in_progress » / « ready » : conservées, `choiceMade` devient `optionId` ;
- *  - instances « collected » : transformées en compteurs + journal ;
- *  - narrativeFlags["skip_<missionId>"] : stats[missionId].declines + 1 ;
- *  - narrativeFlags indexés par id d'instance : abandonnés.
- */
-export function migrateV1(content: GameContent, v1: Record<string, unknown>): unknown {
-  const heroes: Dict = {};
-  if (isDict(v1.heroes)) {
-    for (const [id, h] of Object.entries(v1.heroes)) {
-      if (!isDict(h)) continue;
-      heroes[id] = { level: h.level, xp: h.xp, gold: h.gold, inventory: h.inventory, equipped: h.equipped };
-    }
-  }
-
-  const missions: unknown[] = [];
-  const stats: Record<string, MissionStats> = {};
-  const journal: JournalEntry[] = [];
-  let flags: Record<string, string> = {};
-  const bump = (missionId: string, field: keyof MissionStats) => {
-    const s = stats[missionId] ?? { successes: 0, failures: 0, declines: 0 };
-    stats[missionId] = { ...s, [field]: s[field] + 1 };
-  };
-  /** Rejoue les seuls drapeaux d'une liste d'effets (ni or ni objet : ils sont déjà dans les héros v1). */
-  const replayFlags = (effects: Effect[] | undefined) => {
-    for (const effect of effects ?? []) if (effect.type === "setFlag") flags = { ...flags, [effect.key]: effect.value };
-  };
-
-  const v1Missions = Array.isArray(v1.missions) ? v1.missions.filter(isDict) : [];
-  const time = (x: unknown): number => (isFiniteNumber(x) ? x : 0);
-  const byStart = [...v1Missions].sort((a, b) => time(a.startTime) - time(b.startTime));
-  for (const m of byStart) {
-    const missionId = typeof m.missionId === "string" ? m.missionId : "";
-    const optionId = typeof m.choiceMade === "string" ? m.choiceMade : null;
-    if (m.status !== "collected") {
-      missions.push({ ...m, optionId }); // choiceMade -> optionId
-      continue;
-    }
-    // Instance déjà collectée : elle devient un FAIT (compteur + journal) et on rejoue ses drapeaux.
-    const mission = lookup(content.missions, missionId);
-    if (!mission) continue;
-    const success = m.willSucceed === true;
-    bump(missionId, success ? "successes" : "failures");
-    journal.push({
-      at: time(m.endTime),
-      missionId,
-      heroId: typeof m.heroId === "string" ? m.heroId : null,
-      optionId,
-      outcome: success ? "success" : "failure",
-    });
-    if (success) {
-      replayFlags(mission.onSuccess);
-      replayFlags(findOption(mission, optionId)?.effects);
-    }
-  }
-
-  // v1 : skipMission écrivait narrativeFlags["skip_<missionId>"] = <optionId>. Toutes les autres clés
-  // (ids d'instance) sont abandonnées.
-  if (isDict(v1.narrativeFlags)) {
-    for (const key of Object.keys(v1.narrativeFlags)) {
-      if (!key.startsWith("skip_")) continue;
-      const missionId = key.slice("skip_".length);
-      if (lookup(content.missions, missionId)) bump(missionId, "declines");
-    }
-  }
-
-  return { heroes, missions, stats, flags, journal, nextInstanceSeq: 1 };
-}
-
-/**
- * v2 -> forme v3 (conversion de FORME seulement ; la validation est faite ensuite par sanitizeState).
- *  - or commun = somme de l'or des héros ; inventaire commun = somme de leurs inventaires
- *    (objets connus du contenu ; un héros ne comptait jamais deux fois le même objet). Un héros inconnu
- *    du contenu est retiré ensuite par sanitizeState : ce qu'il portait part avec lui, comme en v2 ;
- *  - héros : niveau, XP et équipement conservés, pleins points de vie ;
- *  - instances : l'équipe est le héros seul (`heroIds = [heroId]`), sans bataillon ni consommable ;
- *  - aucun bataillon, aucun consommable, limites de départ.
- * Tout le reste (compteurs, drapeaux, journal, compteur d'instances) est recopié tel quel.
- */
-export function migrateV2(content: GameContent, v2: unknown): unknown {
-  const src: Dict = isDict(v2) ? v2 : {};
-  let gold = 0;
-  const owned = new Map<string, number>();
-  const heroes: Dict = {};
-  if (isDict(src.heroes)) {
-    for (const [id, h] of Object.entries(src.heroes)) {
-      if (!isDict(h)) continue;
-      const known = lookup(content.heroes, id) !== undefined;
-      if (known) gold += toCount(h.gold);
-      const seen = new Set<string>();
-      for (const itemId of known && Array.isArray(h.inventory) ? h.inventory : []) {
-        if (typeof itemId !== "string" || seen.has(itemId) || !lookup(content.items, itemId)) continue;
-        seen.add(itemId);
-        owned.set(itemId, (owned.get(itemId) ?? 0) + 1);
-      }
-      // Pleins points de vie, jamais blessé : heure de référence 0, comme dans une partie neuve.
-      heroes[id] = { level: h.level, xp: h.xp, equipped: h.equipped, hp: heroMaxHp(content, id), hpAt: 0 };
-    }
-  }
-  const inventory: Record<string, number> = {};
-  for (const itemId of Object.keys(content.items)) {
-    const count = owned.get(itemId);
-    if (count !== undefined) inventory[itemId] = count;
-  }
-  const missions = Array.isArray(src.missions)
-    ? src.missions.map((m: unknown) =>
-        isDict(m) ? { ...m, heroIds: typeof m.heroId === "string" ? [m.heroId] : [], troopIds: [], consumableIds: [] } : m
-      )
-    : src.missions;
-  return {
-    heroes,
-    missions,
-    stats: src.stats,
-    flags: src.flags,
-    journal: src.journal,
-    nextInstanceSeq: src.nextInstanceSeq,
-    gold: Math.min(MAX_SANE_NUMBER, gold),
-    inventory,
-    consumables: {},
-    troops: [],
-    troopCaps: startingTroopCaps(content),
-    nextTroopSeq: 1,
-  };
 }
 
 /**
@@ -300,25 +147,40 @@ export function sanitizeState(
   } else if (readable) {
     repairs.push("inventaire illisible : objets de départ rendus");
   }
-  for (const [itemId, needed] of Object.entries(startingInventory(content))) {
+  const srcHeroes: Dict = isDict(src.heroes) ? src.heroes : {};
+  // Un compagnon accueilli l'est pour toujours : si sa fiche manque ou est illisible, il est recréé (la
+  // réparation notée ci-dessous déclenche la copie de secours de la sauvegarde).
+  const srcFlags: Dict = isDict(src.flags) ? src.flags : {};
+  const welcomed = (id: string) =>
+    encounterMission(content, id)?.encounter.options.some((o) => o.recruits && o.id === lookup(srcFlags, encounterFlag(id))) ?? false;
+  let heroIds = Object.keys(content.heroes).filter((id) => isDict(lookup(srcHeroes, id)) || welcomed(id));
+  if (heroIds.length === 0) {
+    heroIds = startingHeroes(content).slice(0, 1).map((h) => h.id);
+    if (readable) repairs.push("équipe vide : héros de départ rendu");
+  }
+  // Le personnage de départ est toujours dans l'équipe : sans lui, l'histoire resterait verrouillée.
+  const starters = startingHeroes(content).map((h) => h.id);
+  if (starters.length > 0 && !heroIds.some((id) => starters.includes(id))) {
+    heroIds = [starters.find((id) => id === lookup(srcFlags, START_FLAG)) ?? starters[0], ...heroIds];
+  }
+  for (const [itemId, needed] of Object.entries(startingInventory(content, heroIds))) {
     if ((lookup(inventory, itemId) ?? 0) >= needed) continue;
     if (isDict(src.inventory)) repairs.push(`objet de départ ${itemId} rendu`);
     inventory[itemId] = needed;
   }
 
-  // --- Héros : exactement ceux du contenu (un héros ajouté par une mise à jour apparaît tout seul)
-  const srcHeroes: Dict = isDict(src.heroes) ? src.heroes : {};
+  // --- Héros : ceux de la sauvegarde que le contenu connaît (au moins le héros de départ)
   const heroes: Record<string, HeroState> = {};
   /** Exemplaires déjà portés, pour ne jamais équiper plus d'exemplaires que l'équipe n'en possède. */
   const worn = new Map<string, number>();
-  for (const heroId of Object.keys(content.heroes)) {
+  for (const heroId of heroIds) {
     const h = lookup(srcHeroes, heroId);
     if (!isDict(h)) {
       // Héros recréé comme dans une partie neuve (jamais blessé : heure de référence 0) ; son équipement
       // de départ passe par les mêmes contrôles que celui des autres.
-      const fresh = newHero(content, heroId, 0);
+      const fresh = newHero(content, heroId, 0, encounterMission(content, heroId)?.encounter.level ?? 1);
+      if (readable) repairs.push(`héros ${heroId} : fiche illisible, recréé`);
       heroes[heroId] = sanitizeHero(content, heroId, { ...fresh }, inventory, worn, now, []);
-      if (readable) repairs.push(`héros ${heroId} recréé`);
       continue;
     }
     heroes[heroId] = sanitizeHero(content, heroId, h, inventory, worn, now, repairs);
@@ -420,6 +282,7 @@ export function sanitizeState(
   const busyHeroes = new Set<string>();
   const busyTroops = new Set<string>();
   const uniqueInFlight = new Set<string>();
+  const cheating = isDict(src.flags) && src.flags[CHEAT_FLAG] === "1";
   const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
   if (src.missions !== undefined && !Array.isArray(src.missions)) repairs.push("liste d'instances illisible retirée");
   for (const m of Array.isArray(src.missions) ? src.missions : []) {
@@ -427,7 +290,6 @@ export function sanitizeState(
       repairs.push("instance illisible retirée");
       continue;
     }
-    if (m.status === "collected") continue; // reliquat v1 : simplement élagué
     const mission = known(content.missions, m.missionId);
     // Chef : `heroId`, ou à défaut le premier de la liste.
     const listed = strings(m.heroIds);
@@ -456,8 +318,8 @@ export function sanitizeState(
       repairs.push(`instance ${m.id} retirée (héros non autorisé)`);
       continue;
     }
-    if (!isRepeatable(mission) && (stats[mission.id]?.successes ?? 0) > 0) {
-      repairs.push(`instance ${m.id} retirée (mission d'histoire déjà réussie)`);
+    if (!cheating && !isRepeatable(mission) && (stats[mission.id]?.successes ?? 0) > 0) {
+      repairs.push(`instance ${m.id} retirée (mission unique déjà réussie)`);
       continue;
     }
     if (!isRepeatable(mission)) uniqueInFlight.add(mission.id);
@@ -493,8 +355,8 @@ export function sanitizeState(
     const status: MissionInstance["status"] = timesOk ? (m.status as MissionInstance["status"]) : "ready";
     // Une instance en cours ne dure jamais plus que sa mission (un consommable ne peut que la raccourcir) :
     // avec le recalage d'horloge (startTime ≤ now), l'attente restante ne peut donc pas dépasser la durée prévue.
-    if (status === "in_progress" && endTime - startTime > missionDurationMs(mission)) {
-      endTime = startTime + missionDurationMs(mission);
+    if (status === "in_progress" && endTime - startTime > missionDurationMs(effectiveMission(mission, optionId))) {
+      endTime = startTime + missionDurationMs(effectiveMission(mission, optionId));
       repairs.push(`instance ${m.id} : durée ramenée à celle de la mission`);
     }
     const instance: MissionInstance = {
@@ -553,6 +415,22 @@ export function sanitizeState(
     });
   }
 
+  // --- Départ : une partie commencée a forcément un personnage choisi. Sans ce drapeau, le jeu resterait
+  //     bloqué sur l'écran de départ, ou refaire le choix effacerait les compagnons.
+  const begun =
+    missions.length > 0 ||
+    journal.length > 0 ||
+    Object.values(stats).some((s) => s.successes + s.failures + s.declines > 0) ||
+    Object.keys(flags).some((key) => key !== START_FLAG) ||
+    Object.keys(heroes).length > 1;
+  if (flags[START_FLAG] === undefined && begun) {
+    const starter = starters.find((id) => lookup(heroes, id));
+    if (starter !== undefined) {
+      flags[START_FLAG] = starter;
+      repairs.push(`drapeau ${START_FLAG} rétabli (${starter})`);
+    }
+  }
+
   // --- Compteur d'identifiants : strictement au-dessus de tout id « i<n> » existant.
   //     Un id au-delà du plafond est renuméroté : sinon le compteur atteindrait la zone où n + 1 === n
   //     (2^53) et deux lancements recevraient le même id.
@@ -598,7 +476,7 @@ export function sanitizeState(
 /** Nombre maximal de lignes de réparation écrites pour une même liste (le reste est compté en une ligne). */
 const MAX_REPAIRS_PER_LIST = 20;
 
-/** Numéro d'un id « i<n> » ; -1 pour toute autre forme d'id (ancien format v1, par exemple). */
+/** Numéro d'un id « i<n> » ; -1 pour toute autre forme d'id . */
 function instanceSeq(id: string): number {
   const match = /^i(\d+)$/.exec(id);
   return match ? Number(match[1]) : -1;
@@ -608,24 +486,6 @@ function instanceSeq(id: string): number {
 function troopSeq(id: string): number {
   const match = /^t(\d+)$/.exec(id);
   return match ? Number(match[1]) : -1;
-}
-
-/** Drapeaux que le contenu sait poser : clé -> valeurs écrites par un effet setFlag (mission ou option). */
-function writableFlags(content: GameContent): Map<string, Set<string>> {
-  const writable = new Map<string, Set<string>>();
-  const record = (effects: Effect[] | undefined) => {
-    for (const effect of effects ?? []) {
-      if (effect.type !== "setFlag") continue;
-      const values = writable.get(effect.key) ?? new Set<string>();
-      values.add(effect.value);
-      writable.set(effect.key, values);
-    }
-  };
-  for (const mission of Object.values(content.missions)) {
-    record(mission.onSuccess);
-    for (const option of mission.choice?.options ?? []) record(option.effects);
-  }
-  return writable;
 }
 
 /**

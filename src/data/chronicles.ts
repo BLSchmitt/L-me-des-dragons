@@ -1,12 +1,14 @@
-// Les chroniques de l'écran Histoire. Jalon 1 : sept fiches de catégorie « lieu ». Jalon 2 : les fiches
-// ouvertes par l'histoire de Pierre, par les contrats et par les niveaux, dans les quatre catégories.
+// Les chroniques de l'écran Histoire : lieux, personnages et créatures, cultes, magie.
 // Un lieu est une chronique de catégorie « lieu » ; c'est elle que désigne `MissionDef.locationId`.
-// Le NOM d'un lieu se voit dès le départ sur son contrat ; c'est la FICHE (le texte) qui se gagne,
-// à la première réussite du contrat, quel que soit le héros. Tant qu'elle est verrouillée, l'écran
-// montre « ??? » et l'indice (`hint`), qui nomme le contrat, le niveau, ou le NUMÉRO du chapitre à
-// réussir (jamais son titre : l'écran cache celui des chapitres lointains).
+// Le NOM d'un lieu se voit sur sa mission ; la FICHE (le texte) se gagne à la première réussite. Tant
+// qu'elle est verrouillée, l'écran montre « ??? » et l'indice (`hint`), qui nomme la mission, le niveau,
+// ou le NUMÉRO du chapitre à réussir (jamais son titre : l'écran cache celui des chapitres lointains).
+// Une mission unique ne se réussit qu'une fois : « deux fois » n'a de sens que pour une mission répétable.
+// La fiche d'un compagnon s'ouvre avec la mission où on le rencontre, qu'on l'accueille ou non : son texte
+// doit rester vrai dans les deux cas.
 // Textes : troisième personne, adaptations condensées du livre (paragraphes séparés par une ligne vide).
-// `origin` = page du livre relue pour écrire la fiche. Ordre : « Le pays de Pierre », puis l'ordre des contrats.
+// `origin` = page du livre relue pour écrire la fiche, ou ce qui est inventé.
+import { heroLevel, succeeded } from "../game/conditions";
 import { ChronicleDef } from "../game/types";
 
 export const CHRONICLES: ChronicleDef[] = [
@@ -30,8 +32,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Pierre la prend après avoir demandé son chemin au premier village humain qu'il rencontre\u00A0: on la dit sûre, et elle fait gagner des jours.",
       "C'est pourtant en chemin, au bord d'un ravin, que des bandits gnolls ont dressé leur camp de tentes.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Le camp des gnolls\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "bandits_ravin" },
+    hint: "Réussis la mission «\u00A0Le camp des gnolls\u00A0».",
+    revealedWhen: succeeded("bandits_ravin"),
     origin: { livre: 10 },
   },
   {
@@ -43,8 +45,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Quand la pluie se lasse et que les nuages partent chercher une autre terre, le pays s'éclaire. Au milieu, un village semble veiller sur toute la contrée\u00A0: tant que ses cheminées fument, on sait que quelqu'un y vit.",
       "Mais sitôt la pluie partie, les rôdeurs de sable sortent\u00A0: d'énormes golems. Que viennent-ils chercher si loin dans les terres\u00A0? On raconte que les monstres se sont mis à bouger en prélude à la guerre.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Les golems de sable\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "golems_de_sable" },
+    hint: "Réussis la mission «\u00A0Les golems de sable\u00A0».",
+    revealedWhen: succeeded("golems_de_sable"),
     origin: { livre: 16 },
   },
   {
@@ -56,8 +58,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Les gens d'ici sont remarquablement ouverts aux autres religions. À la lisière de leurs villages, et parfois dans des endroits improbables, on trouve d'étranges tas de roche dont ils ne savent plus la raison\u00A0: d'anciens temples de Zékrom, le Dieu des tempêtes. Pierre, venu de loin, ne s'attendait pas à en trouver là.",
       "Derrière les ruines de celui de RustaKuchek, un troll des montagnes dort d'un sommeil de cimetière. Ce qu'un troll des montagnes fait dans une plaine, personne ne le comprend.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Le troll des ruines\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "troll_montagne" },
+    hint: "Réussis la mission «\u00A0Le troll des ruines\u00A0».",
+    revealedWhen: succeeded("troll_montagne"),
     origin: { livre: 11 },
   },
   {
@@ -69,8 +71,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "On la gagne par la route des Messagers. L'ordre y règne sans partage\u00A0: tout le contraire d'Obscuraluna, la ville que gouverne la guilde des assassins.",
       "C'est à Lunasplendida que Pierre rencontre la Chamane. Elle veut entrer en contact avec le dragon du pays, et percer à jour les assassins qui la traquent. Ils sont de la secte, pas de la guilde\u00A0: celle-ci ne lui sera d'aucune aide.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Les assassins de la secte\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "assassins_secte" },
+    hint: "Réussis la mission «\u00A0Les assassins de la secte\u00A0».",
+    revealedWhen: succeeded("assassins_secte"),
     origin: { livre: 10 },
   },
   {
@@ -82,8 +84,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Des sectateurs encapuchonnés s'y retrouvent à la nuit, par petits groupes, torches à la main. Ils disposent des pierres avec précision pour tracer sur le sol un cercle de runes\u00A0: vu d'en haut, le résultat est flagrant.",
       "Viennent ensuite les bougies, le chant, le sang. Alors les flammes changent de couleur, peu à peu, jusqu'à devenir vertes.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Rituel dans la clairière\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "culte_ombres" },
+    hint: "Réussis la mission «\u00A0Rituel dans la clairière\u00A0».",
+    revealedWhen: succeeded("culte_ombres"),
     origin: { livre: 20 },
   },
   {
@@ -95,12 +97,12 @@ export const CHRONICLES: ChronicleDef[] = [
       "Des ogres du culte la traversent en suivant l'eau, d'une mare à la suivante. Au nord-ouest coule une rivière\u00A0; de ce côté se trouvent aussi les ruines d'Eleniusos.",
       "C'est là que Pierre, au beau milieu d'une tempête, croise une inconnue aussi élégante que redoutable, qui cherche le culte, comme lui. Elle se méfie de ce voyageur si à l'aise dans l'obscurité\u00A0: et si c'était lui, le dragon voleur\u00A0?",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0D'un point d'eau à l'autre\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "ogres_points_eau" },
+    hint: "Réussis le chapitre\u00A07 de Pierre.",
+    revealedWhen: succeeded("pierre_07_eleniusos"),
     origin: { livre: 21 },
   },
 
-  // ---------- Jalon 2 : lieux de l'histoire de Pierre ----------
+  // ---------- Lieux de l'histoire de Pierre ----------
   {
     id: "lieu_temple_de_zekrom",
     category: "lieu",
@@ -111,7 +113,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "C'était le dernier sanctuaire du Dieu des tempêtes. Sans lui, le monde aurait fini de l'oublier\u00A0; c'est là que Pierre est venu crier son nom.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A01 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_01_serment" },
+    revealedWhen: succeeded("pierre_01_serment"),
     origin: { livre: 6 },
   },
   {
@@ -124,7 +126,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Pierre les trouve jolies. C'est en les passant que son pouvoir se réveille, au hasard, sans qu'il l'ait voulu. Le plus souvent, il ne s'en aperçoit même pas.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A02 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_02_montagnes" },
+    revealedWhen: succeeded("pierre_02_montagnes"),
     origin: { livre: 7 },
   },
   {
@@ -137,7 +139,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Quand Pierre est arrivé avec son orage, une moitié de la ville a remercié le ciel. L'autre s'est enfermée en attendant le retour des couleurs.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A03 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_03_butin" },
+    revealedWhen: succeeded("pierre_03_butin"),
     origin: { livre: 10 },
   },
   {
@@ -150,7 +152,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Les gens du pays le laissent faire\u00A0: ils ont l'esprit ouvert. Mais aucun ne le suit. On ne voyage guère, par ici.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A04 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_04_rustakuchek" },
+    revealedWhen: succeeded("pierre_04_rustakuchek"),
     origin: { livre: 11 },
   },
   {
@@ -163,7 +165,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Pierre et les tribuns ont brisé le plâtre. L'obscurité est de nouveau chez elle entre ces murs.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A05 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_05_batisseur" },
+    revealedWhen: succeeded("pierre_05_batisseur"),
     origin: { livre: 12 },
   },
   {
@@ -176,7 +178,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Un étranger qui prêche un autre dieu doit d'abord y prouver sa valeur. Surtout s'il amène la pluie.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A06 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_06_grolls" },
+    revealedWhen: succeeded("pierre_06_grolls"),
     origin: { livre: 53 },
   },
   {
@@ -189,11 +191,11 @@ export const CHRONICLES: ChronicleDef[] = [
       "Pierre et l'inconnue y sont entrés chacun par un côté, pour que personne ne s'échappe.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A07 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_07_eleniusos" },
+    revealedWhen: succeeded("pierre_07_eleniusos"),
     origin: { livre: 22 },
   },
 
-  // ---------- Jalon 2 : personnages et créatures ----------
+  // ---------- Personnages et créatures ----------
   {
     id: "chr_serment",
     category: "personnage",
@@ -204,7 +206,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Zékrom n'a pas répondu. Mais les neuf sont rentrés.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A01 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_01_serment" },
+    revealedWhen: succeeded("pierre_01_serment"),
     origin: { livre: 7 },
   },
   {
@@ -216,8 +218,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Ils campent au bord des routes, sous la tente. De loin, on pourrait les prendre pour des nains\u00A0; de près, l'odeur ne trompe personne.",
       "Ceux du ravin n'ont pas eu le temps de donner l'alarme. Pierre est passé de tente en tente, en pleine nuit, et les a fait basculer un par un. Le premier l'a regardé avec des yeux tout ronds.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Le camp des gnolls\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "bandits_ravin" },
+    hint: "Réussis la mission «\u00A0Le camp des gnolls\u00A0».",
+    revealedWhen: succeeded("bandits_ravin"),
     origin: { livre: 10 },
   },
   {
@@ -230,7 +232,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Cette histoire-là n'est pas finie. Elle attend son tour, quelque part sur le chemin.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A03 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_03_butin" },
+    revealedWhen: succeeded("pierre_03_butin"),
     origin: { livre: 10 },
   },
   {
@@ -243,7 +245,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Il a donc pris la tempête à témoin\u00A0: la prochaine fois, il posera la question.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A04 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_04_rustakuchek" },
+    revealedWhen: succeeded("pierre_04_rustakuchek"),
     origin: { livre: 11 },
   },
   {
@@ -255,8 +257,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "À la guerre, dans le sud, son bataillon a percé les rangs ennemis. Des rumeurs disent qu'il a ensuite franchi un ruisseau sans nom, derrière un mage noir. C'était peut-être un piège.",
       "Le Prince a suivi ses traces et l'a retrouvé. Lothaire avait changé de camp, et sa voix semblait revenir de chez les morts.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Les golems de sable\u00A0», ou amène le Prince au niveau\u00A02.",
-    revealedWhen: { type: "any", of: [{ type: "missionSucceeded", missionId: "golems_de_sable" }, { type: "heroLevel", heroId: "prince", atLeast: 2 }] },
+    hint: "Réussis la mission «\u00A0Les golems de sable\u00A0».",
+    revealedWhen: succeeded("golems_de_sable"),
     origin: { livre: 34 },
   },
   {
@@ -268,8 +270,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Quand une armée trop forte a menacé la forêt, un roi du pays du Prince a tenu bon avec les siens. Les sangliers sont venus se battre à ses côtés, sans qu'on les appelle, et plus d'une fois Ulbear lui a sauvé la vie.",
       "Ils ont gagné, mais Ulbear n'y a pas survécu longtemps. Le blason du pays porte depuis un sanglier, avec des épées en guise de défenses.",
     ].join("\n\n"),
-    hint: "Réussis deux fois le contrat «\u00A0Les golems de sable\u00A0», ou amène le Prince au niveau\u00A03.",
-    revealedWhen: { type: "any", of: [{ type: "missionSucceeded", missionId: "golems_de_sable", atLeast: 2 }, { type: "heroLevel", heroId: "prince", atLeast: 3 }] },
+    hint: "Réussis deux fois la mission «\u00A0Les golems de sable\u00A0».",
+    revealedWhen: succeeded("golems_de_sable", 2),
     origin: { livre: 17 },
   },
   {
@@ -281,8 +283,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Des jumelles, envoyées par les chamans de leur pays pour avertir les puissants de ce monde. L'une tenait de l'eau et du vent, l'autre de la terre et du feu.",
       "À peine la frontière passée, on leur a tendu une embuscade. Une seule a continué\u00A0: la Chamane. Des assassins la suivent, et elle n'a pas lâché le message.",
     ].join("\n\n"),
-    hint: "Amène la Chamane au niveau\u00A03.",
-    revealedWhen: { type: "heroLevel", heroId: "chamane", atLeast: 3 },
+    hint: "Réussis la mission «\u00A0Les assassins de la secte\u00A0».",
+    revealedWhen: succeeded("assassins_secte"),
     origin: { livre: 13 },
   },
   {
@@ -295,7 +297,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Leur odorat est si fin qu'ils retrouvent n'importe qui dans les rochers. Par temps sec, en tout cas.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A06 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_06_grolls" },
+    revealedWhen: succeeded("pierre_06_grolls"),
     origin: { livre: 53 },
   },
   {
@@ -308,11 +310,78 @@ export const CHRONICLES: ChronicleDef[] = [
       "Au combat, elle ne fait pas le tour\u00A0: elle saute dans la mêlée. Elle a vu que le vent aidait Pierre, et l'a gardé pour elle.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A07 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_07_eleniusos" },
+    revealedWhen: succeeded("pierre_07_eleniusos"),
     origin: { livre: 21 },
   },
 
-  // ---------- Jalon 2 : dieux et cultes ----------
+  // ---------- Compagnons ----------
+  {
+    id: "chr_aldric",
+    category: "personnage",
+    title: "Aldric, lame à louer",
+    text: [
+      "Il a servi trois drapeaux, et n'en regrette aucun.",
+      "Aldric s'est engagé à seize ans, pour les bottes. Il a gardé le métier et changé de maîtres, toujours pour la même raison\u00A0: une solde qui n'arrivait pas. Il compte ses hommes chaque soir, à voix basse.",
+      "On le dit cher. Ceux qu'il a ramenés vivants disent le contraire.",
+    ].join("\n\n"),
+    hint: "Réussis la mission «\u00A0Le pont à péage\u00A0».",
+    revealedWhen: succeeded("pont_peage"),
+    origin: { invente: "Fiche d'un compagnon inventé, lot « Compagnons »." },
+  },
+  {
+    id: "chr_ysaline",
+    category: "personnage",
+    title: "Ysaline, l'éclaireuse",
+    text: [
+      "Elle a appris à marcher avant de parler.",
+      "Son père gardait la forêt d'un comte. Il lui a montré comment lire une trace, puis comment l'effacer. Quand le comte a vendu ses arbres, le garde-chasse est resté chez lui, et sa fille est partie avec son arc à lapins.",
+      "Les caravanes la paient pour voir le danger la première. Elle le voit, le montre du doigt, et ne dit rien.",
+    ].join("\n\n"),
+    hint: "Réussis la mission «\u00A0Les pistes effacées\u00A0».",
+    revealedWhen: succeeded("pistes_effacees"),
+    origin: { invente: "Fiche d'une compagne inventée, lot « Compagnons »." },
+  },
+  {
+    id: "chr_champion",
+    category: "personnage",
+    title: "Le champion de la nuit",
+    text: [
+      "Personne ne connaît son nom, pas même les tribuns.",
+      "Il a longtemps cherché seul les temples perdus de sa maîtresse. Sur les chantiers de Pierre, il venait le soir, portait les poutres les plus lourdes et repartait avant l'aube. Il ne s'est jamais présenté.",
+      "Il ne craint ni les prêtres ni les lames. Les bougies, en revanche, le mettent mal à l'aise.",
+    ].join("\n\n"),
+    hint: "Réussis le chapitre\u00A05 de Pierre.",
+    revealedWhen: succeeded("pierre_05_batisseur"),
+    origin: { livre: 12 },
+  },
+  {
+    id: "chr_grands_yeux",
+    category: "personnage",
+    title: "Le gnoll qui est remonté",
+    text: [
+      "Un ravin, c'est surtout une question de point de vue.",
+      "Grands-Yeux y est tombé le premier, et il a amorti la chute des suivants, qui sont partis sans un merci. Il a mis deux jours à remonter. En haut, la tente du chef était vide, et des traces de grandes bottes partaient vers le nord.",
+      "Pour un gnoll, le chef est celui qui pousse le plus fort. Il a donc suivi les bottes.",
+    ].join("\n\n"),
+    hint: "Réussis la mission «\u00A0Le voleur de jambons\u00A0».",
+    revealedWhen: succeeded("gnoll_grands_yeux"),
+    origin: { invente: "Fiche d'un compagnon, lot « Compagnons » : le livre montre ce gnoll (p. 10), pas sa remontée." },
+  },
+  {
+    id: "chr_faustine",
+    category: "personnage",
+    title: "Les trois incendies de Faustine",
+    text: [
+      "Le premier était un accident.",
+      "Faustine apprend vite et range mal. Chez son premier maître, elle a rallumé un four, et la grange avec. Le deuxième a perdu sa barbe. Le troisième lui a trouvé un vrai don, depuis la rue, en regardant brûler son toit.",
+      "Elle connaît par cœur la moitié de chaque leçon. L'autre moitié parle toujours d'éteindre.",
+    ].join("\n\n"),
+    hint: "Réussis la mission «\u00A0Le bâton affamé\u00A0».",
+    revealedWhen: succeeded("baton_affame"),
+    origin: { invente: "Fiche d'une compagne inventée, lot « Compagnons »." },
+  },
+
+  // ---------- Dieux et cultes ----------
   {
     id: "chr_zekrom",
     category: "culte",
@@ -323,7 +392,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Personne ne savait qu'il écoutait. Pierre l'a appelé depuis son dernier sanctuaire, et la tempête ne l'a plus quitté. Elle suit maintenant un charpentier.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A01 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_01_serment" },
+    revealedWhen: succeeded("pierre_01_serment"),
     origin: { livre: 9 },
   },
   {
@@ -332,11 +401,11 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "La déesse de la nuit",
     text: [
       "Elle a deux ennemis\u00A0: la lune et le soleil.",
-      "Son champion n'a presque rien demandé à Pierre\u00A0: la respecter, et ne laisser personne l'insulter devant lui. C'était déjà son habitude. Elle, en retour, lui a donné de voir un peu dans le noir.",
+      "Son champion n'a presque rien demandé à Pierre\u00A0: la respecter, et ne laisser personne l'insulter devant lui. C'était déjà son habitude. Elle, en retour, n'oublie pas ceux qui l'ont aidée.",
       "Elle a les yeux dorés, pour qui tombe assez près. Sa première leçon tient en peu de mots\u00A0: l'ombre n'est pas à craindre.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A05 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_05_batisseur" },
+    revealedWhen: succeeded("pierre_05_batisseur"),
     origin: { livre: 12 },
   },
   {
@@ -349,7 +418,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Puis il est reparti. Il avait réfléchi, et quelqu'un à revoir.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A06 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_06_grolls" },
+    revealedWhen: succeeded("pierre_06_grolls"),
     origin: { livre: 54 },
   },
   {
@@ -361,8 +430,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Ils quittent les villages par petits groupes et se retrouvent la nuit, loin de tout. Leur magie demande du sang, le leur d'abord\u00A0: une entaille au bras, tous ensemble, au milieu d'un chant que personne ne comprend.",
       "Des ogres marchent avec eux, des assassins aussi. Ce qu'ils préparent, nul ne le sait encore.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Rituel dans la clairière\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "culte_ombres" },
+    hint: "Réussis la mission «\u00A0Rituel dans la clairière\u00A0».",
+    revealedWhen: succeeded("culte_ombres"),
     origin: { livre: 20 },
   },
   {
@@ -374,8 +443,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Dans la clairière, on regarde d'abord les runes de pierre posées au sol. Le vrai cercle est ailleurs\u00A0: ce sont les torches. Deux sorts se jouent à la fois, et ceux qui chantent ne le savent peut-être pas.",
       "Quand le chant s'arrête, un froid passe sur les flammes, et un visage paraît dans la brume verte. Puis il éclate.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Rituel dans la clairière\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "culte_ombres" },
+    hint: "Réussis la mission «\u00A0Rituel dans la clairière\u00A0».",
+    revealedWhen: succeeded("culte_ombres"),
     origin: { livre: 20 },
   },
   {
@@ -388,11 +457,11 @@ export const CHRONICLES: ChronicleDef[] = [
       "Chacun est reparti de son côté pour les chercher. Ils n'ont pas fixé de jour\u00A0: ils se retrouveront quand l'énigme sera entière.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A07 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_07_eleniusos" },
+    revealedWhen: succeeded("pierre_07_eleniusos"),
     origin: { livre: 23 },
   },
 
-  // ---------- Jalon 2 : magie et dragons ----------
+  // ---------- Magie et dragons ----------
   {
     id: "chr_magie_du_vent",
     category: "magie",
@@ -403,7 +472,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Pierre n'en est pas là. Le vent court avec lui et accompagne son marteau\u00A0; il croit encore que c'est de la chance.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A02 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_02_montagnes" },
+    revealedWhen: succeeded("pierre_02_montagnes"),
     origin: { livre: 80 },
   },
   {
@@ -415,8 +484,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Dans ce pays, nul ne lui parle\u00A0: ni prêtre, ni roi, ni chaman. On l'aurait vu rôder au nord, près du bastion d'un seigneur. La guilde paierait une fortune pour savoir comment il s'appelle.",
       "La Chamane, elle, veut seulement qu'il l'écoute\u00A0: son message est aussi pour lui.",
     ].join("\n\n"),
-    hint: "Réussis le contrat «\u00A0Les assassins de la secte\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "assassins_secte" },
+    hint: "Réussis la mission «\u00A0Les assassins de la secte\u00A0».",
+    revealedWhen: succeeded("assassins_secte"),
     origin: { livre: 36 },
   },
   {
@@ -428,8 +497,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "À vrai dire, ce sont des humains. Chacun a accompli de grands exploits, puis tué un dragon en un lieu précis. Il y a gagné le pouvoir d'en prendre la forme, et une très longue vie.",
       "Leurs domaines se partagent le monde. Celui de la lumière est au nord-ouest, celui du guerrier au sud-ouest, et celui de l'assassin entre les deux, à l'ouest.",
     ].join("\n\n"),
-    hint: "Réussis deux fois le contrat «\u00A0Les assassins de la secte\u00A0».",
-    revealedWhen: { type: "missionSucceeded", missionId: "assassins_secte", atLeast: 2 },
+    hint: "Réussis la mission «\u00A0D'un point d'eau à l'autre\u00A0».",
+    revealedWhen: succeeded("ogres_points_eau"),
     origin: { livre: 24 },
   },
   {
@@ -441,8 +510,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Plus un chaman use de son art, plus il vieillit. Il laisse donc faire ses totems\u00A0: ce sont eux qui appellent la pluie et secouent la terre, et ce sont eux qui s'usent les premiers.",
       "Un totem n'agit que les pieds sur terre. Voilà pourquoi un fil de cuivre descend du gant de la Chamane jusqu'aux crampons de ses chaussures.",
     ].join("\n\n"),
-    hint: "Amène la Chamane au niveau\u00A02.",
-    revealedWhen: { type: "heroLevel", heroId: "chamane", atLeast: 2 },
+    hint: "Réussis la mission «\u00A0Le troll des ruines\u00A0».",
+    revealedWhen: succeeded("troll_montagne"),
     origin: { livre: 69 },
   },
   {
@@ -455,7 +524,7 @@ export const CHRONICLES: ChronicleDef[] = [
       "Et quand il l'atteint, la victoire ne le réchauffe pas. Rien ne le réchauffe plus.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A03 de Pierre.",
-    revealedWhen: { type: "missionSucceeded", missionId: "pierre_03_butin" },
+    revealedWhen: succeeded("pierre_03_butin"),
     origin: { livre: 70 },
   },
   {
@@ -467,8 +536,8 @@ export const CHRONICLES: ChronicleDef[] = [
       "Une petite flamme, un caillou qui flotte\u00A0: chacun en est capable. Au-delà, il faut un maître, et deux savoirs\u00A0: lancer le sort, puis encaisser ce qu'il rend. Le feu brûle qui le jette, la brume rend sourd, le chamanisme fait vieillir.",
       "On dit parfois qu'elle copie les dieux, et que le contrecoup est la part qu'ils réclament.",
     ].join("\n\n"),
-    hint: "Amène un héros au niveau\u00A02.",
-    revealedWhen: { type: "any", of: [{ type: "heroLevel", heroId: "pierre", atLeast: 2 }, { type: "heroLevel", heroId: "chamane", atLeast: 2 }, { type: "heroLevel", heroId: "prince", atLeast: 2 }] },
+    hint: "Amène Pierre au niveau\u00A02.",
+    revealedWhen: heroLevel("pierre", 2),
     origin: { livre: 68 },
   },
 ];

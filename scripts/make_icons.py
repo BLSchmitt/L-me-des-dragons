@@ -56,6 +56,65 @@ def gear_teeth(cx, cy, r_in, r_out, count, half_width, rotation=0.0):
     return teeth
 
 
+def bezier(*nodes, steps=24):
+    """Contour lissé : un point de départ, puis des cubiques (contrôle 1, contrôle 2, arrivée)."""
+    points = [nodes[0]]
+    for i in range(1, len(nodes), 3):
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = points[-1], *nodes[i : i + 3]
+        for n in range(1, steps + 1):
+            t = n / steps
+            u = 1 - t
+            a, b, c, d = u**3, 3 * u * u * t, 3 * u * t * t, t**3
+            points.append((a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3))
+    return points
+
+
+def turned(points, cx, cy, degrees):
+    """Points tournés de `degrees` (sens horaire à l'écran) autour de (cx, cy)."""
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return [(cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos) for x, y in points]
+
+
+def oval(cx, cy, rx, ry, degrees=0.0, steps=48):
+    """Contour d'une ellipse, inclinée au besoin."""
+    around = [2 * math.pi * k / steps for k in range(steps)]
+    return turned([(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in around], cx, cy, degrees)
+
+
+def star(cx, cy, r_out, r_in, branches=5):
+    """Contour d'une étoile, une pointe en haut."""
+    points = []
+    for k in range(2 * branches):
+        a = -math.pi / 2 + math.pi * k / branches
+        r = r_out if k % 2 == 0 else r_in
+        points.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return points
+
+
+def sword(cx, cy, degrees, top, bottom, margin=0.0):
+    """Épée pointe en haut, tournée autour de (cx, cy). `margin` > 0 : sa silhouette élargie, soustraite
+    pour la détacher de ce qu'elle croise (seule la lame est élargie)."""
+    if margin > 0:
+        w = 3.6 + margin
+        return [("erase_poly", turned([(cx, top - margin), (cx + w, top + 5), (cx + w, bottom - 12), (cx - w, bottom - 12), (cx - w, top + 5)], cx, cy, degrees))]
+    guard = turned([(cx - 9, bottom - 13), (cx + 9, bottom - 13)], cx, cy, degrees)
+    grip = turned([(cx, bottom - 12), (cx, bottom - 2)], cx, cy, degrees)
+    return [
+        ("poly", turned([(cx, top), (cx + 3.6, top + 6), (cx + 3.6, bottom - 13), (cx - 3.6, bottom - 13), (cx - 3.6, top + 6)], cx, cy, degrees)),
+        ("line", guard, 4.6),
+        ("line", grip, 4.2),
+        ("circle", *grip[1], 3.5),
+    ]
+
+
+def footprint(cx, cy, degrees):
+    """Trace de botte : semelle et talon séparés."""
+    sole = bezier((cx, cy - 20), (cx + 13, cy - 20), (cx + 12, cy - 4), (cx + 7.4, cy + 5), (cx + 3, cy + 6), (cx - 3, cy + 6), (cx - 7.4, cy + 5), (cx - 12, cy - 4), (cx - 13, cy - 20), (cx, cy - 20))
+    heel = bezier((cx - 7, cy + 9.6), (cx - 3, cy + 10.6), (cx + 3, cy + 10.6), (cx + 7, cy + 9.6), (cx + 8.6, cy + 22.5), (cx - 8.6, cy + 22.5), (cx - 7, cy + 9.6))
+    return [("poly", turned(sole, cx, cy, degrees)), ("poly", turned(heel, cx, cy, degrees))]
+
+
+
 # Primitives : ("poly", points) · ("line", points, épaisseur) · ("circle", cx, cy, r)
 # ("ring", cx, cy, r, épaisseur) · ("rrect", x0, y0, x1, y1, rayon)
 # ("arc", cx, cy, r, début°, fin°, épaisseur) · "erase_*" : même forme, soustraite.
@@ -133,6 +192,55 @@ UI_GLYPHS = {
         ("line", [(17.7, 7.8), (13.5, 12), (17.7, 16.2)], 2.4),
     ],
     "plus": [("line", [(12, 5), (12, 19)], 2.6), ("line", [(5, 12), (19, 12)], 2.6)],
+    # caractéristiques
+    # Force : marteau de forge
+    "stat_force": [
+        ("line", [(4.4, 19.6), (13, 11)], 3.2),
+        ("poly", turned([(6.6, 4.6), (16.4, 4.6), (19.6, 6.4), (19.6, 9.4), (16.4, 11.2), (6.6, 11.2)], 13, 8, 45)),
+    ],
+    # Agilité : plume
+    "stat_agilite": [
+        ("poly", bezier((21.5, 2.5), (13, 2.5), (5, 7), (5.4, 18.6), (17, 19), (21.5, 11), (21.5, 2.5))),
+        ("erase_poly", [(17.4, 5.8), (18.2, 6.6), (6.6, 19.6), (4.4, 17.4)]),
+        ("erase_poly", [(12.2, 13.8), (19.5, 13.4), (18.7, 15.2), (11, 15.2)]),
+        ("line", [(3, 21), (10.4, 13.6)], 1.7),
+    ],
+    # Magie : flamme
+    "stat_magie": [
+        ("poly", bezier((13.2, 1.8), (14, 7), (20, 9), (20, 14.6), (20, 19), (16.4, 22), (12, 22), (7.6, 22), (4, 19), (4, 14.4), (4, 11.4), (5.6, 9.4), (7, 7.8), (7.2, 9.6), (7.8, 10.8), (9, 11.4), (8.8, 7.4), (10.4, 4), (13.2, 1.8))),
+        ("erase_poly", bezier((12.4, 12.2), (12.8, 14.4), (15.4, 15.2), (15.4, 17.6), (15.4, 19.4), (13.9, 20.4), (12.1, 20.4), (10.2, 20.4), (8.8, 19.3), (8.8, 17.5), (8.8, 15.2), (11.6, 14.6), (12.4, 12.2))),
+    ],
+    # Meneur : couronne
+    "stat_meneur": [
+        ("poly", [(3, 7.5), (8, 12), (12, 4.6), (16, 12), (21, 7.5), (19.2, 16.6), (4.8, 16.6)]),
+        ("circle", 3, 6.9, 1.6),
+        ("circle", 12, 4.2, 1.8),
+        ("circle", 21, 6.9, 1.6),
+        ("rrect", 4.6, 18, 19.4, 20.8, 1),
+    ],
+    # son : haut-parleur et deux ondes
+    "sound": [
+        ("poly", [(2.5, 8.8), (6.5, 8.8), (12, 4), (12, 20), (6.5, 15.2), (2.5, 15.2)]),
+        ("arc", 12, 12, 4.4, -48, 48, 2),
+        ("arc", 12, 12, 8.6, -48, 48, 2),
+    ],
+    # missions : principale (goutte frappée d'un éclair), secondaire (boussole), répétable (boucle)
+    "main_quest": [
+        ("circle", 12, 14.6, 7.4),
+        ("poly", [(12, 0.8), (18.6, 11.3), (5.4, 11.3)]),
+        ("erase_poly", [(14.2, 6.4), (7, 15.7), (11, 15.7), (9.6, 21), (17, 12.5), (13, 12.5)]),
+    ],
+    "side_quest": [
+        ("ring", 12, 12, 9.2, 2),
+        ("poly", [(17.4, 6.6), (14.4, 14.4), (6.6, 17.4), (9.6, 9.6)]),
+        ("erase_circle", 12, 12, 1.4),
+    ],
+    "repeat": [
+        ("arc", 12, 12, 7.6, 200, 335, 2.4),
+        ("arc", 12, 12, 7.6, 20, 155, 2.4),
+        ("poly", [(21.6, 4), (21.6, 11.2), (14.6, 9.6)]),
+        ("poly", [(2.4, 20), (2.4, 12.8), (9.4, 14.4)]),
+    ],
 }
 
 # ---- Emblèmes (grille 64) : héros (livre p. 1), bataillons, consommables ----
@@ -199,6 +307,33 @@ EMBLEM_GLYPHS = {
         ("erase_circle", 23.5, 32, 2.2),
         ("erase_circle", 40.5, 32, 2.2),
     ],
+    # Le mercenaire : deux épées croisées
+    "mercenaire": sword(32, 32, 45, 0, 65) + sword(32, 32, -45, 0, 65, margin=2.2) + sword(32, 32, -45, 0, 65),
+    # L'éclaireuse : une piste, deux traces de bottes
+    "eclaireuse": footprint(17.5, 39, 12) + footprint(46, 22, 12),
+    # L'apprentie : livre ouvert, étincelle
+    "apprentie": [
+        ("poly", bezier((30, 33), (23, 27), (12, 26), (4, 28), (4, 36), (4, 46), (4, 54), (12, 52), (23, 53), (30, 59), (30, 50), (30, 42), (30, 33))),
+        ("poly", bezier((34, 33), (41, 27), (52, 26), (60, 28), (60, 36), (60, 46), (60, 54), (52, 52), (41, 53), (34, 59), (34, 50), (34, 42), (34, 33))),
+        ("poly", star(32, 13.5, 12.5, 4, 4)),
+        ("circle", 50, 16, 2.6),
+        ("circle", 14, 16, 2.6),
+    ],
+    # Le gnoll : tête aux grands yeux ronds, oreilles dressées
+    "gnoll": [
+        ("poly", bezier((13, 31), (5, 22), (2, 12), (4, 3), (14, 5), (23, 11), (28, 19))),
+        ("poly", bezier((51, 31), (59, 22), (62, 12), (60, 3), (50, 5), (41, 11), (36, 19))),
+        ("poly", bezier((32, 15), (46, 15), (56, 23), (56, 35), (56, 45), (44, 47), (41, 54), (39, 61), (25, 61), (23, 54), (20, 47), (8, 45), (8, 35), (8, 23), (18, 15), (32, 15))),
+        ("erase_circle", 21.5, 33, 8.6),
+        ("erase_circle", 42.5, 33, 8.6),
+        ("circle", 22.5, 34, 4),
+        ("circle", 41.5, 34, 4),
+        ("erase_poly", [(27.5, 48), (36.5, 48), (32, 53.5)]),
+    ],
+    # Le champion de la nuit : croissant percé d'une lame, garde dans le creux
+    "champion_nuit": [("circle", 30, 33, 26), ("erase_circle", 41, 25, 22)]
+    + sword(32, 32, 225, -2, 66, margin=2.6)
+    + sword(32, 32, 225, -2, 66),
 }
 
 

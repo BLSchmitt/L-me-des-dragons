@@ -1,18 +1,27 @@
-import { FIXTURE, withRules } from "./__fixtures__/content";
+import { FIXTURE, newTeam, withRules } from "./__fixtures__/content";
 import { reconcileClock } from "./clock";
+import { addHero, cheatMax, chooseStart, needsStart, pendingEncounters, resolveEncounter } from "./companions";
+import { encounterFlag, isCheating } from "./conditions";
 import { collectMission, declineMission, missionDurationMs, startMission, tickMissions } from "./missions";
 import { buyConsumable } from "./consumables";
 import { equipItem, heroReadyAt, isHeroWounded, unequipSlot } from "./progression";
 import { loadSave, newGame, serializeSave } from "./save";
-import { seededRng, simulate } from "./simulate";
-import { isHeroBusy, isTroopBusy } from "./story";
+import { equipFor, seededRng, simulate } from "./simulate";
+import { canLaunch, effectiveMission, isHeroBusy, isRepeatable, isTroopBusy, launchOptions } from "./story";
 import { mergeTroops, recruitTroop, upgradeTroopCap } from "./troops";
-import { EQUIPMENT_SLOTS, GameState, PartyInput } from "./types";
+import { EQUIPMENT_SLOTS, GameState, MissionDef, PartyInput } from "./types";
 import { checkInvariants } from "./validate";
 
 const C = FIXTURE;
 /** Règles dures : chaque échec coûte cher aux héros comme aux bataillons, et le repos est lent. */
 const HARSH = withRules({ heroHpLossOnFailure: 0.6, heroHpRegenPerMinute: 0.1, troopLossOnFailure: 0.9, troopLossMinFactor: 1 });
+
+/** Le contenu d'essai sans histoire : toutes les missions secondaires sont ouvertes dès le départ, la partie ne s'arrête qu'au plafond de temps. */
+const SIDE_ONLY = {
+  ...C,
+  arcs: [],
+  missions: Object.fromEntries(Object.entries(C.missions).flatMap(([id, m]) => (m.kind === "contrat" ? [[id, { ...m, requires: undefined }]] : []))),
+};
 
 describe("simulation", () => {
   it("le hasard à graine est déterministe et reste dans [0, 1[", () => {
@@ -43,28 +52,69 @@ describe("simulation", () => {
     }
   });
 
+  it("« secondaires d'abord » : les missions uniques passent avant l'histoire, qui se termine quand même", () => {
+    const once = Object.values(C.missions).filter((m) => m.kind === "contrat" && !isRepeatable(m));
+    const done = (sideFirst: boolean) => {
+      const reports = [1, 2, 3, 4, 5, 6].map((seed) => simulate(C, seed, 3600, { sideFirst }));
+      for (const report of reports) expect(report.arcDoneAt.arc_a).not.toBeNull();
+      return reports.reduce((sum, report) => sum + once.filter((m) => report.successes[m.id] === 1).length, 0);
+    };
+    expect(done(true)).toBeGreaterThan(done(false));
+    expect(simulate(C, 2, 3600, { sideFirst: false })).toEqual(simulate(C, 2, 3600));
+  });
+
+  it("equipFor : le plus doué prend le meilleur objet, le héros nommé passe avant lui, et les héros occupés gardent le leur", () => {
+    const state: GameState = { ...addHero(C, newGame(C), "h_b", 0), inventory: { arme_a: 1, arme_z: 1, bijou_b: 1 } };
+    const weapons = (s: GameState) => [s.heroes.h_a.equipped.weapon, s.heroes.h_b.equipped.weapon];
+    expect(weapons(equipFor(C, state, "force", 0))).toEqual(["arme_z", "arme_a"]);
+    expect(weapons(equipFor(C, state, "force", 0, "h_b"))).toEqual(["arme_a", "arme_z"]);
+    const started = startMission(C, equipFor(C, state, "force", 0, "h_b"), "c_simple", { heroIds: ["h_b"] }, null, 0, () => 0);
+    if (!started.ok) throw new Error(started.error);
+    expect(weapons(equipFor(C, started.state, "force", 0))).toEqual(["arme_a", "arme_z"]);
+    expect(checkInvariants(C, equipFor(C, state, "agilite", 0))).toEqual([]);
+  });
+
   it("la chance au premier essai reste dans les bornes des règles", () => {
     const report = simulate(C, 3, 3600);
+    expect(Object.keys(report.firstChance).sort()).toEqual(Object.keys(report.launches).sort());
     for (const chance of Object.values(report.firstChance)) {
       expect(chance).toBeGreaterThanOrEqual(C.rules.minChance);
       expect(chance).toBeLessThanOrEqual(C.rules.maxChance);
     }
+    for (const level of Object.values(report.firstLevel)) {
+      expect(level).toBeGreaterThanOrEqual(1);
+      expect(level).toBeLessThanOrEqual(C.rules.maxLevel);
+    }
   });
 
   it("A3 — le niveau des héros ne dépasse jamais le maximum des règles, même sur une très longue partie", () => {
-    const noArc = { ...C, arcs: [], missions: Object.fromEntries(Object.entries(C.missions).filter(([, m]) => m.kind === "contrat")) };
-    const report = simulate(noArc, 11, 20_000);
+    const report = simulate(SIDE_ONLY, 11, 20_000);
     expect(report.seconds).toBeGreaterThanOrEqual(20_000);
-    expect(report.levels).toEqual({ h_a: 5, h_b: 5, h_c: 5 });
+    expect(report.levels).toEqual({ h_a: 5, h_b: 5, h_d: 5 }); // h_c, « bientôt », ne rejoint jamais l'équipe
     expect(Object.values(report.finalState.heroes).every((h) => h.xp === 0)).toBe(true);
   });
 
-  it("le joueur simulé envoie toujours un héros seul, sans bataillon ni consommable, et n'achète rien", () => {
-    const report = simulate(C, 5, 3600);
-    expect(report.finalState.troops).toEqual([]);
-    expect(report.finalState.consumables).toEqual({});
-    expect(report.finalState.troopCaps).toEqual(newGame(C).troopCaps);
-    expect(report.finalState.gold).toBeGreaterThanOrEqual(C.rules.startingGold); // l'or ne fait que s'accumuler
+  it("le joueur simulé fait chaque mission unique une fois au plus, et décide de chaque rencontre", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { finalState, successes } = simulate(C, seed, 3600);
+      for (const mission of Object.values(C.missions)) if (!isRepeatable(mission)) expect(successes[mission.id] ?? 0).toBeLessThanOrEqual(1);
+      expect(pendingEncounters(C, finalState)).toEqual([]);
+      expect(needsStart(finalState)).toBe(false);
+    }
+  });
+
+  it("recruits : le joueur simulé accueille tous les compagnons, ou les refuse tous", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const yes = simulate(SIDE_ONLY, seed, 3600).finalState;
+      expect(Object.keys(yes.heroes).sort()).toEqual(["h_a", "h_b", "h_d"]);
+      expect([yes.flags[encounterFlag("h_b")], yes.flags[encounterFlag("h_d")]]).toEqual(["ruse", "chef"]);
+      const no = simulate(SIDE_ONLY, seed, 3600, { recruits: false }).finalState;
+      expect(Object.keys(no.heroes)).toEqual(["h_a"]);
+      expect([no.flags[encounterFlag("h_b")], no.flags[encounterFlag("h_d")]]).toEqual(["adieu", "bourse"]);
+      expect(checkInvariants(SIDE_ONLY, no)).toEqual([]);
+      // le bataillon verrouillé est débloqué en route, et les missions uniques ne sont faites qu'une fois
+      expect(yes.stats.c_unique.successes).toBe(1);
+    }
   });
 
   it("un héros blessé attend d'avoir récupéré : avec des échecs très coûteux la partie dure plus longtemps, sans se bloquer", () => {
@@ -88,13 +138,14 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
     const itemIds = Object.keys(C.items);
     const troopTypeIds = Object.keys(C.troopTypes);
     const consumableIds = Object.keys(C.consumables);
-    const longest = Math.max(...Object.values(C.missions).map(missionDurationMs));
+    const played = (m: MissionDef): MissionDef[] => [m, ...launchOptions(m).map((o) => effectiveMission(m, o.id))];
+    const longest = Math.max(...Object.values(C.missions).flatMap(played).map(missionDurationMs));
     /** Repos le plus long possible : de 0 PV au seuil de départ, pour le héros le plus lent à récupérer. */
     const restOf = (content: typeof C): number => {
-      const fresh = newGame(content);
+      const fresh = addHero(content, newTeam(content), "h_d", 0);
       return Math.max(...heroIds.map((id) => heroReadyAt(content, { ...fresh, heroes: { ...fresh.heroes, [id]: { ...fresh.heroes[id], hp: 0, hpAt: 0 } } }, id)));
     };
-    const counts = { launched: 0, teams: 0, refused: 0, declined: 0, collected: 0, jumpsBack: 0, reloads: 0, storyDone: 0, parallel: 0, recruited: 0, merged: 0, capsRaised: 0, bought: 0, disbanded: 0, wounded: 0 };
+    const counts = { launched: 0, teams: 0, refused: 0, declined: 0, collected: 0, jumpsBack: 0, reloads: 0, storyDone: 0, parallel: 0, recruited: 0, merged: 0, capsRaised: 0, bought: 0, disbanded: 0, wounded: 0, joined: 0, lost: 0, cheated: 0, replayed: 0 };
 
     for (let seed = 1; seed <= 300; seed++) {
       // Une partie sur trois se joue avec des règles dures (échecs coûteux, repos lent) : blessures et
@@ -111,17 +162,40 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
         if (rng() < 0.05) return pick<string | null>(["zzz", null, ...options]);
         return options.length > 0 ? pick(options) : null;
       };
-      let state: GameState = newGame(G);
       let now = 1_800_000_000_000;
       let lastSeen = now;
+      // Une partie sur trois part d'un seul héros ; les autres, d'une équipe déjà réunie.
+      let state: GameState = chooseStart(G, newGame(G), "h_a", now);
+      if (seed % 3 !== 1) state = ["h_b", "h_c"].reduce((s, id) => addHero(G, s, id, now), state);
+      /** Une partie sur cinq bascule en mode triche à un moment quelconque. */
+      const cheatAt = seed % 5 === 0 ? Math.floor(rng() * 150) : -1;
+      /** Une partie sur quatre joue avec les missions dix fois plus courtes. */
+      const timeScale = seed % 4 === 0 ? 0.1 : 1;
 
       for (let step = 0; step < 150; step++) {
+        if (step === cheatAt) {
+          state = cheatMax(G, state, now);
+          counts.cheated += 1;
+        }
+        // Une rencontre se décide tôt ou tard, dans un sens ou dans l'autre ; parfois avec un id faux.
+        if (rng() < 0.2) {
+          const waiting = pendingEncounters(G, state);
+          const encounter = waiting.length > 0 ? pick(waiting).encounter : undefined;
+          const decided = resolveEncounter(G, state, encounter?.heroId ?? pickId(heroIds, "personne"), encounter ? pickId(encounter.options.map((o) => o.id), "zzz") : "zzz", now);
+          if (encounter === undefined) expect(decided.ok).toBe(false);
+          if (decided.ok) {
+            state = decided.state;
+            counts[decided.recruited ? "joined" : "lost"] += 1;
+          }
+        }
         const roll = rng();
         if (roll < 0.3) {
-          let missionId = pickId(missionIds, "fantome");
+          // Le plus souvent une mission ouverte, parfois n'importe laquelle.
+          const open = missionIds.filter((id) => canLaunch(G, state, id));
+          let missionId = pickId(rng() < 0.6 && open.length > 0 ? open : missionIds, "fantome");
           // Une fois sur deux un héros seul (forme d'avant les équipes), sinon une équipe : le plus souvent
           // composée de héros libres, de bataillons au camp et de consommables en stock, parfois au hasard.
-          let party: PartyInput = pickId(heroIds, "personne");
+          let party: PartyInput = pickId(rng() < 0.8 ? Object.keys(state.heroes) : heroIds, "personne");
           if (rng() < 0.5) {
             const some = (list: readonly string[], junk: string, max: number): string[] => {
               const pool = [...list];
@@ -132,14 +206,25 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
               return chosen;
             };
             const sloppy = rng() < 0.15;
-            const freeHeroes = sloppy ? heroIds : heroIds.filter((id) => !isHeroBusy(state, id));
+            const freeHeroes = sloppy ? heroIds : Object.keys(state.heroes).filter((id) => !isHeroBusy(state, id));
             const idle = state.troops.filter((t) => sloppy || !isTroopBusy(state, t.id)).map((t) => t.id);
             const stocked = sloppy ? consumableIds : Object.keys(state.consumables);
             party = { heroIds: some(freeHeroes, "personne", 3), troopIds: some(idle, "t999", 2), consumableIds: some(stocked, "fantome", 2) };
             if (rng() < 0.7) missionId = "c_equipe";
           }
-          const started = startMission(G, state, missionId, party, pickOption(missionId), now, rng);
+          // Une rencontre ouverte tente le joueur (sinon elles seraient trop rares pour ce test).
+          const meeting = open.find((id) => G.missions[id].encounter !== undefined && !isCheating(state));
+          if (meeting !== undefined && rng() < 0.5) {
+            missionId = meeting;
+            party = pick(Object.keys(state.heroes));
+          }
+          const alreadyDone = G.missions[missionId] !== undefined && !isRepeatable(G.missions[missionId]) && (state.stats[missionId]?.successes ?? 0) > 0;
+          const started = startMission(G, state, missionId, party, pickOption(missionId), now, rng, timeScale);
           if (started.ok) {
+            if (alreadyDone) {
+              expect(isCheating(state)).toBe(true); // sans triche, une mission unique réussie ne repart jamais
+              counts.replayed += 1;
+            }
             state = started.state;
             counts.launched += 1;
             if (started.instance.heroIds.length + started.instance.troopIds.length + started.instance.consumableIds.length > 1) counts.teams += 1;
@@ -209,7 +294,7 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
           counts.jumpsBack += 1;
         } else {
           const loaded = loadSave(G, serializeSave(state, lastSeen), lastSeen);
-          expect(loaded.origin).toBe("v3");
+          expect(loaded.origin).toBe("v4");
           expect(loaded.repairs).toEqual([]);
           expect(loaded.state).toEqual(state);
           state = loaded.state;
@@ -226,10 +311,10 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
           if (m.status !== "in_progress") continue;
           // jamais « lancée dans le futur », jamais plus d'attente que la durée de la mission
           expect(m.startTime).toBeLessThanOrEqual(now);
-          expect(m.endTime - now).toBeLessThanOrEqual(missionDurationMs(G.missions[m.missionId]));
+          expect(m.endTime - now).toBeLessThanOrEqual(missionDurationMs(effectiveMission(G.missions[m.missionId], m.optionId)));
         }
         // jamais de héros blessé au-delà du repos prévu, quels que soient les sauts d'horloge
-        for (const heroId of heroIds) {
+        for (const heroId of Object.keys(state.heroes)) {
           if (!isHeroBusy(state, heroId)) expect(heroReadyAt(G, state, heroId) - now).toBeLessThanOrEqual(longestRest);
         }
       }
@@ -247,7 +332,7 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
       // ... et après le plus long repos, plus personne n'est blessé.
       now += longestRest;
       state = tickMissions(reconcileClock(state, lastSeen, now), now);
-      expect(heroIds.some((id) => isHeroWounded(G, state, id, now))).toBe(false);
+      expect(Object.keys(state.heroes).some((id) => isHeroWounded(G, state, id, now))).toBe(false);
       if ((state.stats.h1?.successes ?? 0) > 0) counts.storyDone += 1;
     }
 
@@ -268,11 +353,15 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
     expect(counts.bought).toBeGreaterThan(MIN.bought);
     expect(counts.disbanded).toBeGreaterThan(MIN.disbanded);
     expect(counts.wounded).toBeGreaterThan(MIN.wounded);
+    expect(counts.joined).toBeGreaterThan(MIN.joined);
+    expect(counts.lost).toBeGreaterThan(MIN.lost);
+    expect(counts.cheated).toBe(60);
+    expect(counts.replayed).toBeGreaterThan(MIN.replayed);
   });
 });
 
 /** Seuils planchers (environ la moitié des valeurs observées) : ils échouent si une branche n'est plus exercée. */
 const MIN = {
-  launched: 1300, refused: 5000, declined: 50, collected: 1100, jumpsBack: 1500, reloads: 1500, storyDone: 35, parallel: 400,
-  teams: 550, recruited: 270, merged: 8, capsRaised: 60, bought: 270, disbanded: 10, wounded: 80,
+  launched: 1300, refused: 5000, declined: 39, collected: 1100, jumpsBack: 1500, reloads: 1500, storyDone: 70, parallel: 280,
+  teams: 450, recruited: 230, merged: 4, capsRaised: 32, bought: 270, disbanded: 9, wounded: 95, joined: 12, lost: 8, replayed: 27,
 };

@@ -2,14 +2,18 @@
 // stockage en mémoire, horloge, hasard et minuteur simulés, faux expo-notifications écrit à la main.
 // C'est exactement l'assemblage que src/state/store.ts instancie avec les vraies dépendances.
 import { content as realContent } from "../data";
-import { FIXTURE } from "../game/__fixtures__/content";
+import { FIXTURE, newTeam } from "../game/__fixtures__/content";
+import { effectiveMission, missionDurationMs, needsStart, serializeSave } from "../game/engine";
 import { GameContent, GameState } from "../game/types";
 import { chronicleList, tabBadges, unlockLines } from "../screens/shared";
 import { createFakeExpoNotifications } from "../services/__fixtures__/fakeExpoNotifications";
-import { GameEvent, KeyValueStorage, PREFS_KEY, SAVE_KEY } from "./createGameStore";
+import { FAST_MISSIONS_SCALE, GameEvent, KeyValueStorage, PREFS_KEY, SAVE_KEY } from "./createGameStore";
 import { PermissionNotice, createGameRuntime } from "./runtime";
 
 const T0 = 1_800_000_000_000;
+/** Le parcours de test officiel : le camp des gnolls, de nuit, par Pierre. Durée et gains lus dans le contenu réel. */
+const NIGHT = effectiveMission(realContent.missions.bandits_ravin, "nuit");
+const NIGHT_MS = missionDurationMs(NIGHT);
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -31,10 +35,13 @@ interface SetupOptions {
   content?: GameContent;
   /** Permission de notification déjà accordée par le système (sinon : jamais demandée). */
   granted?: boolean;
+  /** Partie d'essai déjà sauvegardée où h_a, h_b et h_c sont réunis (sinon : aucune sauvegarde). */
+  team?: boolean;
 }
 
-function setup({ content = FIXTURE, granted = false }: SetupOptions = {}) {
+function setup({ content = FIXTURE, granted = false, team = false }: SetupOptions = {}) {
   const mem = memoryStorage();
+  if (team) mem.data.set(SAVE_KEY, serializeSave(newTeam(content), T0));
   const clock = { now: T0 };
   const app = { foreground: true };
   const fake = createFakeExpoNotifications({ now: () => clock.now, isForeground: () => app.foreground });
@@ -75,16 +82,16 @@ function setup({ content = FIXTURE, granted = false }: SetupOptions = {}) {
   return { ...mem, clock, app, fake, timers, warnings, boot, elapse, savedState, savedPrefs, runtime: boot() };
 }
 
-describe("D01 — la notification de fin de mission EST programmée (parcours de test officiel, contenu réel)", () => {
+describe("D01 — la notification de fin de mission EST programmée", () => {
   it("au lancement : une notification, à la bonne heure, avec le bon texte, sans attendre aucun rendu", async () => {
     const t = setup({ content: realContent, granted: true });
     await t.runtime.init();
     t.clock.now = T0 + 250;
-    // Missions → « Le camp des gnolls » → « Attaquer de nuit » → Pierre → Lancer (30 s)
+    // Missions → « Le camp des gnolls » → « Attaquer de nuit » → Pierre → Lancer
     const launched = t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
     expect(launched.ok).toBe(true);
     if (!launched.ok) return;
-    expect(launched.instance.endTime).toBe(T0 + 30_250);
+    expect(launched.instance.endTime).toBe(T0 + 250 + NIGHT_MS);
     await t.runtime.idle();
     expect([...t.fake.scheduled.values()]).toEqual([
       {
@@ -94,8 +101,8 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
           body: "Pierre est de retour\u00A0: «\u00A0Le camp des gnolls\u00A0».",
           data: { instanceId: launched.instance.id },
         },
-        // fin à T0 + 30,25 s, arrondie à la seconde supérieure, plus une seconde
-        trigger: { type: "date", date: T0 + 32_000, channelId: "missions" },
+        // la fin tombe un quart de seconde après une seconde ronde : arrondie à la seconde supérieure, plus une seconde
+        trigger: { type: "date", date: T0 + NIGHT_MS + 2000, channelId: "missions" },
       },
     ]);
     expect(t.fake.count("schedule")).toBe(1);
@@ -109,7 +116,7 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
     await t.runtime.idle();
     t.app.foreground = false;
     t.runtime.setForeground(false);
-    t.clock.now = T0 + 45_000;
+    t.clock.now = T0 + NIGHT_MS + 15_000;
     await t.fake.deliverDue();
     expect(t.fake.deliveries).toEqual([{ identifier: "mission:i1", shown: true, behavior: null }]);
     expect(t.fake.presented.get("mission:i1")?.content.body).not.toMatch(/réussi|échec|échou|victoire/i);
@@ -127,13 +134,13 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
     await t.runtime.idle();
     t.app.foreground = false;
     t.runtime.setForeground(false);
-    t.clock.now = T0 + 45_000;
+    t.clock.now = T0 + NIGHT_MS + 15_000;
     await t.fake.deliverDue();
     expect(t.fake.presented.size).toBe(1);
     t.app.foreground = true;
     t.runtime.setForeground(true);
     const result = t.runtime.collectMission("i1");
-    expect(result).toMatchObject({ success: true, xpGained: 20, goldGained: 5 });
+    expect(result).toMatchObject({ success: true, xpGained: NIGHT.xpReward, goldGained: NIGHT.goldReward });
     await t.runtime.idle();
     expect(t.fake.presented.size).toBe(0);
     expect(t.fake.scheduled.size).toBe(0);
@@ -145,7 +152,7 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
     await t.runtime.init();
     t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
     await t.runtime.idle();
-    t.elapse(30); // la mission se termine jeu ouvert ; la notification est prévue une seconde plus tard
+    t.elapse(NIGHT_MS / 1000); // la mission se termine jeu ouvert ; la notification est prévue une seconde plus tard
     expect(t.runtime.collectMission("i1")).not.toBeNull();
     await t.runtime.idle();
     t.clock.now += 10_000;
@@ -154,16 +161,16 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
   });
 
   it("replanifiée après chargement, à la même heure, jamais en double", async () => {
-    const t = setup({ content: realContent, granted: true });
+    const t = setup({ granted: true, team: true });
     await t.runtime.init();
-    t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
-    t.runtime.launchMission("troll_montagne", "chamane", null);
+    t.runtime.launchMission("c_objet", "h_a", null);
+    t.runtime.launchMission("c_choix", "h_b", "doux");
     await t.runtime.idle();
     await t.runtime.store.flush();
     const before = [...t.fake.scheduled.values()];
     expect(before.map((r) => [r.identifier, r.trigger.date])).toEqual([
       ["mission:i1", T0 + 31_000],
-      ["mission:i2", T0 + 61_000],
+      ["mission:i2", T0 + 21_000],
     ]);
 
     t.clock.now = T0 + 5_000;
@@ -176,13 +183,13 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
   });
 
   it("les actions qui ne changent pas les missions ne reprogramment rien", async () => {
-    const t = setup({ content: realContent, granted: true });
+    const t = setup({ granted: true, team: true });
     await t.runtime.init();
-    t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
+    t.runtime.launchMission("c_objet", "h_a", null);
     await t.runtime.idle();
-    expect(t.runtime.declineMission("culte_ombres", "ignorer")).toBe(true);
-    expect(t.runtime.unequip("pierre", "weapon")).toBe(true);
-    expect(t.runtime.equip("pierre", "marteau_fer")).toBe(true);
+    expect(t.runtime.declineMission("c_choix", "refus")).toBe(true);
+    expect(t.runtime.unequip("h_a", "weapon")).toBe(true);
+    expect(t.runtime.equip("h_a", "arme_a")).toBe(true);
     t.elapse(3);
     await t.runtime.idle();
     expect(t.fake.count("schedule")).toBe(1);
@@ -190,17 +197,17 @@ describe("D01 — la notification de fin de mission EST programmée (parcours de
   });
 
   it("trois héros en mission : trois notifications, une par instance", async () => {
-    const t = setup({ content: realContent });
+    const t = setup({ team: true });
     await t.runtime.init();
-    t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
-    t.runtime.launchMission("bandits_ravin", "chamane", "front");
-    t.runtime.launchMission("troll_montagne", "prince", null);
+    t.runtime.launchMission("c_simple", "h_a", null);
+    t.runtime.launchMission("c_simple", "h_b", null);
+    t.runtime.launchMission("c_objet", "h_c", null);
     await t.runtime.idle();
     expect([...t.fake.scheduled.keys()]).toEqual(["mission:i1", "mission:i2", "mission:i3"]);
     expect([...t.fake.scheduled.values()].map((r) => r.content.body)).toEqual([
-      "Pierre est de retour\u00A0: «\u00A0Le camp des gnolls\u00A0».",
-      "La Chamane est de retour\u00A0: «\u00A0Le camp des gnolls\u00A0».",
-      "Le Prince est de retour\u00A0: «\u00A0Le troll des ruines\u00A0».",
+      "Héros A est de retour\u00A0: «\u00A0Contrat simple\u00A0».",
+      "Héros B est de retour\u00A0: «\u00A0Contrat simple\u00A0».",
+      "Le Héros C est de retour\u00A0: «\u00A0Contrat à objet\u00A0».",
     ]);
     expect(t.fake.control.maxInFlight).toBe(1);
   });
@@ -273,7 +280,7 @@ describe("permission : demandée au premier lancement de mission, jamais à froi
   });
 
   it("premier refus (« denied » avant ET après) : la RÉPONSE est annoncée une fois, l'état affiché passe à « denied »", async () => {
-    const t = setup();
+    const t = setup({ team: true });
     const notices: PermissionNotice[] = [];
     t.runtime.onPermissionNotice((notice) => notices.push(notice));
     await t.runtime.init();
@@ -370,7 +377,7 @@ describe("permission : demandée au premier lancement de mission, jamais à froi
   });
 
   it("premier lancement : demandée une fois ; accordée : notée et notifications en place", async () => {
-    const t = setup();
+    const t = setup({ team: true });
     await t.runtime.init();
     t.fake.control.answer = "granted";
     t.runtime.launchMission("c_simple", "h_a", null);
@@ -393,7 +400,7 @@ describe("permission : demandée au premier lancement de mission, jamais à froi
   });
 
   it("fenêtre système laissée ouverte : la notification est programmée sans attendre la réponse", async () => {
-    const t = setup();
+    const t = setup({ team: true });
     await t.runtime.init();
     await t.runtime.idle();
     t.fake.control.hang = (call) => call === "requestPermissions";
@@ -421,7 +428,7 @@ describe("permission : demandée au premier lancement de mission, jamais à froi
   });
 
   it("premier refus, le système pourrait redemander : pas de nouvelle fenêtre automatique, seulement sur demande explicite", async () => {
-    const t = setup();
+    const t = setup({ team: true });
     await t.runtime.init();
     t.fake.control.answer = "denied";
     t.fake.control.canAskAgainAfterDenial = true;
@@ -490,7 +497,7 @@ describe("AppState", () => {
   });
 
   it("premier plan ⇒ tick immédiat (mission terminée pendant l'absence) et replanification complète", async () => {
-    const t = setup({ granted: true });
+    const t = setup({ granted: true, team: true });
     await t.runtime.init();
     t.runtime.launchMission("c_simple", "h_a", null); // 10 s
     t.runtime.launchMission("c_objet", "h_b", null); // 30 s
@@ -514,7 +521,7 @@ describe("AppState", () => {
   });
 
   it("premier plan AVANT la fin d'une lecture lente : aucune notification annulée ni retirée du volet", async () => {
-    const t = setup({ granted: true });
+    const t = setup({ granted: true, team: true });
     await t.runtime.init();
     expect(t.runtime.launchMission("c_simple", "h_a", null).ok).toBe(true);
     await t.runtime.idle();
@@ -716,7 +723,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
   });
 
   it("resetGame : partie neuve, notifications annulées et retirées, préférences remises à zéro sauf la demande de permission", async () => {
-    const t = setup();
+    const t = setup({ team: true });
     await t.runtime.init();
     t.fake.control.answer = "granted";
     t.runtime.launchMission("c_simple", "h_a", null);
@@ -737,40 +744,45 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getState().missions).toEqual([]);
     expect([t.fake.presented.size, t.fake.scheduled.size]).toEqual([0, 0]);
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
     expect(t.timers.size).toBe(0);
   });
 
-  it("sauvegarde illisible : la partie neuve automatique remet aussi les chroniques « lues » à zéro (contenu réel)", async () => {
+  it("sauvegarde illisible : la partie neuve automatique remet aussi les chroniques « lues » à zéro", async () => {
     // L'ancienne partie avait lu deux fiches ; sa sauvegarde est devenue illisible, pas ses préférences.
-    const t = setup({ content: realContent });
+    const t = setup();
     t.data.set(SAVE_KEY, "{pas du json");
-    t.data.set(PREFS_KEY, JSON.stringify({ seenChronicleIds: ["chr_pays_de_pierre", "lieu_route_des_messagers"], notifPermissionAsked: true, notifBannerDismissed: true }));
+    t.data.set(PREFS_KEY, JSON.stringify({ seenChronicleIds: ["lieu_depart", "lieu_cache"], notifPermissionAsked: true, notifBannerDismissed: true }));
     await t.runtime.init();
     await t.runtime.idle();
     expect(t.runtime.store.getLastLoad()?.origin).toBe("corrupt");
     // Comme après « Réinitialiser la partie » : tout repart de zéro, sauf la mémoire de la demande de permission.
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
     const seen = () => t.runtime.prefs.get().seenChronicleIds;
-    const rows = () => chronicleList(realContent, t.runtime.store.getState(), seen()).groups[0].rows;
-    expect(rows()[0]).toMatchObject({ id: "chr_pays_de_pierre", isNew: true });
-    expect(tabBadges(realContent, t.runtime.store.getState(), seen()).story).toEqual({ dot: true, label: "du nouveau à lire" });
+    const rows = () => chronicleList(FIXTURE, t.runtime.store.getState(), seen()).groups[0].rows;
+    expect(rows()[0]).toMatchObject({ id: "lieu_depart", isNew: true });
+    expect(tabBadges(FIXTURE, t.runtime.store.getState(), seen()).story).toEqual({ dot: true, label: "du nouveau à lire" });
 
-    // Le parcours officiel rejoué sur cette partie neuve : la fiche annoncée au Résultat porte bien « Nouveau ».
-    const launched = t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
+    // Première étape rejouée sur cette partie neuve : la fiche annoncée au Résultat porte bien « Nouveau ».
+    const launched = t.runtime.launchMission("h1", "h_a", null);
     if (!launched.ok) throw new Error(launched.error);
-    t.clock.now += 30_000;
+    t.clock.now = launched.instance.endTime;
     t.runtime.store.tick();
     const result = t.runtime.collectMission(launched.instance.id)!;
     await t.runtime.idle();
-    expect(unlockLines(realContent, result.unlocked).map((line) => line.text)).toEqual([
-      "Nouvelle chronique\u00A0: La route des Messagers",
-      "Nouvelle chronique\u00A0: Les gnolls",
-    ]);
-    expect(rows().slice(0, 2).map((row) => [row.id, row.isNew])).toEqual([
-      ["chr_pays_de_pierre", true],
-      ["lieu_route_des_messagers", true],
-    ]);
+    expect(unlockLines(FIXTURE, result.unlocked).map((line) => line.text)).toContain("Nouvelle chronique\u00A0: Lieu caché");
+    expect(rows().map((row) => [row.id, row.isNew])).toEqual([["lieu_depart", true], ["lieu_cache", true]]);
+  });
+
+  it("partie d'un format précédent, non reprise : la première partie v4 remet aussi les préférences de partie à zéro", async () => {
+    const t = setup();
+    t.data.set("lmd_save_v3", "{}");
+    t.data.set(PREFS_KEY, JSON.stringify({ seenChronicleIds: ["lieu_depart"], notifPermissionAsked: true, notifBannerDismissed: true, sound: false }));
+    await t.runtime.init();
+    await t.runtime.idle();
+    expect(t.runtime.store.getLastLoad()?.origin).toBe("new");
+    expect(t.savedPrefs()).toMatchObject({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, sound: false });
+    expect(t.data.get("lmd_save_v3")).toBe("{}");
   });
 
   it("sauvegarde lisible : les chroniques lues le restent au redémarrage (aucune remise à zéro des préférences)", async () => {
@@ -778,19 +790,19 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.init();
     t.runtime.prefs.markChronicleSeen("chr_pays_de_pierre");
     t.runtime.prefs.update({ notifBannerDismissed: true });
-    t.runtime.launchMission("bandits_ravin", "pierre", "nuit"); // une sauvegarde v3 existe désormais
+    t.runtime.launchMission("bandits_ravin", "pierre", "nuit"); // une sauvegarde v4 existe désormais
     await t.runtime.store.flush();
     await t.runtime.idle();
     const again = t.boot();
     await again.init();
     await again.idle();
-    expect(again.store.getLastLoad()?.origin).toBe("v3");
+    expect(again.store.getLastLoad()?.origin).toBe("v4");
     expect(again.prefs.get()).toMatchObject({ seenChronicleIds: ["chr_pays_de_pierre"], notifBannerDismissed: true });
     expect(t.savedPrefs()).toMatchObject({ seenChronicleIds: ["chr_pays_de_pierre"], notifBannerDismissed: true });
   });
 
   it("après une remise à zéro, la première mission (même identifiant i1, même heure de fin) a SA notification", async () => {
-    const t = setup({ granted: true });
+    const t = setup({ granted: true, team: true });
     await t.runtime.init();
     t.runtime.launchMission("c_objet", "h_b", null); // i1, fin à T0 + 30 s
     await t.runtime.idle();
@@ -817,5 +829,55 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     t.runtime.notifications.onTap((id) => taps.push(id));
     t.fake.tap("mission:i1");
     expect(taps).toEqual(["i1"]);
+  });
+});
+
+describe("réglages de développement", () => {
+  it("fastMissions : les missions lancées ensuite durent dix fois moins, notification comprise ; retrouvé au redémarrage", async () => {
+    const t = setup({ granted: true, team: true });
+    await t.runtime.init();
+    const slow = t.runtime.launchMission("c_objet", "h_a", null); // 30 s
+    t.runtime.prefs.update({ fastMissions: true });
+    const quick = t.runtime.launchMission("c_objet", "h_b", null);
+    if (!slow.ok || !quick.ok) throw new Error("lancement refusé");
+    expect(slow.instance.endTime).toBe(T0 + 30_000);
+    expect(quick.instance.endTime).toBe(T0 + 30_000 * FAST_MISSIONS_SCALE);
+    await t.runtime.idle();
+    expect(t.fake.scheduled.get("mission:i2")?.trigger.date).toBe(T0 + 4000);
+    t.elapse(3);
+    expect(t.runtime.collectMission("i2")).toMatchObject({ success: true, xpGained: 30, goldGained: 10 });
+    expect(t.runtime.collectMission("i1")).toBeNull();
+    await t.runtime.store.flush();
+    await t.runtime.idle();
+
+    const again = t.boot();
+    await again.init();
+    expect(again.store.getLastLoad()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(again.prefs.get().fastMissions).toBe(true);
+    const third = again.launchMission("c_simple", "h_c", null);
+    if (!third.ok) throw new Error(third.error);
+    expect(third.instance.endTime - third.instance.startTime).toBe(1000);
+    again.prefs.update({ fastMissions: false });
+    const normal = again.launchMission("c_simple", "h_b", null);
+    if (!normal.ok) throw new Error(normal.error);
+    expect(normal.instance.endTime - normal.instance.startTime).toBe(10_000);
+  });
+
+  it("cheatMax puis redémarrage : la partie trichée est relue telle quelle ; la remise à zéro l'efface", async () => {
+    const t = setup();
+    await t.runtime.init();
+    expect(t.runtime.launchMission("c_objet", "h_a", null).ok).toBe(true);
+    expect(t.runtime.cheatMax()).toBe(true);
+    await t.runtime.store.flush();
+    await t.runtime.idle();
+    const again = t.boot();
+    await again.init();
+    expect(again.store.getLastLoad()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(again.store.getState()).toEqual(t.runtime.store.getState());
+    expect(again.launchMission("h4", "h_a", null)).toEqual({ ok: false, error: "hero_busy" }); // sa mission court toujours
+    await again.resetGame();
+    expect(again.store.getState().flags).toEqual({});
+    expect(needsStart(again.store.getState())).toBe(true);
+    expect(again.chooseStart("h_a")).toBe(true);
   });
 });

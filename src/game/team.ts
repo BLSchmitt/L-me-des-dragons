@@ -3,7 +3,7 @@
 // troupe ou de mission.
 import { durationFactor } from "./consumables";
 import { lookup } from "./lookup";
-import { PowerBreakdown, heroPowerBreakdown } from "./progression";
+import { PowerBreakdown, heroPowerBreakdown } from "./stats";
 import { findTroop, troopPower } from "./troops";
 import {
   AbilityDef,
@@ -77,6 +77,8 @@ export type TeamLine =
   | { kind: "hero"; heroId: HeroId; name: string; amount: number; detail: PowerBreakdown }
   /** Puissance d'un bataillon (effectif et niveau compris). */
   | { kind: "troop"; troopId: string; typeId: TroopTypeId; name: string; amount: number }
+  /** Le meilleur meneur de l'équipe rend les bataillons plus forts. Présent seulement si le bonus est > 0. */
+  | { kind: "leader"; heroId: HeroId; name: string; amount: number }
   /** Capacité d'un participant. `active` faux : elle ne s'applique pas à cette mission (amount 0). */
   | { kind: "ability"; abilityId: AbilityId; name: string; owner: AbilityOwner; amount: number; active: boolean }
   /** Consommable. `amount` = puissance ajoutée (0 pour un effet de durée ou de pertes). */
@@ -87,6 +89,7 @@ export interface TeamPower {
   /** Qui, quoi, combien : héros, puis bataillons, puis capacités (dans l'ordre des participants), puis consommables. */
   lines: TeamLine[];
   heroes: number;
+  /** Bataillons, bonus du meneur compris. */
   troops: number;
   abilities: number;
   consumables: number;
@@ -101,6 +104,12 @@ export function abilityBonus(ability: AbilityDef, mission: MissionDef, heroIds: 
   switch (effect.type) {
     case "vsTrait":
       bonus = Array.isArray(mission.traits) && mission.traits.includes(effect.trait) ? effect.power : 0;
+      break;
+    case "onStat":
+      bonus = mission.stat === effect.stat ? effect.power : 0;
+      break;
+    case "always":
+      bonus = effect.power;
       break;
     case "perTroop":
       bonus = effect.power * troopCount;
@@ -117,8 +126,17 @@ export function abilityBonus(ability: AbilityDef, mission: MissionDef, heroIds: 
 }
 
 /**
- * Puissance d'une équipe sur une mission :
- *   Σ puissance des héros + Σ puissance des bataillons + Σ capacités actives + bonus des consommables.
+ * Capacités acquises par un héros de l'équipe à son niveau actuel.
+ */
+export function unlockedAbilities(content: GameContent, state: GameState, heroId: HeroId): AbilityId[] {
+  const level = lookup(state.heroes, heroId)?.level ?? 0;
+  return (lookup(content.heroes, heroId)?.abilities ?? []).filter((a) => a.level <= level).map((a) => a.abilityId);
+}
+
+/**
+ * Puissance d'une équipe sur une mission, dans la caractéristique que la mission demande
+ * (passer `effectiveMission` pour tenir compte de l'approche choisie) :
+ *   Σ héros + Σ bataillons × (1 + Meneur du meilleur meneur × leadershipPerPoint) + Σ capacités actives + consommables.
  * Chaque capacité de chaque participant est évaluée une fois. Les membres inconnus et les doublons sont
  * ignorés (c'est `checkStart` qui les refuse) : le calcul ne lève jamais.
  */
@@ -136,14 +154,23 @@ export function teamPower(content: GameContent, state: GameState, mission: Missi
   const sums = { heroes: 0, troops: 0, abilities: 0, consumables: 0 };
 
   for (const heroId of heroIds) {
-    const detail = heroPowerBreakdown(content, state, heroId);
+    const detail = heroPowerBreakdown(content, state, heroId, mission.stat);
     lines.push({ kind: "hero", heroId, name: content.heroes[heroId].name, amount: detail.total, detail });
     sums.heroes += detail.total;
   }
   for (const { troop, type } of troops) {
-    const amount = troopPower(content, troop);
+    const amount = troopPower(content, troop, mission.stat);
     lines.push({ kind: "troop", troopId: troop.id, typeId: type.id, name: type.name, amount });
     sums.troops += amount;
+  }
+
+  const leader = heroIds
+    .map((heroId) => ({ heroId, points: heroPowerBreakdown(content, state, heroId, "meneur").total }))
+    .reduce<{ heroId: HeroId; points: number } | null>((best, hero) => (best === null || hero.points > best.points ? hero : best), null);
+  const led = leader ? Math.round(sums.troops * leader.points * content.rules.leadershipPerPoint) : 0;
+  if (leader && Number.isFinite(led) && led > 0) {
+    lines.push({ kind: "leader", heroId: leader.heroId, name: content.heroes[leader.heroId].name, amount: led });
+    sums.troops += led;
   }
 
   const evaluate = (abilityIds: readonly AbilityId[] | undefined, owner: AbilityOwner) => {
@@ -157,7 +184,7 @@ export function teamPower(content: GameContent, state: GameState, mission: Missi
   };
   for (const heroId of heroIds) {
     const def = content.heroes[heroId];
-    evaluate(def.abilities, { kind: "hero", id: heroId, name: def.name });
+    evaluate(unlockedAbilities(content, state, heroId), { kind: "hero", id: heroId, name: def.name });
   }
   for (const { troop, type } of troops) evaluate(type.abilities, { kind: "troop", id: troop.id, name: type.name });
 

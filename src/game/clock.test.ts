@@ -1,7 +1,6 @@
-import { FIXTURE } from "./__fixtures__/content";
+import { FIXTURE, newTeam } from "./__fixtures__/content";
 import { CLOCK_TOLERANCE_MS, reconcileClock } from "./clock";
 import { tickMissions } from "./missions";
-import { newGame } from "./save";
 import { seededRng } from "./simulate";
 import { GameState, MissionInstance } from "./types";
 
@@ -11,7 +10,7 @@ const DAY = 86_400_000;
 function withInstances(...instances: Partial<MissionInstance>[]): GameState {
   const heroIds = ["h_a", "h_b", "h_c"];
   return {
-    ...newGame(FIXTURE),
+    ...newTeam(FIXTURE),
     missions: instances.map((over, i) => ({
       id: `i${i + 1}`,
       missionId: "c_simple",

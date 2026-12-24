@@ -1,10 +1,11 @@
 // Garde-fous de développement : intégrité du CONTENU, invariants de l'ÉTAT, atteignabilité de l'HISTOIRE.
 // Utilisés par les tests. Chaque fonction renvoie une liste de problèmes (vide = OK).
-import { applyEffects, evalCondition } from "./conditions";
+import { addHero, startingHeroes, startingInventory, writableFlags } from "./companions";
+import { START_FLAG, applyEffects, encounterFlag, evalCondition, isCheating } from "./conditions";
 import { lookup } from "./lookup";
 import { canHeroUse, heroMaxHp, isMaxLevel, ownedCopies, xpForLevel } from "./progression";
-import { newGame, startingInventory } from "./save";
-import { findOption, instanceHeroIds, isRepeatable, missionStatus } from "./story";
+import { newGame } from "./save";
+import { effectiveMission, findOption, instanceHeroIds, isRepeatable, missionStatus } from "./story";
 import { isTroopMaxLevel } from "./troops";
 import {
   AbilityId,
@@ -18,6 +19,8 @@ import {
   MissionId,
   Origin,
   RARITIES,
+  STATS,
+  Stats,
 } from "./types";
 
 const ID_FORMAT = /^[a-z][a-z0-9_]*$/;
@@ -40,11 +43,12 @@ function allConditions(content: GameContent): [string, Condition | undefined][] 
   return [
     ...Object.values(content.chronicles).map((c): [string, Condition | undefined] => [`chronique ${c.id}`, c.revealedWhen]),
     ...Object.values(content.missions).map((m): [string, Condition | undefined] => [`mission ${m.id}`, m.requires]),
+    ...Object.values(content.troopTypes).map((t): [string, Condition | undefined] => [`troupe ${t.id}`, t.requires]),
   ];
 }
 
 function missionEffects(mission: MissionDef): Effect[] {
-  return [...(mission.onSuccess ?? []), ...(mission.choice?.options ?? []).flatMap((o) => o.effects ?? [])];
+  return [...(mission.onSuccess ?? []), ...(mission.choice?.options ?? []).flatMap((o) => o.effects ?? []), ...(mission.encounter?.options ?? []).flatMap((o) => o.effects ?? [])];
 }
 
 function originProblem(origin: Origin | undefined): string | null {
@@ -63,10 +67,12 @@ export function validateContent(content: GameContent): string[] {
 
   // --- Règles d'équilibrage
   const rules = content.rules;
-  check(Number.isFinite(rules.powerPerLevel) && rules.powerPerLevel >= 0, "règles : powerPerLevel doit être ≥ 0");
+  check(Number.isFinite(rules.leadershipPerPoint) && rules.leadershipPerPoint >= 0, "règles : leadershipPerPoint doit être ≥ 0");
   check(Number.isInteger(rules.maxLevel) && rules.maxLevel >= 1, "règles : maxLevel doit être un entier ≥ 1");
   check(Number.isInteger(rules.xpPerLevel) && rules.xpPerLevel >= 1, "règles : xpPerLevel doit être un entier ≥ 1");
+  check(rules.xpRise === undefined || (Number.isInteger(rules.xpRise) && rules.xpRise >= 0), "règles : xpRise doit être un entier ≥ 0");
   check(Number.isFinite(rules.failureXpDivisor) && rules.failureXpDivisor >= 1, "règles : failureXpDivisor doit être ≥ 1");
+  check(rules.goldPerExtraXp === undefined || (Number.isFinite(rules.goldPerExtraXp) && rules.goldPerExtraXp >= 0), "règles : goldPerExtraXp doit être ≥ 0");
   check(
     Number.isFinite(rules.minChance) && Number.isFinite(rules.maxChance) && rules.minChance >= 0 && rules.maxChance <= 1 && rules.minChance <= rules.maxChance && rules.maxChance > 0,
     "règles : il faut 0 ≤ minChance ≤ maxChance ≤ 1 (et maxChance > 0)"
@@ -108,7 +114,14 @@ export function validateContent(content: GameContent): string[] {
       if (origin) problems.push(`${label} ${key} : ${origin}`);
     }
   }
-  check(Object.keys(content.heroes).length > 0, "aucun héros");
+  check(startingHeroes(content).length > 0, "aucun héros jouable au départ");
+  /** Quatre caractéristiques, toutes ≥ 0, dont une au moins > 0. */
+  const checkStats = (owner: string, stats: Partial<Stats> | undefined, complete: boolean) => {
+    const values = STATS.map((stat) => stats?.[stat]);
+    check(!!stats && (!complete || values.every((v) => v !== undefined)), `${owner} : caractéristiques incomplètes`);
+    check(values.every((v) => v === undefined || (Number.isFinite(v) && v >= 0)), `${owner} : caractéristique négative ou illisible`);
+    check(values.some((v) => v !== undefined && v > 0), `${owner} : aucune caractéristique`);
+  };
   /** Liste de capacités : toutes connues, sans doublon. */
   const checkAbilities = (owner: string, abilityIds: AbilityId[]) => {
     check(Array.isArray(abilityIds), `${owner} : liste de capacités absente`);
@@ -119,9 +132,20 @@ export function validateContent(content: GameContent): string[] {
 
   for (const hero of Object.values(content.heroes)) {
     check(hero.name.trim() !== "", `héros ${hero.id} : nom vide`);
-    check(hero.basePower > 0, `héros ${hero.id} : basePower doit être > 0`);
+    check(hero.description.trim() !== "", `héros ${hero.id} : description vide`);
+    check(["depart", "bientot", "compagnon"].includes(hero.role), `héros ${hero.id} : rôle inconnu`);
+    checkStats(`héros ${hero.id}`, hero.stats, true);
+    checkStats(`héros ${hero.id} (croissance)`, hero.growth, true);
+    const met = Object.values(content.missions).filter((m) => m.encounter?.heroId === hero.id).length;
+    check(met === (hero.role === "compagnon" ? 1 : 0), `héros ${hero.id} : un compagnon se rencontre dans exactement une mission (et lui seul)`);
     check(Number.isInteger(hero.maxHp) && hero.maxHp > 0, `héros ${hero.id} : maxHp doit être un entier > 0`);
-    checkAbilities(`héros ${hero.id}`, hero.abilities);
+    const abilities = Array.isArray(hero.abilities) ? hero.abilities : [];
+    check(Array.isArray(hero.abilities), `héros ${hero.id} : liste de capacités absente`);
+    checkAbilities(`héros ${hero.id}`, abilities.map((a) => a.abilityId));
+    for (const { abilityId, level } of abilities) {
+      check(Number.isInteger(level) && level >= 1 && level <= rules.maxLevel, `héros ${hero.id} : niveau de ${abilityId} invalide`);
+    }
+    check(abilities.every((a, i) => i === 0 || a.level >= abilities[i - 1].level), `héros ${hero.id} : capacités à ranger par niveau`);
     for (const slot of EQUIPMENT_SLOTS) {
       const itemId = hero.startingEquipment[slot];
       if (itemId === undefined) continue;
@@ -135,7 +159,7 @@ export function validateContent(content: GameContent): string[] {
   for (const item of Object.values(content.items)) {
     check(item.name.trim() !== "", `objet ${item.id} : nom vide`);
     check(EQUIPMENT_SLOTS.includes(item.slot), `objet ${item.id} : emplacement inconnu`);
-    check(Number.isFinite(item.powerBonus) && item.powerBonus >= 0, `objet ${item.id} : bonus invalide`);
+    checkStats(`objet ${item.id}`, item.stats, false);
     check(RARITIES.includes(item.rarity), `objet ${item.id} : rareté inconnue`);
     if (item.exclusiveTo !== undefined) check(!!lookup(content.heroes, item.exclusiveTo), `objet ${item.id} : exclusif à un héros inconnu ${item.exclusiveTo}`);
   }
@@ -155,6 +179,10 @@ export function validateContent(content: GameContent): string[] {
       case "vsTrait":
         check(!!lookup(content.traits, effect.trait), `${owner} : caractéristique inconnue ${effect.trait}`);
         break;
+      case "onStat":
+        check(STATS.includes(effect.stat), `${owner} : caractéristique de héros inconnue ${effect.stat}`);
+        break;
+      case "always":
       case "perTroop":
         break;
       case "withHero":
@@ -174,7 +202,7 @@ export function validateContent(content: GameContent): string[] {
     check(type.emblem.trim() !== "", `${owner} : emblème vide`);
     check(Number.isInteger(type.cost) && type.cost >= 0, `${owner} : le coût doit être un entier ≥ 0`);
     check(Number.isInteger(type.size) && type.size >= 1, `${owner} : l'effectif doit être un entier ≥ 1`);
-    check(Number.isFinite(type.power) && type.power > 0, `${owner} : la puissance doit être > 0`);
+    checkStats(owner, type.stats, true);
     check(Number.isInteger(type.startCap) && type.startCap >= 0, `${owner} : la limite de départ doit être un entier ≥ 0`);
     check(Number.isInteger(type.maxCap) && type.maxCap >= type.startCap, `${owner} : la limite maximale doit être un entier ≥ la limite de départ`);
     checkAbilities(owner, type.abilities);
@@ -216,6 +244,7 @@ export function validateContent(content: GameContent): string[] {
 
   // --- Drapeaux : qui écrit quoi. Règle : une clé à plusieurs valeurs n'est écrite que par les options
   //     d'UNE mission d'histoire (issues exclusives) -> un drapeau posé ne change plus jamais de valeur.
+  const known = writableFlags(content);
   const writers = new Map<string, { value: string; missionId: MissionId; fromOption: boolean }[]>();
   for (const mission of Object.values(content.missions)) {
     const record = (effects: Effect[] | undefined, fromOption: boolean) => {
@@ -233,8 +262,8 @@ export function validateContent(content: GameContent): string[] {
     const exclusive =
       new Set(list.map((w) => w.missionId)).size === 1 &&
       list.every((w) => w.fromOption) &&
-      content.missions[list[0].missionId].kind === "histoire";
-    check(exclusive, `drapeau ${key} : plusieurs valeurs possibles hors des options d'une même mission d'histoire`);
+      !isRepeatable(content.missions[list[0].missionId]);
+    check(exclusive, `drapeau ${key} : plusieurs valeurs possibles hors des options d'une même mission unique`);
   }
 
   for (const [owner, cond] of allConditions(content)) {
@@ -252,11 +281,12 @@ export function validateContent(content: GameContent): string[] {
         check(Number.isInteger(c.atLeast) && c.atLeast >= 1, `${owner} : niveau requis invalide`);
         check(c.atLeast <= rules.maxLevel, `${owner} : niveau requis au-dessus du niveau maximum`);
       }
+      if (c.type === "heroOwned") check(!!lookup(content.heroes, c.heroId), `${owner} : condition sur héros inconnu ${c.heroId}`);
       if (c.type === "flag") {
-        const list = writers.get(c.key);
-        check(!!list, `${owner} : drapeau ${c.key} lu mais jamais écrit`);
-        if (list && c.equals !== undefined) {
-          check(list.some((w) => w.value === c.equals), `${owner} : drapeau ${c.key} n'est jamais mis à "${c.equals}"`);
+        const values = known.get(c.key);
+        check(!!values, `${owner} : drapeau ${c.key} lu mais jamais écrit`);
+        if (values && c.equals !== undefined) {
+          check(values.has(c.equals), `${owner} : drapeau ${c.key} n'est jamais mis à "${c.equals}"`);
         }
       }
       if ((c.type === "all" || c.type === "any") && c.of.length === 0) problems.push(`${owner} : all/any vide`);
@@ -268,6 +298,9 @@ export function validateContent(content: GameContent): string[] {
     const owner = `mission ${mission.id}`;
     check(mission.name.trim() !== "", `${owner} : nom vide`);
     check(mission.kind === "contrat" || mission.kind === "histoire", `${owner} : genre inconnu`);
+    check(!(mission.kind === "histoire" && mission.repeatable), `${owner} : un chapitre ne se refait pas`);
+    check(Number.isInteger(mission.level) && mission.level >= 1 && mission.level <= rules.maxLevel, `${owner} : le niveau doit être un entier de 1 à ${rules.maxLevel}`);
+    check(STATS.includes(mission.stat), `${owner} : caractéristique demandée inconnue`);
     if (mission.locationId !== undefined) {
       const place = content.chronicles[mission.locationId];
       check(!!place, `${owner} : lieu inconnu ${mission.locationId}`);
@@ -314,12 +347,41 @@ export function validateContent(content: GameContent): string[] {
         }
         if (option.decline) {
           check((option.effects ?? []).length === 0, `${owner} / ${option.id} : un refus n'a aucun effet`);
-          check(option.difficultyModifier === undefined, `${owner} / ${option.id} : un refus n'a pas de difficulté`);
+          check(
+            option.difficultyModifier === undefined && option.stat === undefined && option.durationFactor === undefined && option.rewards === undefined,
+            `${owner} / ${option.id} : un refus n'a ni difficulté, ni durée, ni récompense`
+          );
         } else {
-          check(mission.difficulty + (option.difficultyModifier ?? 0) > 0, `${owner} / ${option.id} : difficulté ≤ 0`);
-          // Cadre de la V1 : aucune récompense propre à une option. Une option ne peut que poser un drapeau.
-          check((option.effects ?? []).every((e) => e.type === "setFlag"), `${owner} / ${option.id} : une option ne donne ni or ni objet`);
+          const played = effectiveMission(mission, option.id);
+          check(played.difficulty > 0, `${owner} / ${option.id} : difficulté ≤ 0`);
+          check(STATS.includes(played.stat), `${owner} / ${option.id} : caractéristique demandée inconnue`);
+          check(option.durationFactor === undefined || (Number.isFinite(option.durationFactor) && option.durationFactor > 0), `${owner} / ${option.id} : facteur de durée invalide`);
+          check(played.durationSec <= MAX_MISSION_DURATION_SEC, `${owner} / ${option.id} : durée au-dessus de ${MAX_MISSION_DURATION_SEC} s`);
+          check([played.xpReward, played.goldReward].every((n) => Number.isInteger(n) && n >= 0), `${owner} / ${option.id} : récompense invalide`);
+          if (played.itemReward !== undefined) check(!!lookup(content.items, played.itemReward), `${owner} / ${option.id} : objet inconnu ${played.itemReward}`);
+          // L'or et les objets d'une approche passent par `rewards` : l'écran les annonce avant le départ.
+          check((option.effects ?? []).every((e) => e.type === "setFlag"), `${owner} / ${option.id} : or et objets d'une approche se déclarent dans rewards`);
         }
+      }
+    }
+    if (mission.encounter) {
+      const { encounter } = mission;
+      const met = lookup(content.heroes, encounter.heroId);
+      const who = `${owner} / rencontre`;
+      check(!isRepeatable(mission), `${who} : une rencontre n'arrive que dans une mission unique`);
+      check(met?.role === "compagnon", `${who} : ${encounter.heroId} n'est pas un compagnon`);
+      check(encounter.text.trim() !== "", `${who} : texte vide`);
+      check(Number.isInteger(encounter.level) && encounter.level >= 1 && encounter.level <= rules.maxLevel, `${who} : niveau invalide`);
+      const origin = originProblem(encounter.origin);
+      if (origin) problems.push(`${who} : ${origin}`);
+      check(encounter.options.some((o) => o.recruits) && encounter.options.some((o) => !o.recruits), `${who} : il faut pouvoir accepter ET refuser`);
+      check(new Set(encounter.options.map((o) => o.id)).size === encounter.options.length, `${who} : ids d'options en double`);
+      for (const option of encounter.options) {
+        check(ID_FORMAT.test(option.id), `${who} / ${option.id} : id hors format`);
+        check([option.label, option.description, option.resultText].every((t) => t.trim() !== ""), `${who} / ${option.id} : texte vide`);
+        if (option.recruits) check(option.xp === undefined && (option.effects ?? []).every((e) => e.type === "setFlag"), `${who} / ${option.id} : accueillir un compagnon ne rapporte rien d'autre`);
+        else check((option.xp ?? 0) > 0 || (option.effects ?? []).some((e) => e.type !== "setFlag"), `${who} / ${option.id} : un refus doit rapporter quelque chose`);
+        check(option.recruits || option.bonus === undefined, `${who} / ${option.id} : don sans compagnon`);
       }
     }
     const inArcs = stepsOfArcs.filter((id) => id === mission.id).length;
@@ -355,10 +417,8 @@ export function checkInvariants(content: GameContent, state: GameState): string[
   const check = (ok: boolean, message: string) => {
     if (!ok) problems.push(message);
   };
-  check(
-    Object.keys(state.heroes).sort().join() === Object.keys(content.heroes).sort().join(),
-    "I1 : les héros sauvegardés sont exactement ceux du contenu"
-  );
+  check(Object.keys(state.heroes).length > 0, "I1 : l'équipe a au moins un héros");
+  for (const heroId of Object.keys(state.heroes)) check(!!lookup(content.heroes, heroId), `I1 : héros inconnu ${heroId}`);
   const worn = new Map<string, number>();
   for (const [heroId, hero] of Object.entries(state.heroes)) {
     for (const slot of EQUIPMENT_SLOTS) {
@@ -380,7 +440,7 @@ export function checkInvariants(content: GameContent, state: GameState): string[
     check(Number.isInteger(count) && count >= 1, `I2 : nombre d'exemplaires de ${itemId}`);
   }
   for (const [itemId, count] of worn) check(count <= ownedCopies(state, itemId), `I3 : ${itemId} est porté ${count} fois pour ${ownedCopies(state, itemId)} exemplaire(s)`);
-  for (const [itemId, needed] of Object.entries(startingInventory(content))) {
+  for (const [itemId, needed] of Object.entries(startingInventory(content, Object.keys(state.heroes)))) {
     check(ownedCopies(state, itemId) >= needed, `I2 : objet de départ ${itemId} manquant`);
   }
   for (const [consumableId, count] of Object.entries(state.consumables)) {
@@ -432,7 +492,7 @@ export function checkInvariants(content: GameContent, state: GameState): string[
       );
       if (!isRepeatable(mission)) {
         check(state.missions.filter((x) => x.missionId === m.missionId).length === 1, `I7 : mission unique ${m.missionId} lancée deux fois`);
-        check((state.stats[m.missionId]?.successes ?? 0) === 0, `I7 : mission unique ${m.missionId} déjà réussie et encore en vol`);
+        check(isCheating(state) || (state.stats[m.missionId]?.successes ?? 0) === 0, `I7 : mission unique ${m.missionId} déjà réussie et encore en vol`);
       }
     }
     const seq = /^i(\d+)$/.exec(m.id);
@@ -447,7 +507,8 @@ export function checkInvariants(content: GameContent, state: GameState): string[
 }
 
 /**
- * Explore TOUS les parcours possibles (réussite avec chaque option qui lance la mission) en supposant
+ * Explore TOUS les parcours possibles (réussite avec chaque option qui lance la mission, chaque compagnon
+ * accueilli ou refusé) en supposant
  * que les niveaux requis finissent par être atteints. Un refus ne change rien : il n'est pas exploré.
  * Détecte : mission ou chronique jamais débloquée, culs-de-sac (états d'où un arc ne peut plus être terminé).
  * Seules les missions qui PÈSENT sur les conditions sont déroulées (histoire, contrats cités par une
@@ -469,11 +530,25 @@ export function exploreStory(content: GameContent, levelAssumed: number = conten
   }
   const matters = (mission: MissionDef) =>
     mission.kind === "histoire" ||
+    mission.encounter !== undefined ||
     successCap.has(mission.id) ||
     missionEffects(mission).some((e) => e.type === "setFlag" && flagsRead.has(e.key));
 
   const start = newGame(content);
   for (const heroId of Object.keys(start.heroes)) start.heroes[heroId] = { ...start.heroes[heroId], level: levelAssumed };
+  start.flags = { [START_FLAG]: Object.keys(start.heroes)[0] ?? "" };
+
+  /** Les suites d'une rencontre : le premier choix qui accueille, le premier qui refuse. */
+  const afterEncounter = (state: GameState, mission: MissionDef): GameState[] => {
+    const encounter = mission.encounter;
+    if (!encounter || lookup(state.heroes, encounter.heroId)) return [state];
+    const picks = [encounter.options.find((o) => o.recruits), encounter.options.find((o) => !o.recruits)];
+    return picks.flatMap((option) => {
+      if (!option) return [];
+      const decided = applyEffects(state, [{ type: "setFlag", key: encounterFlag(encounter.heroId), value: option.id }, ...(option.effects ?? [])]);
+      return [option.recruits ? addHero(content, decided, encounter.heroId, 0, levelAssumed) : decided];
+    });
+  };
 
   // Deux états sont équivalents s'ils ont les mêmes réussites utiles et les mêmes drapeaux.
   const keyOf = (s: GameState) =>
@@ -503,14 +578,15 @@ export function exploreStory(content: GameContent, levelAssumed: number = conten
       for (const option of launches) {
         let next = applyEffects(state, mission.onSuccess);
         next = applyEffects(next, option?.effects);
-        next = markSuccess(next, mission.id);
-        const nextKey = keyOf(next);
-        if (nextKey === key) continue;
-        if (!parents.has(nextKey)) parents.set(nextKey, new Set());
-        parents.get(nextKey)!.add(key);
-        if (!states.has(nextKey)) {
-          states.set(nextKey, next);
-          queue.push(nextKey);
+        for (const reached of afterEncounter(markSuccess(next, mission.id), mission)) {
+          const nextKey = keyOf(reached);
+          if (nextKey === key) continue;
+          if (!parents.has(nextKey)) parents.set(nextKey, new Set());
+          parents.get(nextKey)!.add(key);
+          if (!states.has(nextKey)) {
+            states.set(nextKey, reached);
+            queue.push(nextKey);
+          }
         }
       }
     }
@@ -541,7 +617,7 @@ export function exploreStory(content: GameContent, levelAssumed: number = conten
 export interface ContentElement {
   /**
    * heros:<id> | objet:<id> | chronique:<id> | mission:<id> | option:<missionId>/<optionId> | arc:<id>
-   * | caracteristique:<id> | capacite:<id> | troupe:<id> | consommable:<id> | decor:<id> | regle:<nom>
+   * | rencontre:<heroId> | caracteristique:<id> | capacite:<id> | troupe:<id> | consommable:<id> | decor:<id> | regle:<nom>
    */
   ref: string;
   label: string;
@@ -566,6 +642,8 @@ export function contentElements(content: GameContent): ContentElement[] {
         origin: option.origin,
       });
     }
+    const met = mission.encounter;
+    if (met) elements.push({ ref: `rencontre:${met.heroId}`, label: `mission ${mission.id} / rencontre de ${met.heroId}`, origin: met.origin });
   }
   for (const arc of content.arcs) elements.push({ ref: `arc:${arc.id}`, label: `arc ${arc.id} « ${arc.title} »`, origin: arc.origin });
   for (const trait of Object.values(content.traits)) {

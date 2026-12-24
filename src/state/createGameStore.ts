@@ -1,6 +1,7 @@
 // Store du jeu SANS dépendance React Native : le contenu, le stockage, l'horloge et le hasard sont injectés.
 // L'application n'a plus qu'à câbler AsyncStorage, Date.now, Math.random et useSyncExternalStore.
 // Aucune méthode ne lève d'exception : une action interdite renvoie un résultat d'échec.
+import { EncounterResult, cheatMax, chooseStart, resolveEncounter } from "../game/companions";
 import { reconcileClock } from "../game/clock";
 import { buyConsumable } from "../game/consumables";
 import { collectMission, declineMission, startMission, tickMissions } from "../game/missions";
@@ -11,6 +12,7 @@ import {
   BuyError,
   CapUpgradeError,
   ConsumableId,
+  EncounterError,
   EquipmentSlot,
   GameContent,
   GameState,
@@ -29,15 +31,15 @@ import {
 } from "../game/types";
 import { createPersistQueue } from "./persistQueue";
 
-/** Sauvegarde au format v3 (lot « Équipes »). */
-export const SAVE_KEY = "lmd_save_v3";
-/** Sauvegarde v2 (Fondations, Jalon 1) : lue une seule fois pour migrer, JAMAIS supprimée ni réécrite. */
-export const LEGACY_SAVE_KEY_V2 = "lmd_save_v2";
-/** Ancienne sauvegarde (Jalon 0) : lue une seule fois pour migrer, JAMAIS supprimée ni réécrite. */
-export const LEGACY_SAVE_KEY_V1 = "lmd_save_v1";
+/**
+ * Sauvegarde au format v4 (départ avec un seul héros, missions uniques). Les parties des versions
+ * précédentes (`lmd_save_v3`, `lmd_save_v2`, `lmd_save_v1`) ne sont pas reprises : elles ne sont ni lues,
+ * ni réécrites, ni supprimées.
+ */
+export const SAVE_KEY = "lmd_save_v4";
 /**
  * Copie du texte lu, faite avant toute réécriture qui perdrait des données : sauvegarde illisible, ou
- * sauvegarde v3 lisible mais « réparée » (ce que la réparation retire reste ainsi récupérable).
+ * sauvegarde v4 lisible mais « réparée » (ce que la réparation retire reste ainsi récupérable).
  */
 export const CORRUPT_BACKUP_KEY = "lmd_save_corrupt";
 /** Préférences de l'application (non gérées par ce store ; la clé est déclarée ici pour être unique). */
@@ -54,7 +56,12 @@ export interface StoreDeps {
   storage: KeyValueStorage;
   now: () => number;
   rng: () => number;
+  /** Multiplie la durée des missions au lancement (réglage de développement). Défaut 1. */
+  timeScale?: () => number;
 }
+
+/** Durée des missions avec le réglage de développement « 10 fois plus courtes ». */
+export const FAST_MISSIONS_SCALE = 0.1;
 
 /** loading = lecture en cours ; ready = partie chargée ; error = lecture (ou copie de secours) impossible, rien n'a été écrit. */
 export type Hydration = "loading" | "ready" | "error";
@@ -72,6 +79,10 @@ export type RecruitOutcome = { ok: true; troop: TroopState } | { ok: false; erro
 export type MergeOutcome = { ok: true; troop: TroopState } | { ok: false; error: MergeError | NotHydrated };
 /** `cap` : la nouvelle limite ; `price` : l'or dépensé. */
 export type CapUpgradeOutcome = { ok: true; cap: number; price: number } | { ok: false; error: CapUpgradeError | NotHydrated };
+/** Tout ce que la décision a donné (voir `EncounterResult`), sans l'état. */
+export type EncounterOutcome =
+  | Omit<Extract<EncounterResult, { ok: true }>, "state">
+  | { ok: false; error: EncounterError | NotHydrated };
 /** `count` : le stock après l'achat. */
 export type BuyOutcome = { ok: true; count: number } | { ok: false; error: BuyError | NotHydrated };
 
@@ -103,7 +114,7 @@ export interface GameStore {
   /** Événements du jeu, émis APRÈS la mise à jour de l'état. */
   onEvent(listener: (event: GameEvent, state: GameState) => void): () => void;
   /**
-   * Lit, migre, assainit, recale l'horloge. Idempotent (même promesse). Ne rejette jamais.
+   * Lit, assainit, recale l'horloge. Idempotent (même promesse). Ne rejette jamais.
    * Renvoie null si la LECTURE échoue (hydratation « error », rien n'est écrit) ; un nouvel appel réessaie.
    */
   load(): Promise<LoadResult | null>;
@@ -130,13 +141,19 @@ export interface GameStore {
   upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome;
   /** Achète un exemplaire d'un consommable. Ne lève jamais. */
   buyConsumable(consumableId: ConsumableId): BuyOutcome;
+  /** Choisit le personnage de départ (une seule fois par partie). true si le choix est enregistré. */
+  chooseStart(heroId: HeroId): boolean;
+  /** Décide d'une rencontre, définitivement. Ne lève jamais. */
+  resolveEncounter(heroId: HeroId, optionId: OptionId): EncounterOutcome;
+  /** Outil de développement : tout au maximum (voir `cheatMax`). true si l'état a changé. */
+  cheatMax(): boolean;
   /** Écrit l'heure courante et attend la fin des écritures (passage de l'application en arrière-plan). */
   flush(): Promise<void>;
-  /** Repart d'une partie neuve, écrite sous la clé v3. Les anciennes sauvegardes (v2, v1) ne sont jamais touchées. */
+  /** Repart d'une partie neuve, écrite sous la clé v4. Les anciennes sauvegardes ne sont jamais touchées. */
   reset(): Promise<void>;
 }
 
-export function createGameStore({ content, storage, now, rng }: StoreDeps): GameStore {
+export function createGameStore({ content, storage, now, rng, timeScale = () => 1 }: StoreDeps): GameStore {
   let state: GameState = newGame(content);
   let hydration: Hydration = "loading";
   let lastSeenAt: number | null = null;
@@ -228,10 +245,6 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
     let raw: string | null;
     try {
       raw = await storage.getItem(SAVE_KEY);
-      // Une ancienne sauvegarde n'est lue que si la nouvelle n'existe pas encore (donc une seule fois) :
-      // la v2 d'abord, la v1 seulement s'il n'y a pas de v2.
-      if (raw === null) raw = await storage.getItem(LEGACY_SAVE_KEY_V2);
-      if (raw === null) raw = await storage.getItem(LEGACY_SAVE_KEY_V1);
     } catch {
       return fail();
     }
@@ -239,9 +252,8 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
 
     const t = now();
     const result = loadSave(content, raw, t);
-    // Sauvegarde illisible, ou v3 réparée : dans les deux cas la réécriture perdrait ce qui a été lu.
-    // (Une v2 ou une v1 n'a pas besoin de copie : sa clé n'est jamais réécrite.)
-    const lossy = result.origin === "corrupt" || (result.origin === "v3" && result.repairs.length > 0);
+    // Sauvegarde illisible ou réparée : dans les deux cas la réécriture perdrait ce qui a été lu.
+    const lossy = result.origin === "corrupt" || (result.origin === "v4" && result.repairs.length > 0);
     if (lossy && raw !== null) {
       // Copie de secours AVANT toute réécriture ; si elle échoue, on n'écrase rien.
       try {
@@ -255,7 +267,7 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
     lastSeenAt = t;
     lastLoad = result;
     hydration = "ready";
-    if (result.origin !== "v3" || result.repairs.length > 0) persist();
+    if (result.origin !== "v4" || result.repairs.length > 0) persist();
     emit();
     emitEvent({ type: "hydrated", origin: result.origin, repairs: result.repairs });
     return result;
@@ -287,7 +299,7 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
     launchMission(missionId, party, optionId) {
       if (hydration !== "ready") return { ok: false, error: "locked", notHydrated: true };
       const t = tick();
-      const started = startMission(content, state, missionId, party, optionId, t, rng);
+      const started = startMission(content, state, missionId, party, optionId, t, rng, timeScale());
       if (!started.ok) return { ok: false, error: started.error };
       commit(started.state);
       emitEvent({ type: "launched", instance: started.instance });
@@ -344,6 +356,24 @@ export function createGameStore({ content, storage, now, rng }: StoreDeps): Game
       if (!bought.ok) return { ok: false, error: bought.error };
       commit(bought.state);
       return { ok: true, count: bought.count };
+    },
+    chooseStart(heroId) {
+      if (hydration !== "ready") return false;
+      return commit(chooseStart(content, state, heroId, tick()));
+    },
+    resolveEncounter(heroId, optionId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const t = tick();
+      const decided = resolveEncounter(content, state, heroId, optionId, t);
+      if (!decided.ok) return { ok: false, error: decided.error };
+      const { state: decidedState, ...outcome } = decided;
+      commit(decidedState);
+      return outcome;
+    },
+    cheatMax() {
+      if (hydration !== "ready") return false;
+      const t = tick();
+      return commit(cheatMax(content, state, t));
     },
     async flush() {
       if (hydration !== "ready") return;

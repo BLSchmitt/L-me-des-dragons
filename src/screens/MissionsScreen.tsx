@@ -1,34 +1,34 @@
-// Onglet Missions : la liste des contrats (et, à partir du Jalon 2, le rappel du prochain chapitre).
-// Tout ce qui est affiché est DÉRIVÉ par le moteur (statut, chance, compteurs) : aucun calcul de jeu ici.
-// Seules les lignes « En cours » s'abonnent au battement d'une seconde (décompte).
-import React from "react";
-import type { Ref } from "react";
+// Onglet Missions : la quête principale en grand, puis les missions secondaires, à portée d'abord.
+// Le rangement et tout ce qui est affiché viennent de `missionBoard` et `missionOffer` : aucun calcul de jeu ici.
+// Une seule règle visuelle : plus une mission compte maintenant, plus sa carte est grande.
+import React, { useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AppHeader, AppText, Card, Chest, EmptyState, Icon, SceneBanner, ScreenFrame, SectionHeader, isSceneName } from "../components";
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
-import {
-  activeInstancesOfMission,
-  arcSteps,
-  chanceBand,
-  formatChance,
-  formatCountdown,
-  formatDuration,
-  lookup,
-  missionChest,
-} from "../game/engine";
+import { activeInstancesOfMission, chanceBand, formatChance, formatCountdown, lookup, missionStatus } from "../game/engine";
 import type { GameState, MissionDef, MissionInstance } from "../game/engine";
 import { useNavActions } from "../nav";
+import { playSound } from "../services/gameSound";
 import { useGame, useNow } from "../state/store";
-import { chanceBand as chanceBandLook, color, rarity as rarityLook, size, space } from "../theme";
-import { bestChance, contractList, contractSpokenLabel, instanceRemainingMs, lockReason, lockedContractSpokenLabel } from "./shared";
+import { border, chanceBand as chanceBandLook, color, rarity as rarityLook, size, space } from "../theme";
+import { LevelDisc, MissionSigns, StatIcons, useTimeScale } from "./missionMarks";
+import { contractSpokenLabel, instanceRemainingMs, lockReason, lockedContractSpokenLabel, missionBoard, missionOffer, missionOverline, soonestInstance } from "./shared";
+import type { MissionOffer } from "./shared";
 
 const NBSP = "\u00A0";
 
-/** Hauteur d'une carte : une demi-douzaine de contrats sur un écran. */
-const CARD_HEIGHT = 104;
-const CHEST_SIZE = 84;
+const HEIGHT = { main: 148, near: 96 } as const;
+const CHEST_SIZE = { main: 112, near: 80, below: 40 } as const;
+
+interface MissionCardProps {
+  mission: MissionDef;
+  state: GameState;
+  heroLevel: number;
+  onOpen: (missionId: string) => void;
+}
 
 /** « 0:24 » — le retour d'une équipe, redessiné chaque seconde. */
 function Countdown({ instance }: { instance: MissionInstance }): React.JSX.Element {
@@ -40,117 +40,194 @@ function Countdown({ instance }: { instance: MissionInstance }): React.JSX.Eleme
   );
 }
 
-/** Un contrat : son décor, son nom, ses adversaires, durée et chance, et le coffre à gagner. */
-function ContractCard({ mission, state, onOpen }: { mission: MissionDef; state: GameState; onOpen: (missionId: string) => void }): React.JSX.Element {
+/** Durée et chance d'une même approche, la chance n'est jamais coupée ; ou le coffre qui attend ; ou le retour de l'équipe partie. */
+function StatusLine({ instances, offer }: { instances: readonly MissionInstance[]; offer: MissionOffer }): React.JSX.Element {
+  if (instances.some((instance) => instance.status === "ready")) {
+    return (
+      <AppText variant="smallStrong" color={color.brass300}>
+        Coffre à ouvrir
+      </AppText>
+    );
+  }
+  const next = soonestInstance(instances);
+  if (next !== undefined) return <Countdown instance={next} />;
+  return (
+    <View style={styles.status}>
+      <AppText variant="smallStrong" color={color.parch100} numberOfLines={1} style={[styles.tabular, styles.shrink]}>
+        {offer.duration}
+      </AppText>
+      {offer.chance !== null && (
+        <AppText variant="smallStrong" color={chanceBandLook[chanceBand(offer.chance)].color} numberOfLines={1} style={[styles.tabular, styles.whole]}>
+          {`${NBSP}· ${formatChance(offer.chance)}`}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+/** Ce que toutes les cartes ouvertes partagent : l'offre, les équipes parties, le libellé lu. */
+function useCard(mission: MissionDef, state: GameState): { offer: MissionOffer; instances: MissionInstance[]; ready: boolean; spoken: string } {
   // Un héros blessé ne part pas tant qu'il n'a pas récupéré : la meilleure chance dépend de l'heure.
   const now = useNow();
+  const timeScale = useTimeScale();
+  const offer = missionOffer(content, state, mission, now, timeScale);
   const instances = activeInstancesOfMission(state, mission.id);
-  const ready = instances.some((instance) => instance.status === "ready");
-  const best = bestChance(content, state, mission, now);
-  const chest = missionChest(content, state, mission);
   const traits = mission.traits.flatMap((id) => lookup(content.traits, id)?.name ?? []);
-  const spoken = [contractSpokenLabel(content, state, mission, now)];
+  const spoken = [contractSpokenLabel(content, state, mission, now, timeScale)];
   if (traits.length > 0) spoken.push(`Adversaires${NBSP}: ${traits.join(", ")}.`);
-  spoken.push(`${rarityLook[chest].label}.`);
+  spoken.push(`${rarityLook[offer.chest].label}.`);
+  return { offer, instances, ready: instances.some((instance) => instance.status === "ready"), spoken: spoken.join(" ") };
+}
 
+const sceneOf = (mission: MissionDef) => (isSceneName(mission.scene) ? mission.scene : "ravin");
+
+/** Quête principale : la plus grande carte, cerclée de cuivre. Un chapitre verrouillé dit ce qui l'ouvre. */
+function MainQuestCard({ mission, state, heroLevel, onOpen }: MissionCardProps): React.JSX.Element {
+  const { offer, instances, ready, spoken } = useCard(mission, state);
+  const locked = missionStatus(content, state, mission.id) === "locked";
   return (
     <Card
       onPress={() => onOpen(mission.id)}
-      accessibilityLabel={spoken.join(" ")}
-      accessibilityHint="Ouvre le détail du contrat"
-      style={[styles.contract, { borderColor: ready ? color.brass500 : color.ink600 }]}
-      testID={`contract-${mission.id}`}
+      accessibilityLabel={`Quête principale. ${locked ? lockedContractSpokenLabel(content, state, mission) : spoken}`}
+      accessibilityHint="Ouvre la fiche du chapitre"
+      style={[styles.bare, styles.main, ready && styles.ready]}
+      testID={`quest-${mission.id}`}
     >
-      <SceneBanner scene={isSceneName(mission.scene) ? mission.scene : "ravin"} height={CARD_HEIGHT} style={styles.scene}>
-        <View style={styles.contractRow}>
-          <View style={styles.fill}>
-            <AppText variant="h3" numberOfLines={1}>
+      <SceneBanner scene={sceneOf(mission)} style={[styles.scene, { minHeight: HEIGHT.main }]}>
+        <View style={styles.row}>
+          <View style={styles.texts}>
+            <View style={styles.signs}>
+              <Icon name="main_quest" size={size.icon} color={color.copper300} />
+              <AppText variant="overline" color={color.copper300} numberOfLines={1} style={styles.shrink}>
+                {missionOverline(content, mission.id)}
+              </AppText>
+            </View>
+            <AppText variant="h2" numberOfLines={2}>
               {mission.name}
             </AppText>
-            {traits.length > 0 && (
-              <AppText variant="small" color={color.parch100} numberOfLines={1}>
-                {traits.join(" · ")}
-              </AppText>
-            )}
-            {ready ? (
-              <AppText variant="smallStrong" color={color.brass300}>
-                Coffre à ouvrir
-              </AppText>
-            ) : instances.length > 0 ? (
-              <Countdown instance={instances[0]} />
-            ) : (
-              <AppText variant="smallStrong" color={color.parch100} style={styles.tabular}>
-                {formatDuration(mission.durationSec)}
-                {best !== null && (
-                  <AppText variant="smallStrong" color={chanceBandLook[chanceBand(best)].color}>
-                    {` · ${formatChance(best)}`}
+            <View style={[styles.signs, !locked && styles.wrap]}>
+              <LevelDisc level={mission.level} heroLevel={heroLevel} small />
+              {locked ? (
+                <>
+                  <Icon name="lock" size={size.iconSmall} color={color.parch300} />
+                  <AppText variant="small" color={color.parch300} numberOfLines={2} style={styles.shrink}>
+                    {lockReason(content, state, mission)}
                   </AppText>
-                )}
-              </AppText>
-            )}
+                </>
+              ) : (
+                <>
+                  <StatIcons stats={offer.stats} />
+                  <StatusLine instances={instances} offer={offer} />
+                </>
+              )}
+            </View>
           </View>
-          <Chest rarity={chest} size={CHEST_SIZE} idle={ready} />
+          <Chest rarity={offer.chest} size={CHEST_SIZE.main} idle={ready} dimmed={locked} />
         </View>
       </SceneBanner>
     </Card>
   );
 }
 
-function LockedContractCard({ mission, state }: { mission: MissionDef; state: GameState }): React.JSX.Element {
+/** Mission secondaire à portée : son décor, son niveau, ses signes et son coffre. */
+function MissionCard({ mission, state, heroLevel, onOpen }: MissionCardProps): React.JSX.Element {
+  const { offer, instances, ready, spoken } = useCard(mission, state);
   return (
-    <Card variant="locked" accessibilityLabel={lockedContractSpokenLabel(content, state, mission)} testID={`contract-${mission.id}`}>
-      <AppText variant="h3" color={color.parch500} numberOfLines={1}>
-        {mission.name}
-      </AppText>
-      <View style={styles.lockRow}>
-        <Icon name="lock" size={size.iconSmall} color={color.parch500} />
-        <AppText variant="caption" color={color.parch500} style={styles.fill}>
-          {lockReason(content, state, mission)}
-        </AppText>
-      </View>
+    <Card
+      onPress={() => onOpen(mission.id)}
+      accessibilityLabel={spoken}
+      accessibilityHint="Ouvre la fiche de la mission"
+      style={[styles.bare, ready && styles.ready]}
+      testID={`contract-${mission.id}`}
+    >
+      <SceneBanner scene={sceneOf(mission)} style={[styles.scene, { minHeight: HEIGHT.near }]}>
+        <View style={styles.row}>
+          <LevelDisc level={mission.level} heroLevel={heroLevel} />
+          <View style={styles.texts}>
+            <AppText variant="h3" numberOfLines={1}>
+              {mission.name}
+            </AppText>
+            <View style={[styles.signs, styles.wrap]}>
+              <StatIcons stats={offer.stats} />
+              <MissionSigns mission={mission} />
+              <StatusLine instances={instances} offer={offer} />
+            </View>
+          </View>
+          <Chest rarity={offer.chest} size={CHEST_SIZE.near} idle={ready} />
+        </View>
+      </SceneBanner>
     </Card>
   );
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Histoire (Jalon 2) : rien n'est affiché tant que le contenu ne déclare aucun arc
-// ---------------------------------------------------------------------------------------------------
-
-/** Premier chapitre disponible parmi les arcs (numéro = rang dans son arc), ou null. */
-function nextChapter(state: GameState): { number: number; mission: MissionDef } | null {
-  for (const arc of content.arcs) {
-    const steps = arcSteps(content, state, arc.id);
-    const index = steps.findIndex((step) => step.status === "available");
-    if (index >= 0) return { number: index + 1, mission: steps[index].mission };
-  }
-  return null;
+/** Mission d'un niveau plus bas, ou déjà faite : une ligne, sans décor. */
+function SmallMissionCard({ mission, state, heroLevel, onOpen }: MissionCardProps): React.JSX.Element {
+  const { offer, instances, ready, spoken } = useCard(mission, state);
+  return (
+    <Card
+      onPress={() => onOpen(mission.id)}
+      accessibilityLabel={spoken}
+      accessibilityHint="Ouvre la fiche de la mission"
+      style={[styles.small, ready && styles.ready]}
+      testID={`contract-${mission.id}`}
+    >
+      <LevelDisc level={mission.level} heroLevel={heroLevel} small />
+      <View style={styles.fill}>
+        <AppText variant="smallStrong" color={color.parch300} numberOfLines={2}>
+          {mission.name}
+        </AppText>
+        {instances.length > 0 && <StatusLine instances={instances} offer={offer} />}
+      </View>
+      <MissionSigns mission={mission} />
+      <StatIcons stats={offer.stats} />
+      <Chest rarity={offer.chest} size={CHEST_SIZE.below} idle={ready} />
+    </Card>
+  );
 }
 
-function StoryReminder({ state, onOpenStory }: { state: GameState; onOpenStory: () => void }): React.JSX.Element | null {
-  if (content.arcs.length === 0) return null;
-  const chapter = nextChapter(state);
-  if (chapter === null) return null;
-  const title = `Chapitre${NBSP}${chapter.number} — ${chapter.mission.name}`;
+/** Mission verrouillée : ce qui l'ouvre. Sa fiche se consulte quand même. */
+function LockedMissionCard({ mission, state, heroLevel, onOpen }: MissionCardProps): React.JSX.Element {
+  return (
+    <Card
+      variant="locked"
+      onPress={() => onOpen(mission.id)}
+      accessibilityLabel={lockedContractSpokenLabel(content, state, mission)}
+      accessibilityHint="Ouvre la fiche de la mission"
+      style={styles.small}
+      testID={`contract-${mission.id}`}
+    >
+      <LevelDisc level={mission.level} heroLevel={heroLevel} small />
+      <View style={styles.fill}>
+        <AppText variant="bodyStrong" color={color.parch500} numberOfLines={1}>
+          {mission.name}
+        </AppText>
+        <AppText variant="small" color={color.parch500} numberOfLines={2}>
+          {lockReason(content, state, mission)}
+        </AppText>
+      </View>
+      <MissionSigns mission={mission} />
+      <Icon name="lock" size={size.iconSmall} color={color.parch500} />
+    </Card>
+  );
+}
+
+/** Groupes repliés, retenus le temps de la session (l'écran est démonté quand on ouvre une fiche). */
+const foldedGroups = new Set<string>(["Verrouillées"]);
+
+/** Un groupe discret qui se replie d'un appui ; absent s'il est vide. */
+function FoldingGroup({ title, count, children }: { title: string; count: number; children: ReactNode }): React.JSX.Element | null {
+  const [folded, setFolded] = useState(foldedGroups.has(title));
+  if (count === 0) return null;
+  const toggle = (): void => {
+    if (folded) foldedGroups.delete(title);
+    else foldedGroups.add(title);
+    playSound("tap");
+    setFolded(!folded);
+  };
   return (
     <>
-      <SectionHeader title="Histoire" />
-      <Card
-        variant="story"
-        onPress={onOpenStory}
-        accessibilityLabel={`À suivre. ${title}.`}
-        accessibilityHint="Ouvre l'onglet Histoire"
-        testID="missions-story-reminder"
-      >
-        <AppText variant="overline" color={color.copper300}>
-          À suivre
-        </AppText>
-        <AppText variant="h3" numberOfLines={2}>
-          {title}
-        </AppText>
-        <AppText variant="caption" color={color.brass300} style={styles.line}>
-          Voir l'histoire
-        </AppText>
-      </Card>
+      <SectionHeader title={title} count={count} actionLabel={folded ? "Voir" : "Replier"} onAction={toggle} />
+      {!folded && <View style={styles.list}>{children}</View>}
     </>
   );
 }
@@ -166,35 +243,57 @@ export interface MissionsScreenProps {
 
 export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.Element {
   const state = useGame();
-  const { push, selectTab } = useNavActions();
+  const { push } = useNavActions();
+  const board = missionBoard(content, state);
 
-  // Ordre des données ; les contrats verrouillés passent en dernier.
-  const { open, locked } = contractList(content, state);
-  const contractCount = open.length + locked.length;
-
-  const openMission = (missionId: string): void => push({ name: "missionDetail", missionId });
+  const card = {
+    state,
+    heroLevel: board.level,
+    onOpen: (missionId: string): void => {
+      playSound("tap");
+      push({ name: "missionDetail", missionId });
+    },
+  };
+  const nothing = board.main.length + board.near.length + board.below.length + board.locked.length + board.replay.length === 0;
 
   return (
-    <ScreenFrame
-      header={<AppHeader large title="Missions" />}
-      bottomInset={false}
-      scrollRef={scrollRef}
-      testID="missions-screen"
-    >
-      <StoryReminder state={state} onOpenStory={() => selectTab("story")} />
-      <SectionHeader title="Contrats" count={contractCount} />
-      {contractCount === 0 ? (
-        <EmptyState icon="missions" title="Aucun contrat" text="Aucun contrat n'est proposé pour l'instant." />
-      ) : (
-        <View style={styles.list}>
-          {open.map((mission) => (
-            <ContractCard key={mission.id} mission={mission} state={state} onOpen={openMission} />
-          ))}
-          {locked.map((mission) => (
-            <LockedContractCard key={mission.id} mission={mission} state={state} />
-          ))}
-        </View>
+    <ScreenFrame header={<AppHeader large title="Missions" />} bottomInset={false} scrollRef={scrollRef} testID="missions-screen">
+      {nothing && <EmptyState icon="missions" title="Aucune mission" text="Rien à faire pour l'instant." />}
+
+      <View style={styles.list}>
+        {board.main.map((mission) => (
+          <MainQuestCard key={mission.id} mission={mission} {...card} />
+        ))}
+      </View>
+
+      {board.near.length > 0 && (
+        <>
+          <SectionHeader title="Missions secondaires" count={board.near.length} />
+          <View style={styles.list}>
+            {board.near.map((mission) => (
+              <MissionCard key={mission.id} mission={mission} {...card} />
+            ))}
+          </View>
+        </>
       )}
+
+      <FoldingGroup title="Plus faciles" count={board.below.length}>
+        {board.below.map((mission) => (
+          <SmallMissionCard key={mission.id} mission={mission} {...card} />
+        ))}
+      </FoldingGroup>
+
+      <FoldingGroup title="Verrouillées" count={board.locked.length}>
+        {board.locked.map((mission) => (
+          <LockedMissionCard key={mission.id} mission={mission} {...card} />
+        ))}
+      </FoldingGroup>
+
+      <FoldingGroup title="Déjà faites" count={board.replay.length}>
+        {board.replay.map((mission) => (
+          <SmallMissionCard key={mission.id} mission={mission} {...card} />
+        ))}
+      </FoldingGroup>
     </ScreenFrame>
   );
 }
@@ -202,11 +301,20 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
 const styles = StyleSheet.create({
   list: { gap: space.s8 },
   fill: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  whole: { flexShrink: 0 },
+  status: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
   tabular: { fontVariant: ["tabular-nums"] },
-  contract: { padding: 0 },
   // Bord à bord : la carte coupe ce qui dépasse de son rayon.
-  scene: { width: "100%" },
-  contractRow: { flexDirection: "row", alignItems: "center", gap: space.s8 },
-  line: { marginTop: space.s12 },
-  lockRow: { flexDirection: "row", alignItems: "center", gap: space.s8, marginTop: space.s4 },
+  bare: { padding: 0 },
+  // Hauteur minimale : avec un texte agrandi, le décor grandit au lieu de couper le haut de la carte.
+  scene: { width: "100%", height: "auto" },
+  main: { borderColor: color.copper500, borderWidth: border.thick },
+  ready: { borderColor: color.brass500 },
+  row: { flexDirection: "row", alignItems: "center", gap: space.s8 },
+  texts: { flex: 1, gap: space.s4 },
+  signs: { flexDirection: "row", alignItems: "center", gap: space.s8 },
+  // Trop d'icônes pour la largeur : la durée et la chance passent ensemble à la ligne.
+  wrap: { flexWrap: "wrap", rowGap: space.s4 },
+  small: { flexDirection: "row", alignItems: "center", gap: space.s8, minHeight: size.touch, paddingVertical: space.s4, paddingHorizontal: space.s12 },
 });

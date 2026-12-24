@@ -1,0 +1,220 @@
+JEU DE LA MORT — CAHIER DES DÉCISIONS POUR LE DÉVELOPPEMENT
+
+Ce document complète le document de référence Pilier de la tempête.pdf et les décisions de game design prises dans les discussions.
+
+Son objectif est de transmettre à l'IA chargée du développement technique les orientations déjà définies.
+
+1. Concept général
+
+Développer un jeu mobile 2D de fantasy mêlant :
+
+- Gestion d'un groupe de héros et de troupes.
+- Envoi de personnages en missions.
+- Progression des héros et des bataillons.
+- Système de récompenses et de pertes.
+- Narration importante, avec une campagne scénarisée et des quêtes personnelles.
+- Univers illustré, avec une interface reposant largement sur des menus et des illustrations.
+
+Le jeu doit être conçu pour Android et iOS.
+
+Le gameplay repose notamment sur l'envoi de héros et de troupes en mission. Certaines missions utilisent des timers en temps réel : par exemple, une mission de deux heures se termine après deux heures réelles et permet de récupérer ses récompenses.
+
+La narration doit rester au cœur de l'expérience : les missions ne doivent pas être uniquement des mécanismes de farming.
+
+2. Technologies envisagées
+
+Une première recommandation technique a été étudiée :
+
+- React Native + Expo + TypeScript comme solution privilégiée.
+- Flutter (Dart) comme alternative.
+- Unity et Godot ne sont pas privilégiés à ce stade, car le projet repose principalement sur des interfaces, des illustrations et des systèmes de gestion plutôt que sur un gameplay 3D ou une simulation complexe.
+
+React Native + Expo est envisagé pour :
+
+- Faciliter le développement assisté par IA.
+- Permettre le hot reload.
+- Produire des versions Android et iOS.
+- Gérer les notifications et les missions à durée réelle.
+
+Attention : il s'agit d'une orientation technique envisagée, pas d'une décision d'architecture définitivement validée. Il faut vérifier que la solution choisie répond aux besoins réels du jeu.
+
+3. Système de missions
+
+- Une mission nécessite obligatoirement au moins un héros.
+- Il n'est pas possible d'envoyer uniquement des troupes sans héros.
+- Les héros peuvent être accompagnés de bataillons de troupes auxiliaires.
+- Les missions ont des caractéristiques et des exigences différentes.
+- Il n'existe pas encore de limite maximale définitive au nombre total de participants.
+- Les missions peuvent avoir des durées réelles et des récompenses récupérables à leur terme.
+
+La difficulté d'une mission doit être comparée aux capacités et à l'expérience du groupe envoyé.
+
+Les résultats peuvent être :
+
+- Une victoire.
+- Une défaite.
+- Des pertes dans les troupes auxiliaires.
+- Des blessures chez les héros.
+
+Les héros blessés récupèrent après un certain temps. Les membres des troupes auxiliaires qui meurent sont définitivement perdus.
+
+4. Système de bataillons
+
+Les troupes auxiliaires sont organisées en bataillons.
+
+Un bataillon représente une unité complète recrutée par le joueur.
+
+Décision importante : le joueur recrute des bataillons complets, et non des soldats individuels destinés à renforcer progressivement un bataillon existant.
+
+Les bataillons disposent notamment :
+
+- D'un type de troupe.
+- D'un effectif.
+- D'une expérience.
+- D'un niveau.
+- De caractéristiques et de bonus spécifiques.
+- D'une capacité à subir des pertes définitives.
+
+L'effectif représente en partie les points de vie du bataillon.
+
+Exemple :
+
+- Un bataillon possède 10 archers.
+- Après une mission, il subit 3 pertes.
+- Il revient avec 7 archers.
+- Si son effectif tombe à zéro, le bataillon disparaît.
+
+5. Fusion des bataillons
+
+Le système de fusion a été envisagé pour permettre de regrouper des bataillons incomplets.
+
+Exemple :
+
+- Bataillon A : 3 archers.
+- Bataillon B : 4 archers.
+- Fusion : un bataillon de 7 archers.
+
+Cependant, cette fusion ne doit pas être totalement gratuite.
+
+Plusieurs pistes ont été évoquées :
+
+- Une perte de puissance lors de la fusion.
+- Une limitation de fusion selon le niveau ou l'expérience.
+- Une progression du niveau du bataillon fusionné calculée proportionnellement à l'expérience des bataillons d'origine.
+- La possibilité de combiner des types différents, par exemple des archers et des mages pour créer des archers-mages.
+
+Ces règles restent à définir. Ne pas les implémenter comme des mécaniques définitives sans nouvelle validation.
+
+6. Progression des bataillons et création de héros
+
+C'est l'une des mécaniques importantes du projet.
+
+Un bataillon suffisamment expérimenté peut devenir un héros unique.
+
+Chaque bataillon peut ainsi donner naissance à un héros différent.
+
+Lors de cette transformation :
+
+- Le bataillon disparaît.
+- Un nouveau héros est créé.
+- Le héros conserve le bonus que possédait son bataillon.
+- Il obtient des bonus et des capacités spécifiques à son statut de héros.
+- Certains bonus hérités peuvent être améliorés.
+- Son évolution future pourrait dépendre des batailles qu'il a vécues.
+
+L'idée narrative et ludique est que l'expérience accumulée par un bataillon finit par donner naissance à un personnage exceptionnel.
+
+Le niveau exact nécessaire pour cette transformation n'est pas définitivement fixé.
+
+Question encore ouverte : le héros issu d'un bataillon peut-il continuer à remplir le rôle de bataillon, ou occupe-t-il exclusivement un emplacement de héros ?
+
+Il faut conserver cette distinction dans la conception des données afin de ne pas rendre cette évolution difficile à modifier ultérieurement.
+
+7. Synergies entre héros, troupes et missions
+
+Les synergies doivent donner de l'intérêt à la composition des équipes.
+
+Elles peuvent notamment dépendre :
+
+- Du héros choisi.
+- Du type de bataillon.
+- De l'environnement de la mission.
+- Des ennemis rencontrés.
+- De l'expérience et des caractéristiques des troupes.
+
+Exemple : une troupe habituée aux tempêtes pourrait être particulièrement efficace lorsqu'elle accompagne Pierre.
+
+Le Prince possède naturellement des capacités de général qui améliorent les troupes.
+
+Pierre est associé aux pouvoirs du vent, de la foudre et de la tempête.
+
+Ces éléments doivent pouvoir être traduits en bonus de gameplay plutôt que rester uniquement narratifs.
+
+8. Structure narrative ayant un impact sur le développement
+
+La campagne est organisée en trois grands actes :
+
+1. Acte I : culte, démons et préparation de la nécromancie.
+2. Acte II : guerre entre le Sud et le pays principal.
+3. Acte III : résurrection des armées mortes et affrontement contre le Dragon Vengeur.
+
+Le joueur choisit au départ Pierre, la Chamane ou le Prince.
+
+Ce choix détermine le point de départ et la quête personnelle principale.
+
+Les autres protagonistes principaux rejoignent obligatoirement le groupe au cours de la campagne.
+
+Le système narratif doit donc pouvoir gérer :
+
+- Un personnage initial sélectionné.
+- Des événements et dialogues dépendant de ce choix.
+- Des protagonistes recrutés progressivement.
+- Des quêtes personnelles facultatives.
+- Une histoire principale commune.
+
+Il faut éviter de développer trois campagnes entièrement indépendantes.
+
+Une architecture de quêtes et de dialogues fondée sur des conditions, des variables d'état et des événements réutilisables serait préférable.
+
+9. Principes techniques de conception
+
+Le développement doit privilégier une architecture modulaire.
+
+Les systèmes de jeu doivent être suffisamment indépendants pour pouvoir évoluer sans devoir réécrire l'ensemble du projet.
+
+Il faut notamment distinguer :
+
+- Les données des héros.
+- Les données des bataillons.
+- Les effectifs et les pertes.
+- L'expérience et les niveaux.
+- Les bonus et les synergies.
+- Les missions et leurs exigences.
+- Les résultats des missions.
+- Les timers.
+- Les récompenses.
+- La progression narrative et les conditions de déblocage.
+
+Il est important de séparer les données du contenu de leur affichage dans l'interface.
+
+Par exemple, les caractéristiques d'un héros ne doivent pas être directement codées dans un écran particulier. Elles doivent être gérées dans un système centralisé et réutilisable.
+
+Les timers doivent également être conçus de manière robuste : leur progression ne doit pas dépendre du fait que l'application reste ouverte.
+
+Pour un jeu utilisant des missions en temps réel, il faudra réfléchir à la gestion des dates de début et de fin, à la fermeture de l'application, aux notifications et aux éventuelles manipulations de l'horloge du téléphone.
+
+10. Méthode de développement souhaitée
+
+L'IA chargée du développement doit agir comme un véritable développeur et architecte logiciel.
+
+Elle doit :
+
+- Expliquer les choix techniques.
+- Privilégier une architecture simple et évolutive.
+- Éviter la complexité inutile.
+- Anticiper les évolutions futures des systèmes.
+- Développer progressivement, fonctionnalité par fonctionnalité.
+- Ne pas inventer de règles de gameplay non validées.
+- Signaler les décisions de game design manquantes avant d'implémenter des mécaniques qui en dépendent.
+
+Le projet doit être développé de manière à ce que je puisse comprendre son fonctionnement et participer à son évolution, même si l'IA réalise une grande partie du travail de programmation.

@@ -1,13 +1,16 @@
 // Onglet Histoire, segment « Récit », et relecture d'un chapitre : logique pure, sur le contenu réel.
 import { content } from "../data";
-import { collectMission, newGame, startMission, tickMissions } from "../game/engine";
-import type { GameState } from "../game/engine";
+import { collectMission, formatCountdown, newGame, startMission, tickMissions } from "../game/engine";
+import type { GameContent, GameState, MissionDef } from "../game/engine";
 import { chronicleList } from "./shared";
-import { altarsLine, altarsRaised, arcViews, chapterReading, comingHeroes, runningLabel, shownRows, storySegments } from "./storyView";
+import { altarsLine, altarsRaised, arcViews, chapterReading, comingHeroes, runningLabel, shownRows, sideTales, storySegments } from "./storyView";
 
 const NBSP = "\u00A0";
 const T0 = 1_800_000_000_000;
 const IDS = content.arcs[0].missionIds;
+const TOTAL = IDS.length;
+/** Durée du premier chapitre. */
+const FIRST_MS = content.missions[IDS[0]].durationSec * 1000;
 
 function after(successes: Record<string, number>): GameState {
   const stats = Object.fromEntries(Object.entries(successes).map(([id, n]) => [id, { successes: n, failures: 0, declines: 0 }]));
@@ -31,11 +34,11 @@ describe("storySegments", () => {
 describe("arcViews", () => {
   it("partie neuve : le premier à lancer, le deuxième annoncé avec son verrou, les autres « ??? »", () => {
     const arc = pierre(newGame(content));
-    expect(arc).toMatchObject({ title: "Le marteau et la pierre", heroId: "pierre", heroName: "Pierre", counter: `0${NBSP}/${NBSP}7`, done: 0, total: 7 });
+    expect(arc).toMatchObject({ title: "Le marteau et la pierre", heroId: "pierre", heroName: "Pierre", counter: `0${NBSP}/${NBSP}${TOTAL}`, done: 0, total: TOTAL });
     expect(arc.rows.map((row) => [row.number, row.state, row.opens])).toEqual([
       [1, "open", "missionDetail"],
       [2, "next", null],
-      ...[3, 4, 5, 6, 7].map((n) => [n, "hidden", null]),
+      ...IDS.slice(2).map((_, index) => [index + 3, "hidden", null]),
     ]);
     expect(arc.rows[0]).toMatchObject({ detail: "À lancer", spoken: `Chapitre${NBSP}1, ${content.missions[IDS[0]].name}, à lancer.` });
     expect(arc.rows[1].title).toBe(content.missions[IDS[1]].name);
@@ -54,35 +57,47 @@ describe("arcViews", () => {
     }
   });
 
-  it("le verrou nomme ce qui manque VRAIMENT : ici le contrat, plus le chapitre", () => {
-    const row = pierre(after({ [IDS[0]]: 1, [IDS[1]]: 1 })).rows[2];
+  it("le verrou nomme ce qui manque VRAIMENT : ici la mission secondaire, plus le chapitre", () => {
+    const gated: GameContent = {
+      ...content,
+      missions: { ...content.missions, [IDS[1]]: { ...content.missions[IDS[1]], requires: { type: "missionSucceeded", missionId: "bandits_ravin" } } },
+    };
+    const row = arcViews(gated, after({ [IDS[0]]: 1 }))[0].rows[1];
     expect(row.state).toBe("next");
     expect(row.detail).toBe(`Pour continuer${NBSP}: réussir «${NBSP}${content.missions.bandits_ravin.name}${NBSP}».`);
+  });
+
+  it("seulement les récits des héros de l'équipe", () => {
+    const arcs = [...content.arcs, { ...content.arcs[0], id: "arc_chamane", heroId: "chamane" }];
+    const state = newGame(content);
+    expect(arcViews({ ...content, arcs }, state).map((arc) => arc.heroId)).toEqual(["pierre"]);
+    const joined = { ...state, heroes: { ...state.heroes, chamane: state.heroes.pierre } };
+    expect(arcViews({ ...content, arcs }, joined).map((arc) => arc.heroId)).toEqual(["pierre", "chamane"]);
   });
 
   it("en cours, puis résultat à récupérer, puis terminé et relisible", () => {
     const started = startMission(content, newGame(content), IDS[0], "pierre", null, T0, () => 0);
     if (!started.ok) throw new Error(started.error);
     expect(pierre(started.state).rows[0]).toMatchObject({ state: "running", detail: "En cours", opens: "missionDetail" });
-    expect(runningLabel(started.state, IDS[0], T0 + 5_000)).toBe("En cours · 0:15");
+    expect(runningLabel(started.state, IDS[0], T0 + 5_000)).toBe(`En cours · ${formatCountdown(FIRST_MS - 5_000)}`);
 
-    const ready = tickMissions(started.state, T0 + 20_000);
+    const ready = tickMissions(started.state, T0 + FIRST_MS);
     expect(pierre(ready).rows[0]).toMatchObject({ state: "ready", detail: "Coffre à ouvrir", opens: "missionDetail" });
-    expect(runningLabel(ready, IDS[0], T0 + 20_000)).toBeNull();
+    expect(runningLabel(ready, IDS[0], T0 + FIRST_MS)).toBeNull();
 
-    const done = collectMission(content, ready, started.instance.id, T0 + 20_000).state;
+    const done = collectMission(content, ready, started.instance.id, T0 + FIRST_MS).state;
     const arc = pierre(done);
     expect(arc.rows[0]).toMatchObject({ state: "done", opens: "reader", title: content.missions[IDS[0]].name });
     expect(arc.rows[0].detail).toBeUndefined();
     expect(arc.rows[1].state).toBe("open");
-    expect(arc.counter).toBe(`1${NBSP}/${NBSP}7`);
-    expect(arc.spoken).toBe(`Le marteau et la pierre, Pierre, 1${NBSP}chapitre terminé sur 7`);
+    expect(arc.counter).toBe(`1${NBSP}/${NBSP}${TOTAL}`);
+    expect(arc.spoken).toBe(`Le marteau et la pierre, Pierre, 1${NBSP}chapitre terminé sur ${TOTAL}`);
   });
 
-  it("arc terminé : sept chapitres relisibles ; contenu sans arc : rien", () => {
+  it("arc terminé : tous les chapitres relisibles ; contenu sans arc : rien", () => {
     const arc = pierre(after(Object.fromEntries(IDS.map((id) => [id, 1]))));
     expect(arc.rows.every((row) => row.opens === "reader")).toBe(true);
-    expect(arc.counter).toBe(`7${NBSP}/${NBSP}7`);
+    expect(arc.counter).toBe(`${TOTAL}${NBSP}/${NBSP}${TOTAL}`);
     expect(arcViews({ ...content, arcs: [] }, newGame(content))).toEqual([]);
   });
 });
@@ -99,21 +114,60 @@ describe("autels relevés", () => {
 });
 
 describe("comingHeroes", () => {
-  it("les héros sans récit, en une ligne ; null quand tous en ont un", () => {
-    expect(comingHeroes(content)).toEqual({
+  it("les protagonistes annoncés, en une ligne ; jamais un compagnon à rencontrer", () => {
+    const secret = { ...content.heroes.pierre, id: "secret", name: "Le Secret", role: "compagnon" as const };
+    expect(comingHeroes({ ...content, heroes: { ...content.heroes, secret } }, newGame(content))).toEqual({
       heroes: [
         { id: "chamane", name: "La Chamane" },
         { id: "prince", name: "Le Prince" },
       ],
       names: "La Chamane et le Prince",
     });
-    const arcs = Object.keys(content.heroes).map((heroId) => ({ ...content.arcs[0], id: heroId, heroId }));
-    expect(comingHeroes({ ...content, arcs })).toBeNull();
+  });
+
+  it("null quand ils sont tous dans l'équipe", () => {
+    const state = newGame(content);
+    const { pierre: hero } = state.heroes;
+    expect(comingHeroes(content, { ...state, heroes: { pierre: hero, chamane: hero, prince: hero } })).toBeNull();
+  });
+});
+
+describe("missions secondaires à relire", () => {
+  const tale: MissionDef = {
+    ...content.missions.bandits_ravin,
+    id: "essai_unique",
+    name: "Une seule fois",
+    repeatable: false,
+    choice: undefined,
+    intro: undefined,
+    successText: "C'est fait.",
+  };
+  const made: GameContent = {
+    ...content,
+    missions: {
+      ...content.missions,
+      essai_unique: tale,
+      essai_muet: { ...tale, id: "essai_muet", successText: undefined },
+      essai_repetable: { ...tale, id: "essai_repetable", repeatable: true },
+    },
+  };
+
+  it("uniques, réussies et racontées : elles seules", () => {
+    expect(sideTales(made, after({}))).toEqual([]);
+    expect(sideTales(made, after({ essai_unique: 1, essai_muet: 1, essai_repetable: 3, [IDS[0]]: 1 }))).toEqual([
+      { missionId: "essai_unique", title: "Une seule fois" },
+    ]);
+  });
+
+  it("se relisent comme un chapitre, sans introduction si elles n'en ont pas", () => {
+    const reading = chapterReading(made, after({ essai_unique: 1 }), "essai_unique")!;
+    expect(reading).toMatchObject({ title: "Une seule fois", intro: [], outcome: ["C'est fait."] });
+    expect(chapterReading(made, after({ essai_repetable: 1 }), "essai_repetable")).toBeNull();
   });
 });
 
 describe("chapterReading", () => {
-  it("rien ne se lit en avance : chapitre pas réussi, contrat, identifiant inconnu ou absent", () => {
+  it("rien ne se lit en avance : chapitre pas réussi, mission répétable, identifiant inconnu ou absent", () => {
     const fresh = newGame(content);
     expect(chapterReading(content, fresh, IDS[0])).toBeNull();
     expect(chapterReading(content, after({ bandits_ravin: 1 }), "bandits_ravin")).toBeNull();
@@ -130,9 +184,10 @@ describe("chapterReading", () => {
     expect(reading.choice).toBeUndefined();
   });
 
+  // Le dernier chapitre a un choix.
   it.each(["dans_le_tas", "tireurs"])("chapitre à choix : l'option « %s » de la réussite est rappelée, avec son texte", (optionId) => {
-    const id = IDS[6];
-    const before = after(Object.fromEntries(IDS.slice(0, 6).map((step) => [step, 1])));
+    const id = "pierre_07_eleniusos";
+    const before = after(Object.fromEntries(IDS.slice(0, IDS.indexOf(id)).map((step) => [step, 1])));
     const play = (state: GameState, option: string, roll: number, at: number): GameState => {
       const started = startMission(content, state, id, "pierre", option, at, () => roll);
       if (!started.ok) throw new Error(started.error);

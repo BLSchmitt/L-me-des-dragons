@@ -1,7 +1,19 @@
 import { content } from "../data";
-import { newGame, lookup } from "../game/engine";
-import type { GameState, MissionResult } from "../game/engine";
-import { discoveries, extraPagesLine, missionRewards, resultRewards, returnViews, spokenRewardList } from "./chestView";
+import { addHero, encounterFlag, lookup, newGame, resolveEncounter, xpForLevel } from "../game/engine";
+import type { GameContent, GameState, MissionResult } from "../game/engine";
+import {
+  discoveries,
+  encounterPrompt,
+  extraPagesLine,
+  missionRewards,
+  resultRewards,
+  returnViews,
+  someoneLeveled,
+  spokenRewardList,
+  unlockedDiscoveries,
+  xpSteps,
+} from "./chestView";
+import { statGains } from "./statView";
 
 const NBSP = "\u00A0";
 
@@ -12,13 +24,14 @@ function fresh(patch: Partial<GameState> = {}): GameState {
 function resultOf(patch: Partial<MissionResult> = {}): MissionResult {
   return {
     missionId: "bandits_ravin",
-    instanceId: "m1",
     heroId: "pierre",
     optionId: null,
     success: true,
     xpGained: 0,
     goldGained: 0,
     itemsGained: [],
+    duplicateItem: null,
+    leveledUp: false,
     levelBefore: 1,
     levelAfter: 1,
     xpBefore: 0,
@@ -27,9 +40,10 @@ function resultOf(patch: Partial<MissionResult> = {}): MissionResult {
     troops: [],
     consumableIds: [],
     text: null,
-    unlocked: { missionIds: [], chronicleIds: [] },
+    unlocked: { missionIds: [], chronicleIds: [], troopTypeIds: [] },
+    encounterHeroId: null,
     ...patch,
-  } as MissionResult;
+  };
 }
 
 const hero = (patch: Partial<MissionResult["heroes"][number]> = {}): MissionResult["heroes"][number] => ({
@@ -51,6 +65,8 @@ const troop = (patch: Partial<MissionResult["troops"][number]> = {}): MissionRes
   xpGained: 10,
   levelBefore: 1,
   levelAfter: 1,
+  xpBefore: 0,
+  xpAfter: 10,
   countBefore: 10,
   losses: 0,
   countAfter: 10,
@@ -63,10 +79,20 @@ describe("coffre promis", () => {
     const mission = content.missions.bandits_ravin;
     const rewards = missionRewards(content, fresh(), mission);
     expect(rewards.map((r) => r.kind)).toEqual(["item", "gold", "xp"]);
-    expect(rewards[0]).toMatchObject({ itemId: "armure_cuir", rarity: "vert", icon: "armor", detail: "Armure · +2 de puissance" });
+    const item = content.items[mission.itemReward ?? ""];
+    expect(rewards[0]).toMatchObject({ itemId: item.id, rarity: item.rarity, icon: item.slot, name: item.name, gains: statGains(item.stats) });
+    expect(rewards[0].detail).toBe(`Armure · ${rewards[0].value}`);
     expect(rewards[1].value).toBe(`+${mission.goldReward}`);
-    const owned = fresh({ inventory: { ...fresh().inventory, armure_cuir: 1 } });
+    const owned = fresh({ inventory: { ...fresh().inventory, [item.id]: 1 } });
     expect(missionRewards(content, owned, mission).map((r) => r.kind)).toEqual(["gold", "xp"]);
+  });
+
+  test("les points d'un objet, du plus fort au plus faible, en mots et en nombres", () => {
+    const relic = { ...content.items.armure_cuir, id: "relique", stats: { magie: 1, force: 2 } };
+    const made: GameContent = { ...content, items: { relique: relic, vide: { ...relic, id: "vide", stats: {} } } };
+    const [full, empty] = resultRewards(made, resultOf({ itemsGained: ["relique", "vide", "inconnu"] }));
+    expect(full).toMatchObject({ value: `+2${NBSP}Force, +1${NBSP}Magie`, detail: `Armure · +2${NBSP}Force, +1${NBSP}Magie` });
+    expect(empty).toMatchObject({ value: "", detail: "Armure", gains: [] });
   });
 
   test("chaque mission du jeu promet au moins quelque chose, et se lit à voix haute", () => {
@@ -80,9 +106,9 @@ describe("coffre promis", () => {
 
 describe("butin rapporté", () => {
   test("seulement ce qui a été gagné ; l'expérience de toute l'équipe", () => {
-    const result = resultOf({ goldGained: 5, itemsGained: ["fiole_poison"], heroes: [hero(), hero({ heroId: "chamane", xpGained: 15 })] });
-    expect(resultRewards(content, result).map((r) => [r.kind, r.value])).toEqual([
-      ["item", `+${content.items.fiole_poison.powerBonus}`],
+    const result = resultOf({ goldGained: 5, itemsGained: ["armure_cuir"], heroes: [hero(), hero({ heroId: "chamane", xpGained: 15 })] });
+    expect(resultRewards(content, result).map((r) => [r.kind, r.kind === "item" ? r.name : r.value])).toEqual([
+      ["item", content.items.armure_cuir.name],
       ["gold", "+5"],
       ["xp", "+35"],
     ]);
@@ -94,39 +120,134 @@ describe("butin rapporté", () => {
   });
 });
 
-describe("retour de l'équipe", () => {
-  test("niveau gagné : barre pleine et annonce ; blessure et pertes", () => {
-    const [first, second] = returnViews(
-      content,
-      resultOf({ heroes: [hero({ leveledUp: true, levelAfter: 2, xpBefore: 50, xpAfter: 10, hpLost: 8 })], troops: [troop({ losses: 3, countAfter: 7 })] }),
-    );
-    expect(first).toMatchObject({ xpBefore: 0.5, xpAfter: 1, levelUp: `Niveau${NBSP}2${NBSP}!`, loss: `−8${NBSP}PV` });
-    expect(first.spoken).toContain("perd 8 points de vie");
-    expect(second).toMatchObject({ family: "troop", emblemId: "fantassins", levelUp: null, loss: "−3" });
-    expect(second.spoken).toContain("il en reste 7");
+describe("montée d'expérience", () => {
+  const never = (): boolean => false;
+  const half = (level: number): number => xpForLevel(content, level) / 2;
+
+  test("sans niveau gagné : une étape, de la valeur d'avant à celle d'après", () => {
+    expect(xpSteps(content, { levelBefore: 2, xpBefore: 0, levelAfter: 2, xpAfter: half(2) }, never)).toEqual([{ level: 2, from: 0, to: 0.5 }]);
   });
 
-  test("indemne : rien d'écrit ; bataillon dissous : c'est dit", () => {
-    const [first, second] = returnViews(content, resultOf({ heroes: [hero()], troops: [troop({ losses: 10, countAfter: 0, disbanded: true, levelAfter: 2 })] }));
-    expect(first).toMatchObject({ levelUp: null, loss: null });
-    expect(second).toMatchObject({ levelUp: null, loss: "Dissous" });
+  test("deux niveaux d'un coup : la barre se remplit et repart de zéro à chaque niveau", () => {
+    expect(xpSteps(content, { levelBefore: 1, xpBefore: half(1), levelAfter: 3, xpAfter: half(3) }, never)).toEqual([
+      { level: 1, from: 0.5, to: 1 },
+      { level: 2, from: 0, to: 1 },
+      { level: 3, from: 0, to: 0.5 },
+    ]);
+  });
+
+  test("niveau maximal : la barre reste pleine", () => {
+    const isMax = (level: number): boolean => level >= 2;
+    expect(xpSteps(content, { levelBefore: 2, xpBefore: 0, levelAfter: 2, xpAfter: 0 }, isMax)).toEqual([{ level: 2, from: 1, to: 1 }]);
+    expect(xpSteps(content, { levelBefore: 1, xpBefore: 0, levelAfter: 2, xpAfter: 0 }, isMax)[1]).toEqual({ level: 2, from: 0, to: 1 });
+  });
+});
+
+describe("retour de l'équipe", () => {
+  test("niveau gagné : points et capacités de ce niveau ; blessure et pertes ; les deux barres montent", () => {
+    const pierre = content.heroes.pierre;
+    const abilityId = Object.keys(content.abilities)[0];
+    const made: GameContent = {
+      ...content,
+      heroes: {
+        ...content.heroes,
+        pierre: {
+          ...pierre,
+          growth: { force: 2, agilite: 0, magie: 0, meneur: 1 },
+          abilities: [
+            { abilityId, level: 2 },
+            { abilityId: Object.keys(content.abilities)[1], level: 3 },
+          ],
+        },
+      },
+    };
+    const views = returnViews(
+      made,
+      resultOf({
+        heroes: [hero({ leveledUp: true, levelAfter: 2, xpAfter: 0, hpLost: 8 })],
+        troops: [troop({ losses: 3, countAfter: 7 })],
+      }),
+    );
+    const [first, second] = views;
+    expect(first.steps.map((step) => step.level)).toEqual([1, 2]);
+    expect(first).toMatchObject({
+      gain: `+20${NBSP}XP`,
+      loss: `−8${NBSP}PV`,
+      gains: [
+        { stat: "force", amount: 2 },
+        { stat: "meneur", amount: 1 },
+      ],
+      abilities: [content.abilities[abilityId].name],
+    });
+    expect(first.spoken).toContain("passe au niveau 2");
+    expect(first.spoken).toContain("perd 8 points de vie");
+    expect(second).toMatchObject({ family: "troop", emblemId: "fantassins", loss: "−3", gain: `+10${NBSP}XP` });
+    expect(second.steps).toHaveLength(1);
+    expect(second.steps[0].to).toBeGreaterThan(second.steps[0].from);
+    expect(second.spoken).toContain("il en reste 7");
+    expect(someoneLeveled(views)).toBe(true);
+  });
+
+  test("indemne : rien d'écrit ; bataillon dissous : c'est dit, et sa barre ne bouge plus", () => {
+    const views = returnViews(
+      content,
+      resultOf({ heroes: [hero()], troops: [troop({ losses: 10, countAfter: 0, disbanded: true, levelAfter: 2, xpAfter: 0 })] }),
+    );
+    expect(views[0]).toMatchObject({ loss: null, gains: [], abilities: [] });
+    expect(views[1]).toMatchObject({ gain: null, loss: "Dissous", steps: [{ level: 1, from: 0, to: 0 }] });
+    expect(someoneLeveled(views)).toBe(false);
+  });
+
+  test("au niveau maximal, aucune expérience annoncée", () => {
+    const max = content.rules.maxLevel;
+    const [view] = returnViews(content, resultOf({ heroes: [hero({ levelBefore: max, levelAfter: max, xpAfter: 0 })] }));
+    expect(view).toMatchObject({ gain: null, steps: [{ level: max, from: 1, to: 1 }] });
+  });
+});
+
+describe("rencontre", () => {
+  const met = resultOf({ encounterHeroId: "chamane" });
+
+  test("proposée tant que rien n'est décidé, jamais ensuite", () => {
+    expect(encounterPrompt(content, fresh(), met)).toEqual({ heroId: "chamane", label: "Rencontrer la Chamane" });
+    expect(encounterPrompt(content, fresh({ flags: { [encounterFlag("chamane")]: "refus" } }), met)).toBeNull();
+    const joined = fresh({ heroes: { ...fresh().heroes, chamane: fresh().heroes.pierre } });
+    expect(encounterPrompt(content, joined, met)).toBeNull();
+  });
+
+  test("sans rencontre, ou avec un héros inconnu : rien", () => {
+    expect(encounterPrompt(content, fresh(), resultOf())).toBeNull();
+    expect(encounterPrompt(content, fresh(), resultOf({ encounterHeroId: "inconnu" }))).toBeNull();
   });
 });
 
 describe("découvertes", () => {
-  test("les pages d'abord ; une mission plus disponible ou inconnue n'est pas proposée", () => {
+  test("les pages, les bataillons, puis les missions ; une mission plus disponible ou inconnue n'est pas proposée", () => {
     const pageId = Object.keys(content.chronicles)[0];
-    const views = discoveries(content, fresh(), resultOf({ unlocked: { missionIds: ["bandits_ravin", "inconnue"], chronicleIds: [pageId, "inconnue"] } }));
+    const views = discoveries(content, fresh(), resultOf({ unlocked: { missionIds: ["bandits_ravin", "inconnue"], chronicleIds: [pageId, "inconnue"], troopTypeIds: ["fantassins", "inconnu"] } }));
     expect(views).toEqual([
       { key: `page-${pageId}`, kind: "page", chronicleId: pageId, title: lookup(content.chronicles, pageId)?.title },
+      { key: "troop-fantassins", kind: "troop", typeId: "fantassins", title: content.troopTypes.fantassins.name },
       { key: "mission-bandits_ravin", kind: "contract", missionId: "bandits_ravin", title: content.missions.bandits_ravin.name },
     ]);
     expect(discoveries(content, fresh(), resultOf())).toEqual([]);
   });
 
+  test("accueillir un compagnon annonce la mission qui lui est propre", () => {
+    const own = content.missions.statue_voilee;
+    const heroId = own.requiredHeroId ?? "";
+    const meeting = Object.values(content.missions).find((m) => m.encounter?.heroId === heroId);
+    const welcome = meeting?.encounter?.options.find((o) => o.recruits);
+    // Toutes les autres missions sont faites : il ne manque que lui.
+    const stats = Object.fromEntries(Object.keys(content.missions).filter((id) => id !== own.id).map((id) => [id, { successes: 1, failures: 0, declines: 0 }]));
+    const outcome = resolveEncounter(content, addHero(content, fresh({ stats }), "pierre", 0), heroId, welcome?.id ?? "", 0);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(unlockedDiscoveries(content, outcome.state, outcome.unlocked)).toContainEqual({ key: `mission-${own.id}`, kind: "contract", missionId: own.id, title: own.name });
+  });
+
   test("chapitre réussi : son récit d'abord, les pages en une ligne ; chapitre raté : rien à lire", () => {
     const pageId = Object.keys(content.chronicles)[0];
-    const unlocked = { missionIds: [], chronicleIds: [pageId, "inconnue"] };
+    const unlocked = { missionIds: [], chronicleIds: [pageId, "inconnue"], troopTypeIds: [] };
     const won = resultOf({ missionId: "pierre_01_serment", unlocked });
     expect(discoveries(content, fresh(), won)).toEqual([
       { key: "tale-pierre_01_serment", kind: "tale", missionId: "pierre_01_serment", title: content.missions.pierre_01_serment.name },

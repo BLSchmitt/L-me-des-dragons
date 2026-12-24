@@ -3,6 +3,8 @@
 // Ce qui se lit moins souvent s'ouvre d'un appui : le coffre (récompenses exactes), la chance (d'où vient
 // la puissance), un adversaire (ce que c'est), l'histoire (texte entier).
 // Poser : glisser, ou appuyer (première place libre). Retirer : appuyer sur le jeton posé, ou le ramener dans la réserve.
+// L'approche change la caractéristique demandée, la chance, la durée et le coffre : chaque carte d'approche
+// montre les quatre pour l'équipe posée, et tout le reste de la page suit l'approche choisie.
 // L'écran ne calcule rien : chance, durée et refus viennent de `teamBreakdown` (moteur).
 // L'état local (approche, équipe) appartient à UNE mission : il repart de zéro quand `missionId` change.
 import React, { useEffect, useRef, useState } from "react";
@@ -12,6 +14,7 @@ import {
   AppHeader,
   AppText,
   Button,
+  CHEST_BOX,
   Chest,
   DragBoard,
   Draggable,
@@ -35,35 +38,43 @@ import {
   chanceBand,
   checkDecline,
   declineOption,
+  effectiveMission,
   formatChance,
   formatCountdown,
   formatDuration,
   lookup,
-  missionChest,
   partyOfInstance,
   spokenDuration,
   splitParagraphs,
   teamBreakdown,
 } from "../game/engine";
-import type { ChoiceDef, FullParty, GameState, MissionDef, MissionInstance, OptionId, TeamBreakdown } from "../game/engine";
+import type { ChoiceOptionDef, FullParty, GameState, MissionDef, MissionInstance, OptionId, TeamBreakdown } from "../game/engine";
 import { useNavActions, useToast } from "../nav";
+import { playSound, soundForHero, soundForTroop } from "../services/gameSound";
+import type { SoundId } from "../services/gameSound";
 import { collectMission, declineMission, launchMission, useGame, useNow } from "../state/store";
 import { border, chanceBand as chanceBandLook, color, radius, rarity as rarityLook, size, space } from "../theme";
 import { playLaunchFx } from "./LaunchFxHost";
 import { RewardRow, toneOf } from "./RewardRow";
-import { missionRewards, spokenRewardList } from "./chestView";
+import { spokenRewardList } from "./chestView";
 import type { RewardView } from "./chestView";
-import { START_ERROR_TEXT, instanceRemainingMs, missionLocationName, optionHint } from "./shared";
+import { LevelDisc, MissionSigns, StatIcons, useTimeScale } from "./missionMarks";
+import { START_ERROR_TEXT, instanceRemainingMs, mainHeroLevel, missionLocationName, missionOverline, repeatLabel, scaledDurationMs } from "./shared";
+import { STAT_LOOK } from "./statView";
 import {
   acceptsMember,
   addMember,
+  addRefusedText,
   answeredTraits,
   answersMission,
+  approachViews,
   asMember,
+  emptyReserveText,
   initialParty,
   launchFxOf,
   launchLabel,
   membersOf,
+  missionFacts,
   offeredFamilies,
   partyLabel,
   placeMember,
@@ -76,23 +87,23 @@ import {
   teamSummary,
   tokenOf,
 } from "./teamView";
-import type { Family, Member, TokenView } from "./teamView";
+import type { ApproachView, Family, Member, TokenView } from "./teamView";
 
 const NBSP = "\u00A0";
 
 const SLOT_SIZE = { hero: 58, small: 42 } as const;
 const TOKEN_SIZE = { hero: 52, small: 38, reserve: 46 } as const;
-const CHEST_SIZE = { normal: 128, compact: 88 } as const;
-/** Sous cette hauteur (petits téléphones), coffre et histoire se resserrent : tout reste sur la page. */
-const COMPACT_HEIGHT = 700;
+const CHEST_SIZE = { normal: 128, compact: 88, approach: 34 } as const;
+/** Sous cette hauteur, coffre et histoire se resserrent : tout reste sur la page. Plus tôt s'il y a des approches à montrer. */
+const COMPACT_HEIGHT = { plain: 700, withChoice: 800 } as const;
 /** Au-delà, la réserve passe sur deux rangées si la hauteur le permet (une dizaine de héros d'un coup d'œil). */
 const ONE_ROW_MAX = 5;
 const TWO_ROWS_MIN_HEIGHT = 800;
 
-const FAMILY_LOOK: Record<Family, { slot: string; tab: string; icon: IconName; none: string }> = {
-  hero: { slot: "Héros", tab: "Héros", icon: "heroes", none: "Tous tes héros sont de l'équipe." },
-  troop: { slot: "Bataillon", tab: "Troupes", icon: "troop", none: "Aucun bataillon. Recrutes-en au Camp." },
-  consumable: { slot: "Consommable", tab: "Objets", icon: "scroll", none: "Rien en stock. Achètes-en au Camp." },
+const FAMILY_LOOK: Record<Family, { slot: string; tab: string; icon: IconName }> = {
+  hero: { slot: "Héros", tab: "Héros", icon: "heroes" },
+  troop: { slot: "Bataillon", tab: "Troupes", icon: "troop" },
+  consumable: { slot: "Consommable", tab: "Objets", icon: "scroll" },
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -109,11 +120,13 @@ function InstancePill({ instance, onCollect }: { instance: MissionInstance; onCo
         accessibilityRole="button"
         accessibilityLabel={`Ouvrir le coffre, ${name}`}
         testID={`collect-${instance.id}`}
-        style={[styles.pill, styles.pillReady]}
+        style={styles.pillTouch}
       >
-        <AppText variant="smallStrong" color={color.ink900} numberOfLines={1}>
-          {`Coffre à ouvrir · ${name}`}
-        </AppText>
+        <View style={[styles.pill, styles.pillReady]}>
+          <AppText variant="smallStrong" color={color.ink900} numberOfLines={1}>
+            {`Coffre à ouvrir · ${name}`}
+          </AppText>
+        </View>
       </Pressable>
     );
   }
@@ -136,7 +149,16 @@ function InstancePill({ instance, onCollect }: { instance: MissionInstance; onCo
 // Emplacements (sur le décor)
 // ---------------------------------------------------------------------------------------------------
 
+/** Le bruit d'un membre qu'on pose : celui du héros, celui du bataillon, celui d'un consommable. */
+function placeSound(state: GameState, member: Member): SoundId {
+  if (member.family === "hero") return soundForHero(member.id);
+  if (member.family === "consumable") return "consumable";
+  const typeId = state.troops.find((troop) => troop.id === member.id)?.typeId;
+  return typeId !== undefined ? soundForTroop(typeId) : "place";
+}
+
 interface TeamProps {
+  /** La mission telle que l'approche choisie la fait (voir `effectiveMission`). */
   mission: MissionDef;
   state: GameState;
   party: FullParty;
@@ -146,19 +168,29 @@ interface TeamProps {
   onFamily: (family: Family) => void;
 }
 
+/** Pastille d'un jeton : sa puissance dans la caractéristique demandée, ou le stock d'un consommable. */
+function badgeOf(view: TokenView): string | undefined {
+  return view.badge ?? (view.power !== null ? String(view.power) : undefined);
+}
+
 function TeamSlot({ family, index, mission, state, party, now, onChange, onFamily }: TeamProps & { family: Family; index: number }): React.JSX.Element {
   const look = FAMILY_LOOK[family];
   const big = family === "hero";
   const id: string | undefined = membersOf(party, family)[index];
-  const view = id !== undefined ? tokenOf(content, state, { family, id }, now) : null;
+  const view = id !== undefined ? tokenOf(content, state, { family, id }, now, mission.stat) : null;
   const open = slotsOpen(party, family);
+  const label = open ? look.slot : `${look.slot}, pose d'abord un héros`;
   return (
     <DropZone
       id={`${family}-${index}`}
       accepts={(payload) => acceptsMember(content, state, mission, party, family, payload, now)}
       onDrop={(payload) => {
         const member = asMember(payload);
-        if (member !== null) onChange(placeMember(mission, party, member, index));
+        if (member === null) return;
+        const next = placeMember(mission, party, member, index);
+        if (next === party) return; // reposé dans son propre rond
+        playSound(membersOf(party, family).includes(member.id) ? "place" : placeSound(state, member));
+        onChange(next);
       }}
       testID={`slot-${family}-${index}`}
     >
@@ -167,7 +199,7 @@ function TeamSlot({ family, index, mission, state, party, now, onChange, onFamil
           <Slot
             size={big ? SLOT_SIZE.hero : SLOT_SIZE.small}
             state={over ? "over" : active ? "active" : view !== null ? "filled" : open ? "empty" : "locked"}
-            label={view?.name ?? (open ? look.slot : `${look.slot}, pose d'abord un héros`)}
+            label={view?.name ?? label}
             icon={big ? "plus" : look.icon}
             hideLabel
           >
@@ -176,7 +208,10 @@ function TeamSlot({ family, index, mission, state, party, now, onChange, onFamil
                 id={`placed-${family}-${view.member.id}`}
                 payload={view.member}
                 scrollAxis="none"
-                onTap={() => onChange(removeMember(party, view.member))}
+                onTap={() => {
+                  playSound("remove");
+                  onChange(removeMember(party, view.member));
+                }}
                 accessibilityLabel={`${view.spoken}, dans l'équipe`}
                 accessibilityHint="Appuie pour retirer"
                 testID={`placed-${view.member.id}`}
@@ -186,6 +221,7 @@ function TeamSlot({ family, index, mission, state, party, now, onChange, onFamil
                     emblem={view.emblem}
                     tone={toneOf(view.member)}
                     size={big ? TOKEN_SIZE.hero : TOKEN_SIZE.small}
+                    badge={badgeOf(view)}
                     lifted={dragging}
                   />
                 )}
@@ -197,7 +233,14 @@ function TeamSlot({ family, index, mission, state, party, now, onChange, onFamil
         return view !== null ? (
           slot
         ) : (
-          <Pressable onPress={() => onFamily(family)} accessibilityRole="button" accessibilityLabel={`${look.slot}, emplacement libre`}>
+          <Pressable
+            onPress={() => {
+              playSound("tap");
+              onFamily(family);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={open ? `${label}, emplacement libre` : label}
+          >
             {slot}
           </Pressable>
         );
@@ -244,7 +287,7 @@ function ChanceGauge({ breakdown, known, onPress }: { breakdown: TeamBreakdown; 
 
 function RewardStrip({ rewards }: { rewards: readonly RewardView[] }): React.JSX.Element {
   return (
-    <View style={styles.strip}>
+    <View style={[styles.strip, rewards.length === 0 && styles.stripEmpty]}>
       {rewards.map((reward) => (
         <View key={reward.key} style={styles.stripItem}>
           <Icon
@@ -262,42 +305,67 @@ function RewardStrip({ rewards }: { rewards: readonly RewardView[] }): React.JSX
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Approche : une rangée de choix, refus compris
+// Approches : une rangée de cartes, puis le refus, étroit
 // ---------------------------------------------------------------------------------------------------
 
-function Choices({ choice, selected, onSelect }: { choice: ChoiceDef; selected: OptionId | null; onSelect: (id: OptionId) => void }): React.JSX.Element {
+interface ChoicesProps {
+  prompt: string;
+  approaches: readonly ApproachView[];
+  refusal: ChoiceOptionDef | undefined;
+  selected: OptionId | null;
+  onSelect: (id: OptionId) => void;
+}
+
+function Choices({ prompt, approaches, refusal, selected, onSelect }: ChoicesProps): React.JSX.Element {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={choice.prompt} style={styles.choices}>
-      {choice.options.map((option) => {
-        const { hint, tone } = option.decline === true ? { hint: undefined, tone: "neutral" as const } : optionHint(option);
-        const chosen = option.id === selected;
+    <View accessibilityRole="radiogroup" accessibilityLabel={prompt} style={styles.choices}>
+      {approaches.map((view) => {
+        const chosen = view.id === selected;
         return (
           <Pressable
-            key={option.id}
-            onPress={() => onSelect(option.id)}
+            key={view.id}
+            onPress={() => onSelect(view.id)}
             accessibilityRole="radio"
             accessibilityState={{ checked: chosen }}
-            accessibilityLabel={hint !== undefined ? `${option.label}. ${hint}` : option.label}
+            accessibilityLabel={view.spoken}
             android_ripple={{ color: color.ripple }}
-            testID={`option-${option.id}`}
+            testID={`option-${view.id}`}
             style={[styles.choice, chosen && styles.choiceOn]}
           >
-            <AppText variant="smallStrong" align="center" numberOfLines={3} color={chosen ? color.brass300 : color.parch100}>
-              {option.label}
+            <AppText variant="smallStrong" align="center" numberOfLines={2} color={chosen ? color.brass300 : color.parch100} style={styles.choiceLabel}>
+              {view.label}
             </AppText>
-            {hint !== undefined && (
-              <AppText
-                variant="small"
-                align="center"
-                numberOfLines={1}
-                color={tone === "safer" ? color.verd300 : tone === "riskier" ? color.rust300 : color.parch300}
-              >
-                {hint}
+            <View style={styles.choiceRow}>
+              <StatIcons stats={[view.stat]} />
+              <AppText variant="bodyStrong" color={view.band !== null ? chanceBandLook[view.band].color : color.parch500} style={styles.tabular}>
+                {view.chance !== null ? formatChance(view.chance) : "—"}
               </AppText>
-            )}
+            </View>
+            <View style={styles.choiceRow}>
+              <AppText variant="small" color={color.parch300} numberOfLines={1} style={styles.tabular}>
+                {formatDuration(view.durationMs / 1000)}
+              </AppText>
+              <Chest rarity={view.chest} size={CHEST_SIZE.approach} />
+            </View>
           </Pressable>
         );
       })}
+      {refusal !== undefined && (
+        <Pressable
+          onPress={() => onSelect(refusal.id)}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: refusal.id === selected }}
+          accessibilityLabel={refusal.label}
+          android_ripple={{ color: color.ripple }}
+          testID={`option-${refusal.id}`}
+          style={[styles.choice, styles.refusal, refusal.id === selected && styles.choiceOn]}
+        >
+          <Icon name="close" size={size.iconSmall} color={color.parch300} />
+          <AppText variant="small" align="center" color={color.parch300} numberOfLines={1}>
+            Refuser
+          </AppText>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -314,7 +382,7 @@ function ReserveToken({ view, answers, onTap }: { view: TokenView; answers: bool
       scrollAxis="horizontal"
       disabled={!view.available}
       onTap={onTap}
-      accessibilityLabel={answers ? `${view.spoken}, efficace contre ces adversaires` : view.spoken}
+      accessibilityLabel={answers ? `${view.spoken}, efficace ici` : view.spoken}
       accessibilityHint="Appuie pour l'ajouter à l'équipe, ou glisse-le sur un emplacement"
       testID={`reserve-${view.member.id}`}
     >
@@ -325,7 +393,7 @@ function ReserveToken({ view, answers, onTap }: { view: TokenView; answers: bool
               emblem={view.emblem}
               tone={toneOf(view.member)}
               size={TOKEN_SIZE.reserve}
-              badge={view.badge}
+              badge={badgeOf(view)}
               dimmed={!view.available}
               lifted={dragging}
             />
@@ -351,6 +419,7 @@ function ReserveToken({ view, answers, onTap }: { view: TokenView; answers: bool
 
 function Reserve({ family, onFamily, ...team }: TeamProps & { family: Family }): React.JSX.Element {
   const { mission, state, party, now, onChange } = team;
+  const toast = useToast();
   const dragActive = useDragActive();
   const { height } = useWindowDimensions();
   const reserve = reserveTokens(content, state, mission, party, now);
@@ -362,7 +431,12 @@ function Reserve({ family, onFamily, ...team }: TeamProps & { family: Family }):
 
   const add = (member: Member): void => {
     const next = addMember(mission, party, member);
-    if (next === party) return;
+    if (next === party) {
+      playSound("deny");
+      toast.show(addRefusedText(party, family));
+      return;
+    }
+    playSound(placeSound(state, member));
     onChange(next);
     // Famille au complet : la réserve passe à la suivante qui a une place et quelqu'un à proposer.
     if (membersOf(next, family).length < slotCount(mission, family)) return;
@@ -382,7 +456,10 @@ function Reserve({ family, onFamily, ...team }: TeamProps & { family: Family }):
           return (
             <Pressable
               key={other}
-              onPress={() => onFamily(other)}
+              onPress={() => {
+                if (!on) playSound("tap");
+                onFamily(other);
+              }}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
               accessibilityLabel={`${look.tab}, ${count} dans l'équipe`}
@@ -401,7 +478,7 @@ function Reserve({ family, onFamily, ...team }: TeamProps & { family: Family }):
       {views.length === 0 ? (
         <View style={[styles.reserve, styles.reserveEmpty]}>
           <AppText variant="caption" color={color.parch500} align="center">
-            {membersOf(party, family).length > 0 && family !== "hero" ? "Tout est dans l'équipe." : FAMILY_LOOK[family].none}
+            {emptyReserveText(content, state, mission, party, family)}
           </AppText>
         </View>
       ) : (
@@ -445,11 +522,15 @@ export interface MissionDetailScreenProps {
 
 export function MissionDetailScreen({ missionId }: MissionDetailScreenProps): React.JSX.Element {
   const { pop } = useNavActions();
+  const goBack = (): void => {
+    playSound("back");
+    pop();
+  };
   const mission = lookup(content.missions, missionId);
   if (mission === undefined) {
     return (
       <ScreenFrame header={<AppHeader title="Mission" onBack={pop} />} testID="mission-detail-missing">
-        <EmptyState icon="alert" title="Contenu introuvable" text="Cet élément n'existe plus." actionLabel="Retour" onAction={pop} />
+        <EmptyState icon="alert" title="Contenu introuvable" text="Cet élément n'existe plus." actionLabel="Retour" onAction={goBack} />
       </ScreenFrame>
     );
   }
@@ -465,6 +546,8 @@ export function MissionDetailScreen({ missionId }: MissionDetailScreenProps): Re
 function onGrab(): void {
   if (Platform.OS === "android") Vibration.vibrate(12);
 }
+
+const CHEST_LABEL = { vert: rarityLook.vert.label, bleu: rarityLook.bleu.label, violet: rarityLook.violet.label, or: rarityLook.or.label } as const;
 
 /** La feuille ouverte : une seule à la fois. */
 type Panel = { kind: "chest" } | { kind: "power" } | { kind: "story" } | { kind: "trait"; traitId: string };
@@ -489,7 +572,8 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
     };
   }, []);
 
-  const compact = useWindowDimensions().height < COMPACT_HEIGHT;
+  const timeScale = useTimeScale();
+  const compact = useWindowDimensions().height < (mission.choice !== undefined ? COMPACT_HEIGHT.withChoice : COMPACT_HEIGHT.plain);
   const isStory = mission.kind === "histoire";
   const location = missionLocationName(content, mission.id);
   const refusal = declineOption(mission);
@@ -497,26 +581,37 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
   const awaitingOption = mission.choice !== undefined && optionId === null;
   const instances = activeInstancesOfMission(state, mission.id);
   const ready = instances.find((instance) => instance.status === "ready");
-  const chest = missionChest(content, state, mission);
-  const rewards = missionRewards(content, state, mission);
+  // La mission telle que l'approche choisie la fait : elle range la réserve et compte la puissance.
+  const played = effectiveMission(mission, optionId);
   const text = isStory ? (mission.intro ?? mission.description) : mission.description;
 
-  const breakdown = teamBreakdown(content, state, mission.id, party, optionId, now);
-  const summary = teamSummary(content, mission, party, breakdown, awaitingOption);
+  const real = teamBreakdown(content, state, mission.id, party, optionId, now);
+  const breakdown: TeamBreakdown = { ...real, durationMs: scaledDurationMs(real.durationMs, timeScale) }; // celle du lancement
+  // Ce qui s'affiche : tant que l'approche n'est pas choisie, seulement ce que toutes ont en commun.
+  const facts = missionFacts(content, state, mission, optionId, party.consumableIds, timeScale);
+  const { rewards } = facts;
+  const chestName = facts.chests.map((rarity) => rarityLook[rarity].label).join(" ou ");
+  const chestWidth = compact ? CHEST_SIZE.compact : CHEST_SIZE.normal;
+  const onlyChest = facts.chests.length === 1 ? rarityLook[facts.chests[0]] : null;
+  const summary = teamSummary(content, state, mission, party, breakdown, awaitingOption);
   const known = party.heroIds.length > 0 && !awaitingOption && !refusing;
   const lines = powerLines(content, breakdown);
   const answered = answeredTraits(content, breakdown);
-  const team: TeamProps = { mission, state, party, now, onChange: setParty, onFamily: setFamily };
+  const approaches = approachViews(content, state, mission, party, CHEST_LABEL, timeScale);
+  const lockText = breakdown.error === "locked" ? summary.summary : undefined;
+  const team: TeamProps = { mission: played, state, party, now, onChange: setParty, onFamily: setFamily };
 
   const onLaunch = (): void => {
     if (leaving.current || !summary.canLaunch) return;
     leaving.current = true;
+    playSound("launch");
     // L'effet du chef couvre l'écran ; au plus fort, la mission part et l'écran se ferme dessous.
     playLaunchFx(launchFxOf(party.heroIds[0]), () => {
       // La permission de notification est demandée par l'état applicatif à la première mission lancée.
       const launched = launchMission(mission.id, party, optionId);
       if (!launched.ok) {
         leaving.current = false;
+        playSound("deny");
         toast.show(`Lancement impossible. ${launched.notHydrated === true ? "Ta partie n'est pas encore chargée." : START_ERROR_TEXT[launched.error]}`);
         return;
       }
@@ -525,16 +620,22 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
     });
   };
 
+  const goBack = (): void => {
+    playSound("back");
+    pop();
+  };
+
   const canDecline = refusal !== undefined && checkDecline(content, state, mission.id, refusal.id) === null;
   const onDecline = (): void => {
     if (leaving.current || refusal === undefined) return;
     if (!declineMission(mission.id, refusal.id)) {
+      playSound("deny");
       toast.show("Impossible pour le moment.");
       return;
     }
     leaving.current = true;
-    pop();
-    toast.show(isStory ? "Chapitre laissé de côté. Il reste ouvert." : "Contrat laissé de côté. Il reste disponible.");
+    goBack();
+    toast.show(isStory ? "Chapitre laissé de côté. Il reste ouvert." : "Mission laissée de côté. Elle reste disponible.");
   };
 
   const onCollect = (instanceId: string): void => {
@@ -544,6 +645,15 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
 
   const trait = panel?.kind === "trait" ? lookup(content.traits, panel.traitId) : undefined;
   const closePanel = (): void => setPanel(null);
+  const openPanel = (next: Panel): void => {
+    playSound("sheet_open");
+    setPanel(next);
+  };
+  const selectOption = (id: OptionId): void => {
+    if (id === optionId) return;
+    playSound(id === refusal?.id ? "tap" : "decision");
+    setOptionId(id);
+  };
 
   return (
     <ScreenFrame
@@ -560,7 +670,9 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
             }}
             onDrop={(payload) => {
               const member = asMember(payload);
-              if (member !== null) setParty(removeMember(party, member));
+              if (member === null) return;
+              playSound("remove");
+              setParty(removeMember(party, member));
             }}
           >
             <Reserve {...team} family={family} />
@@ -587,20 +699,53 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
       <SceneBanner scene={isSceneName(mission.scene) ? mission.scene : "ravin"} style={styles.backdrop} />
 
       <View style={styles.title}>
-        <IconButton icon="back" onPress={pop} accessibilityLabel="Retour" testID="mission-back" />
+        <IconButton icon="back" onPress={goBack} accessibilityLabel="Retour" testID="mission-back" />
         <View style={styles.fill}>
           <AppText variant="h2" accessibilityRole="header" numberOfLines={2}>
             {mission.name}
           </AppText>
-          {location !== undefined && location !== mission.name && (
-            <AppText variant="small" color={color.parch300} numberOfLines={1}>
-              {location}
-            </AppText>
+          {lockText !== undefined ? (
+            <View style={styles.lock}>
+              <Icon name="lock" size={size.iconSmall} color={color.rust300} />
+              <AppText variant="small" color={color.parch100} numberOfLines={2} style={styles.fill}>
+                {lockText}
+              </AppText>
+            </View>
+          ) : (
+            location !== undefined &&
+            location !== mission.name && (
+              <AppText variant="small" color={color.parch300} numberOfLines={1}>
+                {location}
+              </AppText>
+            )
           )}
+        </View>
+        <View
+          accessible
+          accessibilityLabel={[missionOverline(content, mission.id), `Niveau${NBSP}${mission.level}`, ...(isStory ? [] : [repeatLabel(mission)])].join(". ")}
+          style={styles.signs}
+        >
+          <MissionSigns mission={mission} />
+          <LevelDisc level={mission.level} heroLevel={mainHeroLevel(state)} />
         </View>
       </View>
 
       <View style={styles.pills}>
+        <View
+          accessible
+          accessibilityLabel={`Caractéristique demandée${NBSP}: ${(facts.stat !== null ? [facts.stat] : facts.stats).map((stat) => STAT_LOOK[stat].label).join(" ou ")}`}
+          style={styles.pill}
+          testID="mission-stat"
+        >
+          {/* Toutes les caractéristiques possibles, toujours : celle de l'approche choisie ressort, la rangée ne bouge pas. */}
+          <StatIcons stats={facts.stats} active={facts.stat} iconSize={size.iconSmall} />
+          {/* Avec des approches, chacune montre déjà la sienne : l'icône suffit, la rangée tient sur une ligne. */}
+          {mission.choice === undefined && (
+            <AppText variant="smallStrong" color={STAT_LOOK[played.stat].color}>
+              {STAT_LOOK[played.stat].label}
+            </AppText>
+          )}
+        </View>
         {mission.traits.map((traitId) => {
           const def = lookup(content.traits, traitId);
           if (def === undefined) return null;
@@ -608,7 +753,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
           return (
             <Pressable
               key={traitId}
-              onPress={() => setPanel({ kind: "trait", traitId })}
+              onPress={() => openPanel({ kind: "trait", traitId })}
               accessibilityRole="button"
               accessibilityLabel={`${def.name}. ${ok ? "Ton équipe sait y répondre." : def.description}`}
               hitSlop={space.s8}
@@ -627,7 +772,7 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
       </View>
 
       <Pressable
-        onPress={() => setPanel({ kind: "story" })}
+        onPress={() => openPanel({ kind: "story" })}
         accessibilityRole="button"
         accessibilityLabel={text}
         accessibilityHint="Ouvre le texte entier"
@@ -639,31 +784,40 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
       </Pressable>
 
       <View style={styles.center}>
-        <View accessible accessibilityLabel={`Durée${NBSP}: ${spokenDuration(Math.round(breakdown.durationMs / 1000))}`} style={styles.plate}>
+        <View
+          accessible
+          accessibilityLabel={`Durée${NBSP}: ${facts.durationMs !== null ? spokenDuration(Math.round(facts.durationMs / 1000)) : "selon l'approche"}`}
+          style={styles.plate}
+          testID="mission-duration"
+        >
           <AppText
             variant="h2"
-            color={breakdown.durationMs < mission.durationSec * 1000 ? color.verd300 : color.parch100}
+            color={facts.durationMs === null ? color.parch500 : real.durationMs < played.durationSec * 1000 ? color.verd300 : color.parch100}
             style={styles.tabular}
           >
-            {formatDuration(breakdown.durationMs / 1000)}
+            {facts.durationMs !== null ? formatDuration(facts.durationMs / 1000) : "—"}
           </AppText>
           <AppText variant="small" color={color.parch300}>
             Durée
           </AppText>
         </View>
         <Pressable
-          onPress={() => setPanel({ kind: "chest" })}
+          onPress={() => openPanel({ kind: "chest" })}
           accessibilityRole="button"
-          accessibilityLabel={`${rarityLook[chest].label}${NBSP}: ${spokenRewardList(rewards)}`}
+          accessibilityLabel={[chestName, spokenRewardList(rewards), facts.partial ? "Le reste dépend de l'approche" : ""].filter((part) => part !== "").join(". ")}
           accessibilityHint="Montre les récompenses"
-          style={styles.chest}
+          style={[styles.chest, { width: chestWidth, height: chestWidth * CHEST_BOX.height }]}
           testID="mission-chest"
         >
-          <Chest rarity={chest} size={compact ? CHEST_SIZE.compact : CHEST_SIZE.normal} idle />
-          <RewardStrip rewards={rewards} />
+          {/* Plusieurs coffres possibles : ils se partagent la place d'un seul. */}
+          {facts.chests.map((rarity) => (
+            <Chest key={rarity} rarity={rarity} size={chestWidth / facts.chests.length} idle />
+          ))}
         </Pressable>
-        <ChanceGauge breakdown={breakdown} known={known} onPress={() => setPanel({ kind: "power" })} />
+        <ChanceGauge breakdown={breakdown} known={known} onPress={() => openPanel({ kind: "power" })} />
       </View>
+      {/* Sous la rangée, sur toute la largeur : un objet à deux caractéristiques ne pousse plus la durée et la chance dehors. */}
+      <RewardStrip rewards={rewards} />
 
       <View style={styles.slots}>
         <View style={styles.slotRow}>
@@ -678,9 +832,18 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
         )}
       </View>
 
-      {mission.choice !== undefined && <Choices choice={mission.choice} selected={optionId} onSelect={setOptionId} />}
+      {mission.choice !== undefined && (
+        <Choices prompt={mission.choice.prompt} approaches={approaches} refusal={refusal} selected={optionId} onSelect={selectOption} />
+      )}
 
-      <Sheet visible={panel?.kind === "chest"} onClose={closePanel} title={rarityLook[chest].label} tone={rarityLook[chest].color} testID="sheet-chest">
+      <Sheet
+        visible={panel?.kind === "chest"}
+        onClose={closePanel}
+        title={onlyChest?.label ?? "Coffre"}
+        subtitle={facts.partial ? "Le reste dépend de l'approche." : undefined}
+        tone={onlyChest?.color}
+        testID="sheet-chest"
+      >
         {rewards.map((reward) => (
           <RewardRow key={reward.key} reward={reward} />
         ))}
@@ -692,13 +855,14 @@ function MissionDetailBody({ mission }: { mission: MissionDef }): React.JSX.Elem
       <Sheet
         visible={panel?.kind === "power"}
         onClose={closePanel}
-        title={`Puissance ${breakdown.power}`}
+        title={facts.stat !== null ? `${STAT_LOOK[facts.stat].label} ${breakdown.power}` : "Puissance"}
+        tone={facts.stat !== null ? STAT_LOOK[facts.stat].color : undefined}
         subtitle={known ? `${formatChance(breakdown.chance)} de réussite` : undefined}
         testID="sheet-power"
       >
-        {lines.length === 0 ? (
+        {facts.stat === null || lines.length === 0 ? (
           <AppText variant="body" color={color.parch300}>
-            Pose un héros pour voir ta puissance.
+            {facts.stat === null ? "Choisis une approche pour voir ta puissance." : "Pose un héros pour voir ta puissance."}
           </AppText>
         ) : (
           lines.map((line) => (
@@ -746,20 +910,25 @@ const styles = StyleSheet.create({
   stage: { flexGrow: 1 },
   backdrop: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, height: "100%" },
   title: { flexDirection: "row", alignItems: "center", paddingRight: space.s16, paddingVertical: space.s4, backgroundColor: color.scrim },
-  pills: { flexDirection: "row", flexWrap: "wrap", gap: space.s8, paddingHorizontal: size.screenMargin, paddingTop: space.s8 },
+  lock: { flexDirection: "row", alignItems: "center", gap: space.s4 },
+  signs: { flexDirection: "row", alignItems: "center", gap: space.s8 },
+  // Serrées : trois icônes et deux adversaires tiennent sur une ligne à 360 de large.
+  pills: { flexDirection: "row", flexWrap: "wrap", rowGap: space.s8, columnGap: space.s4, paddingHorizontal: size.screenMargin, paddingTop: space.s8 },
   pill: {
     flexDirection: "row",
     alignItems: "center",
     gap: space.s4,
     minHeight: size.chip,
     maxWidth: "100%",
-    paddingHorizontal: space.s12,
+    paddingHorizontal: space.s8,
     borderRadius: radius.pill,
     borderWidth: border.thin,
     borderColor: color.ink600,
     backgroundColor: color.scrim,
   },
   pillOk: { borderColor: color.verd500 },
+  // Zone tactile de 44 sans pousser la page (`hitSlop` est ignoré par la version web).
+  pillTouch: { minHeight: 44, marginVertical: -8, maxWidth: "100%", justifyContent: "center" },
   pillReady: { borderColor: color.brass500, backgroundColor: color.brass500 },
   story: { marginHorizontal: size.screenMargin, marginTop: space.s8, paddingHorizontal: space.s12, paddingVertical: space.s8, borderRadius: radius.card, backgroundColor: color.scrim },
   center: { flexGrow: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s8, paddingVertical: space.s4 },
@@ -772,16 +941,24 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     backgroundColor: color.scrim,
   },
-  chest: { alignItems: "center" },
+  chest: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
   strip: {
     flexDirection: "row",
-    gap: space.s8,
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignContent: "center",
+    alignSelf: "center",
+    maxWidth: "92%",
+    marginBottom: space.s4,
+    columnGap: space.s8,
     minHeight: size.chip,
     alignItems: "center",
     paddingHorizontal: space.s12,
     borderRadius: radius.pill,
     backgroundColor: color.scrim,
   },
+  // Rien de certain à promettre : la place reste, le fond s'efface.
+  stripEmpty: { backgroundColor: "transparent" },
   stripItem: { flexDirection: "row", alignItems: "center", gap: 3 },
   slots: { paddingBottom: space.s4 },
   slotRow: { flexDirection: "row", justifyContent: "center" },
@@ -790,8 +967,9 @@ const styles = StyleSheet.create({
   choice: {
     flex: 1,
     minHeight: size.touch,
+    alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: space.s8,
+    paddingHorizontal: space.s4,
     paddingVertical: space.s4,
     borderRadius: radius.card,
     borderWidth: border.medium,
@@ -799,6 +977,9 @@ const styles = StyleSheet.create({
     backgroundColor: color.ink800,
     overflow: "hidden",
   },
+  choiceLabel: { flexGrow: 1, textAlignVertical: "center" },
+  choiceRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s4 },
+  refusal: { flex: 0, width: 58 },
   choiceOn: { borderColor: color.brass500, backgroundColor: color.tintBrass },
   powerLine: { flexDirection: "row", alignItems: "center", gap: space.s12 },
   // ----- Réserve -----

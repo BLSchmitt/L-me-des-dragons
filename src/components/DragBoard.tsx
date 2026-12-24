@@ -387,6 +387,8 @@ export interface DraggableProps {
   payload: unknown;
   /** Ni glissement ni appui. */
   disabled?: boolean;
+  /** Appui permis, glissement interdit (objet pris, bataillon parti) : on peut lire pourquoi. */
+  locked?: boolean;
   /**
    * Appui court sans déplacement (ou activation au lecteur d'écran, au clavier) :
    * la solution de repli accessible du glisser-déposer.
@@ -439,7 +441,7 @@ function renderDraggable(children: DraggableProps["children"], state: DraggableS
  * il reste un simple bouton (`onTap`).
  */
 export function Draggable(props: DraggableProps): React.JSX.Element {
-  const { disabled = false, accessibilityLabel, accessibilityHint, style, testID, children } = props;
+  const { disabled = false, locked = false, accessibilityLabel, accessibilityHint, style, testID, children } = props;
   const controller = useContext(DragControllerContext);
   const viewRef = useRef<ViewRef>(null);
   const [away, setAway] = useState(false);
@@ -469,6 +471,7 @@ export function Draggable(props: DraggableProps): React.JSX.Element {
 
   const handlers = useMemo(() => {
     const enabled = (): boolean => latest.current.props.disabled !== true;
+    const grabbable = (): boolean => enabled() && latest.current.props.locked !== true && latest.current.controller !== null;
 
     const axis = (): ScrollAxis => {
       if (latest.current.controller === null) return "vertical"; // sans tableau : jamais de glissement
@@ -488,7 +491,7 @@ export function Draggable(props: DraggableProps): React.JSX.Element {
 
     const pickUp = (): void => {
       const board = latest.current.controller;
-      if (board === null || gesture.carrying || !enabled() || !gesture.mounted) return;
+      if (board === null || gesture.carrying || !grabbable() || !gesture.mounted) return;
       clearHold();
       gesture.carrying = true;
       gesture.moved = false;
@@ -522,12 +525,12 @@ export function Draggable(props: DraggableProps): React.JSX.Element {
       // Rien ne défile sous l'élément (ou souris) : on prend le geste dès l'appui.
       onStartShouldSetPanResponderCapture: () => {
         gesture.verdict = "wait";
-        return enabled() && latest.current.controller !== null && axis() === "none";
+        return grabbable() && axis() === "none";
       },
       // Sinon on attend : le geste nous revient dès qu'il n'est plus celui d'un défilement,
       // ou tout de suite si l'élément est déjà soulevé (appui maintenu).
       onMoveShouldSetPanResponderCapture: (_event, state) =>
-        enabled() && latest.current.controller !== null && (gesture.carrying || judge(state.dx, state.dy) === "drag"),
+        grabbable() && (gesture.carrying || judge(state.dx, state.dy) === "drag"),
       onPanResponderGrant: () => {
         gesture.responder = true;
         if (gesture.carrying) return;
@@ -565,6 +568,7 @@ export function Draggable(props: DraggableProps): React.JSX.Element {
 
     return {
       enabled,
+      grabbable,
       judge,
       clearHold,
       pickUp,
@@ -609,7 +613,7 @@ export function Draggable(props: DraggableProps): React.JSX.Element {
       }
     };
     const onTouchMove: WebListener = (event) => {
-      if (!handlers.enabled() || latest.current.controller === null) return;
+      if (!handlers.grabbable()) return;
       const touch = event.touches[0];
       if (touch === undefined) return;
       const verdict = gesture.carrying
@@ -639,7 +643,7 @@ export function Draggable(props: DraggableProps): React.JSX.Element {
     };
   }, [gesture, handlers]);
 
-  const draggable = !disabled && controller !== null;
+  const draggable = !disabled && !locked && controller !== null;
   return (
     <View
       ref={viewRef}

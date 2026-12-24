@@ -27,6 +27,8 @@ import {
 import {
   BuyOutcome,
   CapUpgradeOutcome,
+  EncounterOutcome,
+  FAST_MISSIONS_SCALE,
   GameEvent,
   GameStore,
   KeyValueStorage,
@@ -35,6 +37,7 @@ import {
   RecruitOutcome,
   createGameStore,
 } from "./createGameStore";
+import { DEV_TOOLS } from "../devTools";
 import { PrefsStore, createPrefsStore } from "./prefs";
 import { Ticker, createTicker } from "./ticker";
 
@@ -81,6 +84,10 @@ export interface GameRuntime {
   mergeTroops(aId: string, bId: string): MergeOutcome;
   upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome;
   buyConsumable(consumableId: ConsumableId): BuyOutcome;
+  chooseStart(heroId: HeroId): boolean;
+  resolveEncounter(heroId: HeroId, optionId: OptionId): EncounterOutcome;
+  /** Outil de développement (Réglages) : tout au maximum. */
+  cheatMax(): boolean;
   /** Partie neuve + préférences remises à zéro (sauf la mémoire de la demande de permission). Ne rejette jamais. */
   resetGame(): Promise<void>;
   /** Relance la lecture de la sauvegarde après une hydratation « error ». */
@@ -114,8 +121,8 @@ export function createGameRuntime<TDate, TImportance>(deps: RuntimeDeps<TDate, T
   const { content, storage, now, rng } = deps;
   const warn = deps.warn ?? (() => undefined);
 
-  const store = createGameStore({ content, storage, now, rng });
   const prefs = createPrefsStore({ storage, warn });
+  const store = createGameStore({ content, storage, now, rng, timeScale: () => (DEV_TOOLS && prefs.get().fastMissions ? FAST_MISSIONS_SCALE : 1) });
   const ticker = createTicker({
     now,
     tick: () => store.tick(),
@@ -223,10 +230,11 @@ export function createGameRuntime<TDate, TImportance>(deps: RuntimeDeps<TDate, T
   function onGameEvent(event: GameEvent): void {
     switch (event.type) {
       case "hydrated":
-        // Sauvegarde illisible : la partie repart de zéro sans que le joueur l'ait demandé. Les préférences
-        // suivent, comme après « Réinitialiser la partie » : sinon les chroniques « lues » de l'ancienne
-        // partie le resteraient (« Nouvelle chronique » au Résultat, mais ni pastille « Nouveau » ni point).
-        if (event.origin === "corrupt") detach(prefs.load().then(() => prefs.resetForNewGame()));
+        // Sauvegarde illisible, ou absente (première installation, ou partie d'un format précédent, non
+        // reprise) : la partie repart de zéro sans que le joueur l'ait demandé. Les préférences suivent,
+        // comme après « Réinitialiser la partie » : sinon les chroniques « lues » de l'ancienne partie le
+        // resteraient (« Nouvelle chronique » au Résultat, mais ni pastille « Nouveau » ni point).
+        if (event.origin !== "v4") detach(prefs.load().then(() => prefs.resetForNewGame()));
         detach(notifications.sync({ full: true })); // heures de fin relues : tout replanifier
         break;
       case "clock_adjusted":
@@ -302,6 +310,9 @@ export function createGameRuntime<TDate, TImportance>(deps: RuntimeDeps<TDate, T
     mergeTroops: (aId, bId) => store.mergeTroops(aId, bId),
     upgradeTroopCap: (typeId) => store.upgradeTroopCap(typeId),
     buyConsumable: (consumableId) => store.buyConsumable(consumableId),
+    chooseStart: (heroId) => store.chooseStart(heroId),
+    resolveEncounter: (heroId, optionId) => store.resolveEncounter(heroId, optionId),
+    cheatMax: () => store.cheatMax(),
     async resetGame() {
       try {
         await store.reset();

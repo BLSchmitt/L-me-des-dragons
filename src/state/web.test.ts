@@ -58,7 +58,7 @@ describe("version web — notifications indisponibles", () => {
   it("premier lancement de mission : aucune demande, aucun toast de permission, et la mission se termine", async () => {
     const t = setup();
     await t.runtime.init();
-    // Parcours de test officiel : « Le camp des gnolls » → « Attaquer de nuit » → Pierre (30 s)
+    // Parcours de test officiel : « Le camp des gnolls » → « Attaquer de nuit » → Pierre
     const launched = t.runtime.launchMission("bandits_ravin", "pierre", "nuit");
     expect(launched.ok).toBe(true);
     if (!launched.ok) return;
@@ -66,7 +66,7 @@ describe("version web — notifications indisponibles", () => {
     expect(t.notices).toEqual([]);
     expect(t.runtime.getNotificationPermission().status).toBe("unsupported");
 
-    t.elapse(31);
+    t.elapse(Math.ceil((launched.instance.endTime - T0) / 1000) + 1);
     await t.runtime.idle();
     const instance = t.runtime.store.getState().missions.find((m) => m.id === launched.instance.id);
     expect(instance?.status).toBe("ready");

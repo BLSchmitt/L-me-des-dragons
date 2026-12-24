@@ -2,6 +2,7 @@ import { attachBrowserBack } from "./browserBack";
 import type { BrowserBackWindow } from "./browserBack";
 import { INITIAL_NAV, back, backDepth, push, selectTab } from "./nav";
 import type { Nav } from "./nav";
+import { createSheetStack } from "./sheets";
 
 interface Entry {
   state: unknown;
@@ -87,13 +88,15 @@ function fakeWindow({ initialState = null as unknown, alone = false } = {}) {
 /** Le jeu, réduit à sa navigation : même câblage que NavContext (profondeur lue dans l'état courant). */
 function fakeGame(browser: ReturnType<typeof fakeWindow>) {
   let nav: Nav = INITIAL_NAV;
+  const sheets = createSheetStack(() => handle.sync());
   const handle = attachBrowserBack(browser.win, {
     back: () => {
+      if (sheets.closeTop()) return true;
       const result = back(nav);
       if (result.handled) nav = result.nav;
       return result.handled;
     },
-    depth: () => backDepth(nav),
+    depth: () => backDepth(nav) + sheets.count(),
   });
   handle.sync();
   return {
@@ -108,6 +111,14 @@ function fakeGame(browser: ReturnType<typeof fakeWindow>) {
       if (flush) browser.flush();
     },
     handle,
+    sheets,
+    /** Un appui qui ouvre ou ferme des feuilles, puis l'alignement (différé) de l'historique. */
+    tapSheets: async (change: () => void): Promise<void> => {
+      browser.tap();
+      change();
+      await Promise.resolve();
+      browser.flush();
+    },
   };
 }
 
@@ -257,5 +268,76 @@ describe("Retour du navigateur", () => {
     expect(browser.listenerCount()).toBe(1);
     game.handle.detach();
     expect(browser.listenerCount()).toBe(0);
+  });
+});
+
+describe("Retour du navigateur, feuille ouverte", () => {
+  test("il ferme la feuille et rien d'autre ; le suivant quitte l'écran", async () => {
+    const browser = fakeWindow();
+    const game = fakeGame(browser);
+    game.tapTo(push(game.nav, { name: "missionDetail", missionId: "bandits_ravin" }));
+    const close = jest.fn();
+    await game.tapSheets(() => game.sheets.open(close));
+    expect(browser.depth()).toBe(2);
+
+    const pushState = jest.spyOn(browser.win.history, "pushState");
+    browser.pressBack();
+    await Promise.resolve();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(game.nav.stack).toHaveLength(1);
+    expect(browser.depth()).toBe(1);
+    expect(pushState).not.toHaveBeenCalled(); // Chrome sauterait une entrée posée sans geste
+
+    browser.pressBack();
+    expect(game.nav).toEqual(INITIAL_NAV);
+    expect(browser.hasLeft()).toBe(false);
+  });
+
+  test("à la racine de l'Accueil aussi : la page n'est pas quittée", async () => {
+    const browser = fakeWindow();
+    const game = fakeGame(browser);
+    await game.tapSheets(() => game.sheets.open(() => undefined));
+    browser.pressBack();
+    expect(browser.hasLeft()).toBe(false);
+    browser.pressBack();
+    expect(browser.hasLeft()).toBe(true);
+  });
+
+  test("fermée par la croix : son entrée est retirée, l'écran ne bouge pas", async () => {
+    const browser = fakeWindow();
+    const game = fakeGame(browser);
+    game.tapTo(selectTab(game.nav, "camp"));
+    let shut = (): void => undefined;
+    await game.tapSheets(() => {
+      shut = game.sheets.open(() => undefined);
+    });
+    await game.tapSheets(shut);
+    expect(browser.depth()).toBe(1);
+    expect(game.nav.tab).toBe("camp");
+    shut(); // démontage après coup : sans effet
+    expect(game.sheets.count()).toBe(0);
+  });
+
+  test("une feuille en remplace une autre : l'historique ne bouge pas, le Retour ferme la seconde", async () => {
+    const browser = fakeWindow();
+    const game = fakeGame(browser);
+    const first = jest.fn();
+    const second = jest.fn();
+    let shut = (): void => undefined;
+    await game.tapSheets(() => {
+      shut = game.sheets.open(first);
+    });
+    const go = jest.spyOn(browser.win.history, "go");
+    const pushState = jest.spyOn(browser.win.history, "pushState");
+    await game.tapSheets(() => {
+      shut();
+      game.sheets.open(second);
+    });
+    expect(go).not.toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
+    browser.pressBack();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(game.sheets.closeTop()).toBe(false);
   });
 });

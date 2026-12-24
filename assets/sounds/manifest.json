@@ -1,0 +1,207 @@
+{
+  "tap": {
+    "ms": 90,
+    "pcm": "0e93034ebbcc587122954c9a957e485c68697b18be237e5cfbfbc92e9e88b7b1",
+    "mp3": "a5e938f522e63f2a668c061d4e85d687cae62a6310630e8cbd9a93491a0f56fe"
+  },
+  "sheet_open": {
+    "ms": 320,
+    "pcm": "6c9436dd021898aa1aa05c937b1ea099409de98c13d2510a3e6081a55355c05f",
+    "mp3": "862ec489c4d0b07f2ac45ce2eaf0a1522a003c3d7219680e45def050fb520193"
+  },
+  "back": {
+    "ms": 240,
+    "pcm": "b44b371edbebb7449e3b0c5bf973e23c6e4bc78e072e1910a32c33e41e6ff006",
+    "mp3": "bb91a7eab89063437afb1e0c36e1b925f75679c4de1a2e1aaab1da5b21ff7ea2"
+  },
+  "page": {
+    "ms": 420,
+    "pcm": "160c417ad65bbd3fc23861f52015a561d6e385e0134e07d998b05291d1228d92",
+    "mp3": "b2fe19d50deda41582dfcdb9b85c39dbe1e0c25a4ecd62973bd276117aa900aa"
+  },
+  "deny": {
+    "ms": 300,
+    "pcm": "692cfa4584b8d3b390093d6f3ff61c1f6cf114fb1cb01e04e776f3d02ca34f8a",
+    "mp3": "96001520c8908ea06e5a34b2080f30a199fcc12ef65cda84df74c6bd57a57d12"
+  },
+  "place": {
+    "ms": 360,
+    "pcm": "b49dfe0e661216fb0b14413c7567b9a963720e099fe1dace545deebc49cce4d0",
+    "mp3": "3eccecb2c34bfaf07bd4eb686a51903c574fd85751690d159c97ccbcda471958"
+  },
+  "remove": {
+    "ms": 260,
+    "pcm": "f58c07bfb545c92c959277ce5e32617c89dc24a24aa03413d6d48a6a262f7b89",
+    "mp3": "ee1c8c586f31851459c1a5c9464ce8e21f702dabb0f695f9a880549013e120dc"
+  },
+  "launch": {
+    "ms": 1600,
+    "pcm": "1ffb711a721658b1ff0f701b7512f856e61a7498b57d17e65caaeb102f8c4252",
+    "mp3": "9bbe802b22a36f5b3419fd55b0be1573bf656d226c18ff3ee816e868cd4a2542"
+  },
+  "ready": {
+    "ms": 950,
+    "pcm": "936e8df250cdb1dfe051f77d387cde560ea9e739cd8be47c2ead8628891e427e",
+    "mp3": "b891f38c7f24ba3190fb8f56ade7df7347826b3a5e97080eb60770fabe68f21f"
+  },
+  "success": {
+    "ms": 800,
+    "pcm": "f7d7cbb16fc211b63c0f8b5b1af5689089282ffadef75f5f9085cd0e25b87f75",
+    "mp3": "94c45c9a436eebf1e46c0d8f7eefeb1580636272fcc89f258e3be492d293bcbb"
+  },
+  "failure": {
+    "ms": 950,
+    "pcm": "df1cba7935893fdf9cbf8b34b53035dc3f3a5f6d6a7f1d3a1c4e2b8bd31894d3",
+    "mp3": "b50be64846f18f2519e0541b2a0f0a0836f9bd7f8e31015c9fc9d1c3f1815de8"
+  },
+  "chest_shake": {
+    "ms": 500,
+    "pcm": "3af26262fe5ca2e443024582faf6d33e361bdc2805c14fe843fc5fd2e534d35b",
+    "mp3": "20c789b112abe86a84c9f4aef285e7613c8c2eaa9e0045c3e36757dfeb98d11f"
+  },
+  "chest_open_vert": {
+    "ms": 800,
+    "pcm": "f2071c64fa1b054ddfeb404907cdc9208636f7654a0456c77882646ff1a436aa",
+    "mp3": "f143d983cedd66935537da776ed09c6bfcd3693e420437d7dd5c1f3214a1e804"
+  },
+  "chest_open_bleu": {
+    "ms": 1050,
+    "pcm": "fb31c49dbb5659ca5ecef8de5d61ed20dd20db99a4a3604c8cdb2f6cafa8ece6",
+    "mp3": "cacdaede4757b3d8a335cc6ed50bdb2be4cc76284fadbbfad5ba07324d2efa83"
+  },
+  "chest_open_violet": {
+    "ms": 1350,
+    "pcm": "6a30f76a76955f94c28cbe6d1f1bb48b4535f5f31d71acb5a9b8f23a1ed56516",
+    "mp3": "39ed3c6dcdc95c69fbeb13465a71666464c6436095868da2db7d0cd894455242"
+  },
+  "chest_open_or": {
+    "ms": 1600,
+    "pcm": "0675c67ad4c45cb0a123de03b764271ec60e69c8f2ebb8b9d9da1ccbaf9d4272",
+    "mp3": "b9cee470f9ee971b868dc64097b7c8ed2338c49874967a70416b67d5439a4d38"
+  },
+  "xp": {
+    "ms": 600,
+    "pcm": "bb3899532e85c0513e7fc4992410bff0bb3167f890a9928bb16622187f648695",
+    "mp3": "b0439a5938884818c36a991d8dea887066930ad9f9468b18f196181a62a67693"
+  },
+  "level_up": {
+    "ms": 1300,
+    "pcm": "82b9cfdd02347af7cf34b30b87f292923a172d606c2f4e7e8a987475aea03193",
+    "mp3": "056b369ada037e5b8bbc8853cdf5ffaa2e2d5af02ad61d20b90d8049851e8f22"
+  },
+  "unlock": {
+    "ms": 1150,
+    "pcm": "a0b956cc32887434197a5d88d2b3caf0065fcff3bdfe7cc280e254abba156255",
+    "mp3": "8cc68fc1c054f1edc21bc66b79edb86d5a60d8cd5e499a77f2d46fecbf741c4f"
+  },
+  "decision": {
+    "ms": 1600,
+    "pcm": "d5a2086a812729a92ef1fe75cc92109c0fc1f9b53bc6c71c404f5576946839df",
+    "mp3": "62d65e072562e689244c5d39a6ef25ed9010ad1c5f90c7d4a09929b2745fa8b5"
+  },
+  "join": {
+    "ms": 1400,
+    "pcm": "7eea18e3b36f925b509240939c9f890982e58e0920d856ed936baac786c4e461",
+    "mp3": "51af1bee4bb8691490cf396133cd7924dd594b8fbffdb588d16cb44c9c4439c9"
+  },
+  "equip_weapon": {
+    "ms": 850,
+    "pcm": "2a00c966f3a489c268379335dfb6189fba19f4ece87dcefd58e1f5726837b0e9",
+    "mp3": "a97c259a6fb9060fe12abbe29e18fb6780737bba70fde2333bde2f6cd6b4f2f0"
+  },
+  "equip_armor": {
+    "ms": 550,
+    "pcm": "a2377eccb422fb723736e06c0391bdfaf57d6d41f22ec239b55d65df3908271f",
+    "mp3": "1f099d929f34c704c16646ccdb2cbfda2efb3df7f654d22d9453de8f48a92095"
+  },
+  "equip_trinket": {
+    "ms": 1000,
+    "pcm": "038017a16162651bf13feb0adc9f8b14eefda20e1fb49f0c2333e08967130863",
+    "mp3": "cd1a49b23a5744f648fbb6233a75c14cec623504baa359fc97cf568bf6d97cbf"
+  },
+  "unequip": {
+    "ms": 340,
+    "pcm": "c2e3aa8ffc0d57c08c1f368372737658da612ef598eaf7bc99ad3e2d71e941b8",
+    "mp3": "988e5fec40e9d420bcdc0f33b7250a3dcee51b2bd5cd2917abfc70c343968a76"
+  },
+  "consumable": {
+    "ms": 600,
+    "pcm": "6429fae99c4879ef7e4cd7c4f89decad0fd4e67665253aeb6005ad523e7d58ba",
+    "mp3": "51af38d99e0c1cdfb4a5e611c4dc98875280329cf5d3bf6beac7dc7c7fc5af74"
+  },
+  "recruit_fantassins": {
+    "ms": 1250,
+    "pcm": "4a5b62220f602cde966129f7853b66c7d2cd15ad1c2f35cbeec935aa95c8a61d",
+    "mp3": "e8d77e64f11c99c3f92a9201efd1ea0ba03a2d67e60b76d810ce89a0d3736273"
+  },
+  "recruit_archers_chasseurs": {
+    "ms": 1050,
+    "pcm": "62a52c6b1f0bac831b031844e6c73cd00c0d617bb553b2a647ad406caff12529",
+    "mp3": "a7685990d57b77481e394d31631a7e538948a16985ed3ff6318273e74734227a"
+  },
+  "recruit_mages": {
+    "ms": 1300,
+    "pcm": "2511d8ec7bfd855904a276d594a3c09c5cf57af483dd73c2900b8c19ea163770",
+    "mp3": "4ed6f5c39a764d5f8baf3aa08740dcc89efd0ad54e88fa2d245e52862ad4d7b6"
+  },
+  "merge": {
+    "ms": 750,
+    "pcm": "5c0df8d717b0245ac6241029cb447520ccb477912c995734da86d56d3dca42fb",
+    "mp3": "e1ddde4c2963c79741e98b97e9133f75a82433d7f96fec6b9fa11a891f8815fe"
+  },
+  "cap_up": {
+    "ms": 850,
+    "pcm": "5463cb8fe3920a16b56a102dba5a32e92807ccb158c56f07ee30982aef3c2e04",
+    "mp3": "ce6d26a751e5c089fb367d8b68994804d867f460d4fb30b35b0506958155ee30"
+  },
+  "hero_pierre": {
+    "ms": 1500,
+    "pcm": "290fc3134edfbdea2ddbf7886ef39610ea7cb482ad3db52a10aadebc914194bb",
+    "mp3": "9e55b249693e612cb14d457859e76b71f7cbf1b7558ecbdbb0f56a9aec38f1b4"
+  },
+  "hero_chamane": {
+    "ms": 1500,
+    "pcm": "cc288367c20be32b1277a0c0465b59a8630248ff8c96faf0564e5af8e6362683",
+    "mp3": "8a15a40865fe043ff79b242e42990611f3e9c15e35e6d19e3bb0e02f4c2b5b47"
+  },
+  "hero_prince": {
+    "ms": 1300,
+    "pcm": "ae48470cb572995d5b3e3af10d007f8e56f91f2f3f87fdf3ec3bd71a94ab58c3",
+    "mp3": "916d6ae63088a1567b5689dbcadd1e0fc88d2afe9356615b4518e9854b9ff1d4"
+  },
+  "hero_mercenaire": {
+    "ms": 1200,
+    "pcm": "e6eb845d32c039024f49caba64687ce1c8db9b9f66c5661a6ca09cb1aa85c061",
+    "mp3": "35670c8e2b2ec4f0a55988f873709507dfce46a98aff3e328649de95b40408c4"
+  },
+  "hero_eclaireuse": {
+    "ms": 1050,
+    "pcm": "edce3f2fb266592701faea079b6453a5518b310edbd4c102fea7a6405f398e87",
+    "mp3": "f1d7af20bb03b08f81023c41b9f1d3010a928434616ea0f3c50171463e73dafb"
+  },
+  "hero_apprentie": {
+    "ms": 1300,
+    "pcm": "38574dbfc36bc2ce4d64d2799b5d0c62755fdd565a4657f5d7b89daabee90122",
+    "mp3": "287e01d9e04c1641d0308f8fafb92380a91af75f9f4fd204edae40ad34ed675a"
+  },
+  "hero_gnoll": {
+    "ms": 750,
+    "pcm": "6cb6f9f4ce56274466ac7d1afd7dfa8f129477320bb57e7ba08eab3f966cf9e0",
+    "mp3": "d3d68bb7b474aa8e1da977572f05bde788adafb3c50b8f5ac7056cab177543c7"
+  },
+  "hero_champion_nuit": {
+    "ms": 1600,
+    "pcm": "f83102282556ac60e64ca01e3b90dc87b8ed13439056d2eb39d0acb089c203cd",
+    "mp3": "f5c49cc24021f9bc8c2b760d1fe41092a6417cde6e53e2a19da57eb7cf4b1664"
+  },
+  "hero_default": {
+    "ms": 950,
+    "pcm": "358bf70661a9f30cd4cae2b836828aefb55047f4957d265cf8af1dffc20dc3d4",
+    "mp3": "602a09b5e813bf687bcb81ea279642edf6669d5601f17802a6ea89cb925155ff"
+  },
+  "coin": {
+    "ms": 360,
+    "pcm": "b8c0247b20cc6f1772f087b4f61aeb633f63cd8fa26967a044b612aff0b4f6ba",
+    "mp3": "fd8b9579673db04b5b24b6bcd6d9f64c60a6d8dd8cd6a17d5a3594bb1df7c47f"
+  }
+}

@@ -1,12 +1,14 @@
-// Lecture d'une chronique ou relecture d'un chapitre terminé : sur-titre, ornement, titre en serif, paragraphes.
+// Lecture d'une chronique ou relecture d'une mission terminée : sur-titre, ornement, titre en serif, paragraphes.
 // Une chronique est notée « vue » à l'ouverture (la pastille « Nouveau » disparaît).
-// Un chapitre se relit d'un trait : introduction, ornement, choix fait s'il y en a un, texte de réussite.
+// Une mission se relit d'un trait : introduction, ornement, choix fait s'il y en a un, texte de réussite.
+// Fermer la lecture ne ferme qu'elle : on retrouve l'écran d'où elle a été ouverte, tel quel.
 import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AppHeader, AppText, Button, EmptyState, ScreenFrame } from "../components";
 import { content } from "../data";
 import { useNavActions } from "../nav";
+import { playSound } from "../services/gameSound";
 import { markChronicleSeen, useGame } from "../state/store";
 import { border, color, size, space } from "../theme";
 import { readerView } from "./shared";
@@ -43,20 +45,26 @@ function Paragraphs({ paragraphs }: { paragraphs: string[] }): React.JSX.Element
 export interface ReaderScreenProps {
   /** Chronique à lire. */
   chronicleId?: string;
-  /** Chapitre terminé à relire. */
+  /** Mission terminée à relire. */
   missionId?: string;
 }
 
 export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): React.JSX.Element {
   const game = useGame();
   const { pop } = useNavActions();
+  const close = (): void => {
+    playSound("back");
+    pop();
+  };
 
-  // null : identifiant inconnu, chronique encore verrouillée ou chapitre pas encore réussi (rien ne se lit
+  // null : identifiant inconnu, chronique encore verrouillée ou mission pas encore réussie (rien ne se lit
   // en avance, même désigné par une route).
   const chronicle = readerView(content, game, chronicleId);
   const chapter = chapterReading(content, game, missionId);
   const view = chronicle ?? chapter;
   const readableId = chronicle?.id;
+
+  useEffect(() => playSound("page"), []);
 
   // Marquée « vue » dès l'ouverture : la pastille « Nouveau » et le point de l'onglet disparaissent.
   useEffect(() => {
@@ -65,13 +73,13 @@ export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): Rea
 
   if (view === null) {
     return (
-      <ScreenFrame header={<AppHeader title="Lecture" onBack={pop} />} testID="reader-missing">
+      <ScreenFrame header={<AppHeader title="Lecture" onBack={close} />} testID="reader-missing">
         <EmptyState
           icon="alert"
           title="Contenu introuvable"
           text="Cet élément n'existe plus."
           actionLabel="Retour"
-          onAction={pop}
+          onAction={close}
         />
       </ScreenFrame>
     );
@@ -79,7 +87,7 @@ export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): Rea
 
   return (
     <ScreenFrame
-      header={<AppHeader overline={view.overline} onBack={pop} />}
+      header={<AppHeader overline={view.overline} onBack={close} />}
       padded={false}
       showsScrollIndicator
       contentStyle={styles.page}
@@ -92,8 +100,12 @@ export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): Rea
       {chronicle !== null && <Paragraphs paragraphs={chronicle.paragraphs} />}
       {chronicle === null && chapter !== null && (
         <>
-          <Paragraphs paragraphs={chapter.intro} />
-          <Ornament />
+          {chapter.intro.length > 0 && (
+            <>
+              <Paragraphs paragraphs={chapter.intro} />
+              <Ornament />
+            </>
+          )}
           <View style={styles.outcome}>
             {chapter.choice !== undefined && (
               <AppText variant="caption" color={color.copper300} align="center" style={styles.choice}>
@@ -105,7 +117,7 @@ export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): Rea
         </>
       )}
       <Ornament />
-      <Button label="Fermer" variant="secondary" onPress={pop} style={styles.close} testID="reader-close" />
+      <Button label="Fermer" variant="secondary" onPress={close} style={styles.close} testID="reader-close" />
     </ScreenFrame>
   );
 }
