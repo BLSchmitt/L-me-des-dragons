@@ -93,3 +93,20 @@ export function rainStreaks(width: number, height: number, count: number, salt: 
   }
   return streaks;
 }
+
+/** Une étincelle : direction et portée (en rayons de l'éclat, 1 = le bord), diamètre en dp. */
+export interface FxSpark {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** Étincelles réparties tout autour, plus nombreuses et plus hautes vers le haut (elles sortent d'un coffre). */
+export function sparks(count: number): FxSpark[] {
+  return Array.from({ length: Math.max(0, Math.floor(count)) }, (_, k) => {
+    const angle = ((k + noise(k, 7) * 0.8) / Math.max(1, count)) * 2 * Math.PI;
+    const reach = 0.55 + 0.45 * noise(k, 8);
+    const y = Math.sin(angle) * reach;
+    return { x: Math.cos(angle) * reach, y: y > 0 ? y * 0.45 : y, size: 4 + Math.round(noise(k, 9) * 6) };
+  });
+}

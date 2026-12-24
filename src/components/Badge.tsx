@@ -11,7 +11,7 @@ export type BadgeVariant = "solid" | "soft";
 export interface BadgeProps {
   label: string;
   /**
-   * Laiton : à toi d'agir (« Résultat dispo », « En mission »). Vert-de-gris : positif
+   * Laiton : à toi d'agir (« Coffre », « En mission »). Vert-de-gris : positif
    * (« Succès », « Disponible »). Cuivre : nouveauté (« Nouveau »). Rouille : échec.
    * Neutre : « Verrouillé », « À venir ». Défaut : `neutral`.
    */

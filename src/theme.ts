@@ -87,6 +87,20 @@ export const chanceBand: Record<ChanceBand, { readonly label: string; readonly c
   perilleux: { label: "Périlleux", color: color.rust300 },
 };
 
+// ---------- Verdict d'une mission (coche ou croix au-dessus du coffre) ----------
+export const verdict = { success: "#3E9E4F", failure: "#C23B2E" } as const;
+
+// ---------- Raretés (objets et coffres) ----------
+// Mêmes teintes que la gemme des coffres (scripts/make_chests.py).
+export type RarityKey = "vert" | "bleu" | "violet" | "or";
+
+export const rarity: Record<RarityKey, { readonly label: string; readonly color: string; readonly tint: string }> = {
+  vert: { label: "Coffre vert", color: "#78D682", tint: "#22362D" },
+  bleu: { label: "Coffre bleu", color: "#6EB2FF", tint: "#21324A" },
+  violet: { label: "Coffre violet", color: "#BE8CFF", tint: "#2F2A4B" },
+  or: { label: "Coffre d'or", color: "#FFD660", tint: "#393524" },
+};
+
 // ---------- Espacements, rayons, bordures, hauteurs ----------
 export const space = { s4: 4, s8: 8, s12: 12, s16: 16, s20: 20, s24: 24, s32: 32, s40: 40 } as const;
 
@@ -213,6 +227,10 @@ export const motion = {
   /** Effet de lancement d'une mission, et son repli quand les animations sont réduites. */
   launchFxMs: 1100,
   launchFxReducedMs: 360,
+  /** Ouverture d'un coffre : secousse, éclat, récompenses. */
+  chestOpenMs: 1300,
+  /** Balancement d'un coffre qui attend qu'on l'ouvre. */
+  chestIdleMs: 2200,
 } as const;
 
 /** Durées d'affichage d'un toast (ms). */

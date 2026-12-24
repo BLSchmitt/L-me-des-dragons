@@ -4,14 +4,16 @@ import type { StyleProp, ViewStyle } from "react-native";
 
 import { border, color, motion, radius, size as sizes } from "../theme";
 import { AppText } from "./AppText";
-import { Emblem } from "./Icon";
-import type { EmblemName } from "./Icon";
+import { Emblem, Icon } from "./Icon";
+import type { EmblemName, IconName } from "./Icon";
 import { USE_NATIVE_DRIVER } from "./nativeDriver";
 import { useReduceMotion } from "./useReduceMotion";
 
 export interface TokenProps {
   /** Emblème dessiné dans le disque (héros, bataillon, consommable). */
-  emblem: EmblemName;
+  emblem?: EmblemName;
+  /** À la place de l'emblème : un pictogramme (objet d'équipement, or, expérience). */
+  icon?: IconName;
   /** Couleur d'identité : anneau, emblème, halo (accent du héros, couleur du type de troupe…). */
   tone: string;
   /** Diamètre en dp (défaut : 56). */
@@ -31,6 +33,7 @@ export interface TokenProps {
 }
 
 const EMBLEM_RATIO = 0.56;
+const ICON_RATIO = 0.5;
 /** Agrandissement d'un jeton saisi. */
 const LIFT_SCALE = 1.08;
 /** Débord du halo autour du disque, en fraction du diamètre. */
@@ -44,6 +47,7 @@ const HALO_INNER = 0.14;
  */
 export function Token({
   emblem,
+  icon,
   tone,
   size = sizes.token,
   dimmed = false,
@@ -97,7 +101,11 @@ export function Token({
       />
       <View style={[styles.disc, { width: size, height: size, borderRadius: size / 2, borderColor: tone }]}>
         <View style={[StyleSheet.absoluteFill, styles.wash, { backgroundColor: tone }]} />
-        <Emblem name={emblem} size={Math.round(size * EMBLEM_RATIO)} color={tone} />
+        {emblem !== undefined ? (
+          <Emblem name={emblem} size={Math.round(size * EMBLEM_RATIO)} color={tone} />
+        ) : (
+          icon !== undefined && <Icon name={icon} size={Math.round(size * ICON_RATIO)} color={tone} />
+        )}
       </View>
       {badge !== undefined && badge !== "" && (
         <View style={styles.badge}>

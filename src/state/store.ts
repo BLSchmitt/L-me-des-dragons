@@ -272,6 +272,11 @@ export function dismissNotifBanner(): void {
   prefs.update({ notifBannerDismissed: true });
 }
 
+/** Ouverture animée des coffres, ou récompenses montrées tout de suite (Réglages). */
+export function setChestAnimation(on: boolean): void {
+  prefs.update({ chestAnimation: on });
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Notifications
 // ---------------------------------------------------------------------------------------------------

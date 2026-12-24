@@ -737,7 +737,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getState().missions).toEqual([]);
     expect([t.fake.presented.size, t.fake.scheduled.size]).toEqual([0, 0]);
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     expect(t.timers.size).toBe(0);
   });
 
@@ -750,7 +750,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getLastLoad()?.origin).toBe("corrupt");
     // Comme après « Réinitialiser la partie » : tout repart de zéro, sauf la mémoire de la demande de permission.
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false });
+    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true });
     const seen = () => t.runtime.prefs.get().seenChronicleIds;
     const rows = () => chronicleList(realContent, t.runtime.store.getState(), seen()).groups[0].rows;
     expect(rows()[0]).toMatchObject({ id: "chr_pays_de_pierre", isNew: true });

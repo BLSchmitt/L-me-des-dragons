@@ -1,4 +1,4 @@
-import { boltPath, noise, rainStreaks, segmentBetween } from "./fxMath";
+import { boltPath, noise, rainStreaks, segmentBetween, sparks } from "./fxMath";
 
 describe("noise", () => {
   it("déterministe, dans [0, 1[", () => {
@@ -81,5 +81,20 @@ describe("rainStreaks", () => {
       const inside = streaks.filter((s) => s.x >= x0 && s.x < x0 + width / 2 && s.y >= y0 && s.y < y0 + height / 2);
       expect(inside.length).toBeGreaterThanOrEqual(8);
     }
+  });
+});
+
+describe("étincelles d'un coffre", () => {
+  it("restent dans l'éclat, montent plus qu'elles ne descendent, et sont toujours les mêmes", () => {
+    const list = sparks(26);
+    expect(list).toHaveLength(26);
+    expect(sparks(26)).toEqual(list);
+    for (const spark of list) {
+      expect(Math.hypot(spark.x, spark.y)).toBeLessThanOrEqual(1);
+      expect(spark.size).toBeGreaterThanOrEqual(4);
+    }
+    expect(Math.min(...list.map((s) => s.y))).toBeLessThan(-0.5);
+    expect(Math.max(...list.map((s) => s.y))).toBeLessThanOrEqual(0.45);
+    expect(sparks(0)).toEqual([]);
   });
 });
