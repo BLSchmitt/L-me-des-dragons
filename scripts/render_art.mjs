@@ -306,6 +306,9 @@ function writeRegistry() {
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const unknown = args.find((a) => a.startsWith("--") && !/^--(registry|check|(only|sheet)=.+)$/.test(a));
+// Sans ce refus, une option mal écrite repeindrait tous les paquets.
+if (unknown) throw new Error(`Option inconnue : ${unknown} (--check, --registry, --only=, --sheet=)`);
 const wanted = args.filter((a) => !a.startsWith("--"));
 for (const id of wanted) if (!PACK_IDS.includes(id)) throw new Error(`Paquet inconnu : ${id} (${PACK_IDS.join(", ")})`);
 const packIds = wanted.length > 0 ? wanted : PACK_IDS;

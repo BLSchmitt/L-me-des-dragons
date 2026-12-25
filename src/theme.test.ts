@@ -60,6 +60,11 @@ const BRIGHTEST: Record<PackId, string> = {
   encre: "#4E5C8A",
   songe: "#565D83",
   figurine: "#525B8E",
+  affiche: "#59567D",
+  aeronef: "#5C587E",
+  vapeur: "#575676",
+  automate: "#5D5A80",
+  machine: "#58567C",
 };
 /** Le voile en place le jour de la mesure : plus léger, elle ne vaut plus rien. */
 const MEASURED_VEIL = 0.34;

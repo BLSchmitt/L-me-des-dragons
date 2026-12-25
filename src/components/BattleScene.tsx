@@ -223,9 +223,11 @@ const Stage = memo(function Stage({ plan, pack, clock, width, height }: StagePro
 function Heading({ plan }: { plan: BattlePlan }): React.JSX.Element {
   return (
     <View style={styles.heading}>
-      <AppText variant="h1" align="center" style={styles.halo}>
-        {plan.missionName}
-      </AppText>
+      <View style={styles.plate}>
+        <AppText variant="h1" align="center">
+          {plan.missionName}
+        </AppText>
+      </View>
       <View style={styles.approach}>
         {plan.demand.map((stat) => (
           <Icon key={stat} name={STAT_LOOK[stat].icon} size={sizes.iconSmall} color={STAT_LOOK[stat].color} />
@@ -544,8 +546,8 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   origin: { position: "absolute", left: 0, top: 0, width: 0, height: 0 },
   heading: { position: "absolute", left: space.s24, right: space.s24, top: space.s32, alignItems: "center", gap: space.s8 },
-  // Le décor est clair : le titre garde un peu de nuit autour de lui.
-  halo: { textShadowColor: color.ink950, textShadowRadius: 10, textShadowOffset: { width: 0, height: 1 } },
+  // Certains ciels sont presque blancs : le titre, comme l'approche, a sa plaque de nuit.
+  plate: { paddingHorizontal: space.s16, paddingVertical: space.s4, borderRadius: radius.card, backgroundColor: color.scrim },
   approach: { flexDirection: "row", alignItems: "center", gap: space.s4, paddingHorizontal: space.s12, paddingVertical: space.s4, borderRadius: radius.pill, backgroundColor: color.scrim },
   shadow: { position: "absolute", backgroundColor: color.ink950 },
   disc: { position: "absolute" },

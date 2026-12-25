@@ -1,0 +1,25 @@
+// Les fleurs de chaque auréole, tournées vers l'extérieur, larges d'environ 40 unités.
+import { CORAIL, ENCRE, IVOIRE, OR, OR_CLAIR, aplat, etoile, feuille, fleur, g, goutte, masse, rond, rose, trait } from "./style.mjs";
+
+export const iris = (c = "#5B8FE0", o = "#3E63B8", clair = "#A9CBFA") =>
+  feuille(-6, 20, 26, -62) + feuille(6, 20, 26, 62) + masse("0,4 -16,-2 -24,10 -14,20 -4,12", o, "", 1.6) + masse("0,4 16,-2 24,10 14,20 4,12", o, "", 1.6) + masse("0,4 -15,-6 -11,-21 0,-24 11,-21 15,-6", c, aplat("0,4 4,-10 2,-24 16,-20 16,0", o, 0.55), 1.6) + masse("0,2 -8,12 0,23 8,12", clair, "", 1.6) + trait("0,4 0,16", 3, OR);
+export const lotus = (c = "#9C82EC", o = "#6B52C0", clair = "#D9CCFF") =>
+  [-62, 62, -34, 34].map((a, i) => g(masse("0,0! -8,-14 0,-27! 8,-14", i < 2 ? o : c, "", 1.6), 0, 12, a)).join("") + g(masse("0,0! -9,-16 0,-32! 9,-16", clair, "", 1.6), 0, 13) + aplat("-12,12 12,12 6,18 -6,18", OR);
+export const tournesol = () => fleur(0, 0, 22, { n: 14, p: "pointu", c: "#FFD23F", dessous: "#F5A62E", coeur: "#8A4B2E", rc: 0.42, w: 1.3 }) + rond(0, 0, 5, "#C97B3A");
+export const chardon = () => feuille(-4, 20, 22, -50, "#8FC1A5", "#5D9A86") + feuille(4, 20, 22, 50, "#8FC1A5", "#5D9A86") + [-32, -16, 0, 16, 32].map((a) => g(masse("0,0! -4,-12 0,-24! 4,-12", a ? "#A98FE0" : "#CDB8F5", "", 1.4), 0, 2, a)).join("") + masse("-11,2 0,-4 11,2 8,16 -8,16", "#8FC1A5", aplat("2,-6 14,-4 12,18 2,18", "#5D9A86"), 1.6);
+export const fougere = (c = "#8FD08A", o = "#4FA06E") => [-1, 1].map((k) => [0, 1, 2, 3].map((i) => g(masse("0,0! -5,-9 0,-19! 5,-9", i % 2 ? c : o, "", 1.4), 0, 14 - i * 9, k * (72 - i * 9), 1 - i * 0.14)).join("")).join("") + g(masse("0,0! -4,-8 0,-15! 4,-8", c, "", 1.4), 0, -14) + trait("0,22 0,-16", 3, ENCRE);
+export const capucine = () => fleur(0, 0, 22, { n: 5, p: "coeur", c: "#FF9A47", o: "#E0592F", coeur: "#FFDE7A", rc: 0.2 });
+export const pivoine = () => fleur(0, 0, 23, { n: 8, p: "coeur", c: "#FFA6CF", dessous: "#E873AE", coeur: "#FFE08A", rc: 0.26, w: 1.5 }) + fleur(0, 0, 12, { n: 6, p: "rond", c: "#FFD0E6", coeur: OR, rc: 0.32, w: 1.2 });
+export const coquelicot = () => fleur(0, 0, 23, { n: 4, p: "coeur", c: "#F2604F", o: "#B8393F", coeur: "#4A3350", rc: 0.26 }) + [0, 60, 120, 180, 240, 300].map((a) => rond(Math.cos(a / 57.3) * 9, Math.sin(a / 57.3) * 9, 1.6, OR_CLAIR)).join("");
+export const edelweiss = () => fleur(0, 0, 22, { n: 8, p: "fin", c: "#FFFDF4", dessous: "#D8E4EE", coeur: OR, rc: 0.3, w: 1.4 }) + [0, 72, 144, 216, 288].map((a) => rond(Math.cos(a / 57.3) * 4, Math.sin(a / 57.3) * 4, 2, OR_CLAIR, 0.8)).join("");
+export const lis = () => feuille(-4, 20, 24, -60) + feuille(4, 20, 24, 60) + [-48, 48].map((a) => g(masse("0,0! -9,-15 0,-29! 7,-15", "#E6FBF6", "", 1.6), 0, 14, a)).join("") + g(masse("0,0! -9,-17 0,-34! 9,-17", "#FFFFFF", aplat("0,0 2,-34 12,-16", "#B9E9DF"), 1.6), 0, 14) + [-12, 0, 12].map((a) => g(trait("0,0 0,-17", 1.8, OR) + rond(0, -18, 2.2, OR, 1), 0, 14, a)).join("");
+export const lierre = () => g(masse("0,14 -8,16 -20,12 -17,2 -22,-8 -10,-8 0,-24! 10,-8 22,-8 17,2 20,12 8,16", "#A9B65A", aplat("0,20 0,-26 24,-10 22,14", "#7C8B3E"), 1.6), 0, 0) + trait("0,20 0,-16", 2, ENCRE) + trait("0,8 -13,-4", 1.6, ENCRE) + trait("0,8 13,-4", 1.6, ENCRE) + rond(-15, 18, 4, "#7A4E86", 1.4) + rond(14, 19, 4, "#7A4E86", 1.4);
+export const glycine = () => [[-13, 0], [13, 0], [-7, 9], [7, 9], [0, 1], [0, 17], [-19, -7], [19, -7]].map(([x, y], i) => fleur(x, y, 9, { n: 4, p: "rond", c: i % 2 ? "#D9A7FF" : "#B07CE8", coeur: OR_CLAIR, w: 1.2 })).join("") + feuille(-3, -9, 17, -40) + feuille(3, -9, 17, 40);
+export const nenuphar = () => masse("0,6 -22,4 -23,14 0,21 23,14 22,4", "#7CC6A4", aplat("0,10 26,6 24,22 0,24", "#4FA08C"), 1.6) + [-60, 60, -32, 32].map((a, i) => g(masse("0,0! -7,-12 0,-24! 7,-12", i < 2 ? "#BFEAF5" : "#E3F7FC", "", 1.5), 0, 10, a)).join("") + g(masse("0,0! -7,-14 0,-27! 7,-14", "#FFFFFF", "", 1.5), 0, 11) + rond(0, 8, 4, OR, 1.2);
+export const roseRouge = () => feuille(-8, 12, 20, -70) + feuille(8, 12, 20, 70) + rose(0, 0, 18, CORAIL);
+export const pluie = () => goutte(0, 4, 11, "#BFE6FF") + goutte(-15, 0, 6, "#8CC8F4") + goutte(15, 0, 6, "#8CC8F4");
+export const lune = () => masse("7,-20! -12,-16 -20,2 -10,18 8,20! -3,10 -5,-6", "#FFE7A3", "", 1.6) + etoile(11, -2, 9, IVOIRE, 1.2);
+export const etincelle = () => etoile(0, 0, 21, "#FFE48A", 1.6) + g(etoile(0, 0, 11, "#fff"), 0, 0, 45);
+export const eclair = (c = "#FFE24F") => masse("6,-22! -13,3! -2,3! -7,22! 13,-5! 2,-5!", c, "", 1.8);
+export const plume = (c = "#8FE0D2", o = "#4DAFA6") => masse("0,22 -9,8 -10,-8 0,-24! 10,-8 9,8", c, aplat("0,24 0,-26 14,-8 12,12", o), 1.6) + trait("0,26 0,-18", 2.2, ENCRE) + trait("0,2 -8,-6", 1.4, ENCRE) + trait("0,8 8,0", 1.4, ENCRE);
+export const laurier = (c = "#C9D6E6", o = "#8FA3BE") => [-1, 1].map((k) => [0, 1, 2].map((i) => g(masse("0,0! -5,-9 0,-19! 5,-9", c, aplat("0,0 0,-20 8,-10", o), 1.4), 0, 16 - i * 12, k * 50)).join("")).join("") + g(masse("0,0! -5,-9 0,-19! 5,-9", c, "", 1.4), 0, -8) + rond(-14, 12, 3.4, CORAIL, 1.2) + rond(14, 12, 3.4, CORAIL, 1.2);

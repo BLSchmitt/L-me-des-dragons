@@ -15,13 +15,15 @@
 import type { EquipmentSlot, FoeId, HeroId, ItemId, SceneId, SkinId, TroopTypeId } from "../game/types";
 
 // ---------- Paquets ----------
-export type PackId = "vitrail" | "papier" | "encre" | "songe" | "figurine";
+export type PackId = "vitrail" | "papier" | "encre" | "songe" | "figurine" | "affiche" | "aeronef" | "vapeur" | "automate" | "machine";
 
 export interface PackDef {
   readonly id: PackId;
   readonly name: string;
   /** Une ligne. */
   readonly description: string;
+  /** Part de steampunk, de 1 (discrète) à 5 (tout est machine) ; absente des premiers styles. */
+  readonly steam?: 1 | 2 | 3 | 4 | 5;
 }
 
 export const PACKS: readonly PackDef[] = [
@@ -30,6 +32,11 @@ export const PACKS: readonly PackDef[] = [
   { id: "encre", name: "Encre vive", description: "Le trait nerveux d'un manga d'aventure." },
   { id: "songe", name: "Songe étoilé", description: "Des halos, des constellations, une aurore." },
   { id: "figurine", name: "Figurines", description: "Grosses têtes, vernis brillant, lumière de studio." },
+  { id: "affiche", name: "Belle Époque", description: "Une affiche aux longues courbes, auréolée de rouages.", steam: 1 },
+  { id: "aeronef", name: "Aéronefs", description: "Le grand ciel, des dirigeables et des pilotes au vent.", steam: 2 },
+  { id: "vapeur", name: "Cité-vapeur", description: "Cuivre, tuyaux et fumées blanches dans la lumière.", steam: 3 },
+  { id: "automate", name: "Automates", description: "Porcelaine, ressorts et clefs dans le dos.", steam: 4 },
+  { id: "machine", name: "Grande Machine", description: "Tout est plaque, piston et fournaise.", steam: 5 },
 ];
 export const PACK_IDS: readonly PackId[] = PACKS.map((pack) => pack.id);
 export const DEFAULT_PACK: PackId = "papier";

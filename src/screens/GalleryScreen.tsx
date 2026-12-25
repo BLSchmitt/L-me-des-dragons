@@ -1,16 +1,16 @@
-// Galerie des illustrations (Réglages, développement) : les cinq paquets côte à côte, puis chaque sujet dans
-// ses cinq versions. Une colonne = un paquet, sur toutes les pages. Ce que l'on touche est gardé aussitôt,
+// Galerie des illustrations (Réglages, développement) : les paquets côte à côte, puis chaque sujet dans ses
+// versions. Une colonne = un paquet, sur toutes les pages ; cinq à la fois, on glisse d'un volet à l'autre. Ce que l'on touche est gardé aussitôt,
 // partout dans le jeu. Ce qui se décide (sujets, états, résumé) est dans ./galleryView, testé.
 // Mémoire : une seule famille montée à la fois, et sa liste ne monte que les rangées visibles.
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Animated, Easing, FlatList, Image, Modal, PanResponder, Platform, Pressable, Share, StyleSheet, View, useWindowDimensions } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { GestureResponderHandlers, StyleProp, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { artOfPack, useArt } from "../art/art";
 import { PACKS } from "../art/catalog";
-import type { ArtChoice, ArtKey, HealthBand, PackId } from "../art/catalog";
+import type { ArtChoice, ArtKey, HealthBand, PackDef, PackId } from "../art/catalog";
 import { ART_IMAGES } from "../art/images";
 import {
   AppHeader,
@@ -42,6 +42,7 @@ import { battlePlan } from "./battleView";
 import type { BattlePlan } from "./battleView";
 import {
   GALLERY_PAGES,
+  PACK_SETS,
   PLAIN_LOOK,
   SKINNED_HERO,
   VIGNETTE_FOE,
@@ -60,6 +61,7 @@ import {
   portraitState,
   restoreArt,
   scarredLook,
+  setOf,
   switchView,
   trialFoes,
   trialMission,
@@ -78,23 +80,94 @@ const MARGIN = space.s8;
 const GAP = space.s4;
 /** Bord d'une case autour de son image. */
 const CELL_PAD = 3;
+/** Colonnes d'un volet. */
+const COLUMNS = Math.max(...PACK_SETS.map((set) => set.packs.length));
+
+const SWIPE = 40;
+
+/**
+ * Glisser vers la gauche avance (1), vers la droite recule (-1). `go` rend faux au bout : rien ne bouge alors.
+ * Rend les gestes à poser, le décalage à suivre, et `step` pour les flèches.
+ */
+function useSwipe(go: (step: 1 | -1) => boolean): { handlers: GestureResponderHandlers; shift: Animated.Value; step: (by: 1 | -1) => void } {
+  const reduceMotion = useReduceMotion();
+  const shift = useRef(new Animated.Value(0)).current;
+  const step = (by: 1 | -1 | 0): void => {
+    if (by !== 0 && go(by)) {
+      playSound("page");
+      if (!reduceMotion) shift.setValue(by * SWIPE);
+    }
+    Animated.timing(shift, { toValue: 0, duration: reduceMotion ? 0 : motion.dragReturnMs, easing: Easing.out(Easing.cubic), useNativeDriver: USE_NATIVE_DRIVER }).start();
+  };
+  // Le geste lit toujours le dernier rendu.
+  const latest = useRef(step);
+  latest.current = step;
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, move) => Math.abs(move.dx) > 8 && Math.abs(move.dx) > Math.abs(move.dy) * 1.3,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_event, move) => shift.setValue(move.dx / 2),
+        onPanResponderRelease: (_event, move) => latest.current(move.dx <= -SWIPE ? 1 : move.dx >= SWIPE ? -1 : 0),
+        onPanResponderTerminate: () => latest.current(0),
+      }),
+    [shift],
+  );
+  return { handlers: pan.panHandlers, shift, step };
+}
 
 /** Largeur d'une des cinq colonnes, d'après celle de l'écran (colonne du jeu : 520 au plus sur le web). */
 function useColumn(): { cell: number; art: number } {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const page = Math.min(width - insets.left - insets.right, Platform.OS === "web" ? 520 : size.contentMaxWidth);
-  const cell = Math.floor((page - 2 * MARGIN - (PACKS.length - 1) * GAP) / PACKS.length);
+  const cell = Math.floor((page - 2 * MARGIN - (COLUMNS - 1) * GAP) / COLUMNS);
   return { cell, art: cell - 2 * CELL_PAD };
 }
 
-/** Nom d'un paquet sur sa colonne : « Figurines » doit tenir dans 57 points. */
+/** Nom d'un paquet sur sa colonne : « Automates » doit tenir dans 57 points, sans être coupé. */
 function PackName({ pack, on, cell }: { pack: PackId; on: boolean; cell: number }): React.JSX.Element {
-  const fontSize = Math.min(typography.smallStrong.fontSize, cell * 0.18);
+  const fontSize = Math.min(typography.smallStrong.fontSize, cell * 0.152);
   return (
     <AppText variant="smallStrong" color={on ? color.brass300 : color.parch100} align="center" numberOfLines={2} maxFontSizeMultiplier={1} style={{ fontSize }}>
       {packName(pack)}
     </AppText>
+  );
+}
+
+/** Part de steampunk d'un paquet, sur cinq crans ; rien pour les premiers styles. */
+function SteamGauge({ steam }: { steam: PackDef["steam"] }): React.JSX.Element | null {
+  if (steam === undefined) return null;
+  return (
+    <View style={styles.gauge}>
+      {[1, 2, 3, 4, 5].map((notch) => (
+        <View key={notch} style={[styles.notch, notch <= steam && styles.notchOn]} />
+      ))}
+    </View>
+  );
+}
+
+/** Les volets : on en change d'un appui ici, ou en glissant la page. */
+function SetBar({ index, onSelect }: { index: number; onSelect: (index: number) => void }): React.JSX.Element {
+  return (
+    <View accessibilityRole="tablist" style={styles.sets}>
+      {PACK_SETS.map((set, at) => (
+        <Pressable
+          key={set.id}
+          onPress={() => onSelect(at)}
+          accessibilityRole="tab"
+          accessibilityLabel={`${set.name}, ${set.packs.length} styles`}
+          accessibilityState={{ selected: at === index }}
+          android_ripple={{ color: color.ripple }}
+          style={[styles.set, at === index && styles.setOn]}
+          testID={`gallery-set-${set.id}`}
+        >
+          <AppText variant="bodyStrong" color={at === index ? color.brass300 : color.parch300} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            {set.name}
+          </AppText>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -262,9 +335,10 @@ function LookBar({ look, switches, onTurn }: LookBarProps): React.JSX.Element | 
   );
 }
 
-// ---------- Les cinq paquets ----------
+// ---------- Les paquets d'un volet ----------
 
 interface PacksPageProps {
+  packs: readonly PackDef[];
   art: ArtChoice;
   look: GalleryLook;
   cell: number;
@@ -272,13 +346,13 @@ interface PacksPageProps {
 }
 
 /** Cinq marque-pages, tous composés de même : le troll dans ses ruines, Pierre, un compagnon au cadre abîmé. */
-function PackMarks({ art, look, cell, onAdopt }: PacksPageProps): React.JSX.Element {
+function PackMarks({ packs, art, look, cell, onAdopt }: PacksPageProps): React.JSX.Element {
   const inner = cell - 2 * border.thick;
   const face = inner - 4;
   const scarred = scarredLook(look);
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel="Paquet d'illustrations" style={styles.columns}>
-      {PACKS.map((pack) => {
+      {packs.map((pack) => {
         const kept = art.pack === pack.id;
         const scene = artOfPack(pack.id).scene(VIGNETTE_SCENE);
         return (
@@ -301,6 +375,7 @@ function PackMarks({ art, look, cell, onAdopt }: PacksPageProps): React.JSX.Elem
             <Portrait heroId={COMPANION} size={face} pack={pack.id} {...portraitState(COMPANION, scarred)} />
             <View style={styles.packName}>
               <PackName pack={pack.id} on={kept} cell={cell} />
+              <SteamGauge steam={pack.steam} />
             </View>
             {kept && <KeptMark style={styles.packKept} />}
           </Pressable>
@@ -422,12 +497,13 @@ function FoeSheet({ visible, foeId, onPick, onClose }: FoeSheetProps): React.JSX
 // ---------- Une famille ----------
 
 /** Les noms des paquets, au-dessus de leur colonne. */
-function ColumnHeads({ art, cell }: { art: ArtChoice; cell: number }): React.JSX.Element {
+function ColumnHeads({ packs, art, cell }: { packs: readonly PackDef[]; art: ArtChoice; cell: number }): React.JSX.Element {
   return (
     <View style={[styles.columns, styles.heads]}>
-      {PACKS.map((pack) => (
+      {packs.map((pack) => (
         <View key={pack.id} style={[styles.head, { width: cell }]}>
           <PackName pack={pack.id} on={art.pack === pack.id} cell={cell} />
+          <SteamGauge steam={pack.steam} />
         </View>
       ))}
     </View>
@@ -435,6 +511,7 @@ function ColumnHeads({ art, cell }: { art: ArtChoice; cell: number }): React.JSX
 }
 
 interface SubjectRowProps {
+  packs: readonly PackDef[];
   subject: Subject;
   art: ArtChoice;
   look: GalleryLook;
@@ -443,13 +520,14 @@ interface SubjectRowProps {
   onZoom: (subject: Subject, pack: PackId) => void;
 }
 
-/** Un sujet et ses cinq versions : un appui garde, un appui long (ou la ligne du nom) montre en grand. */
-const SubjectRow = memo(function SubjectRow({ subject, art, look, cell, onKeep, onZoom }: SubjectRowProps): React.JSX.Element {
+/** Un sujet et ses versions : un appui garde, un appui long (ou la ligne du nom) montre en grand. Gardé dans l'autre volet, son paquet est écrit à côté du nom. */
+const SubjectRow = memo(function SubjectRow({ packs, subject, art, look, cell, onKeep, onZoom }: SubjectRowProps): React.JSX.Element {
   const kept = PACKS.find((pack) => isKept(art, subject.key, pack.id))?.id ?? art.pack;
+  const here = packs.some((pack) => pack.id === kept);
   return (
     <View style={styles.row}>
       <Pressable
-        onPress={() => onZoom(subject, kept)}
+        onPress={() => onZoom(subject, here ? kept : (packs[0]?.id ?? kept))}
         accessibilityRole="button"
         accessibilityLabel={`Voir en grand\u00A0: ${subject.name}`}
         android_ripple={{ color: color.ripple }}
@@ -458,10 +536,15 @@ const SubjectRow = memo(function SubjectRow({ subject, art, look, cell, onKeep, 
         <AppText variant="bodyStrong" numberOfLines={1} style={styles.rowName}>
           {subject.name}
         </AppText>
+        {!here && (
+          <AppText variant="small" color={color.brass300} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            {packName(kept)}
+          </AppText>
+        )}
         <Loupe />
       </Pressable>
       <View accessibilityRole="radiogroup" accessibilityLabel={subject.name} style={styles.columns}>
-        {PACKS.map(({ id }) => {
+        {packs.map(({ id }) => {
           const drawn = isDrawn(ART_IMAGES, id, subject, look);
           const on = kept === id;
           return (
@@ -497,44 +580,14 @@ interface ZoomSheetProps {
   onClose: () => void;
 }
 
-const SWIPE = 40;
-
-/** Une version en grand ; on passe au paquet voisin en glissant, ou par les flèches. */
+/** Une version en grand ; on passe au paquet voisin en glissant, ou par les flèches : tous les paquets, sans volets. */
 function ZoomSheet({ subject, pack, art, look, onPack, onKeep, onClose }: ZoomSheetProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
-  const reduceMotion = useReduceMotion();
-  const shift = useRef(new Animated.Value(0)).current;
-  const before = nextPack(pack, -1);
-  const next = nextPack(pack, 1);
-
-  const go = (to: PackId | null, from: 1 | -1): void => {
-    if (to !== null) {
-      playSound("page");
-      onPack(to);
-      if (!reduceMotion) shift.setValue(from * SWIPE);
-    }
-    Animated.timing(shift, { toValue: 0, duration: reduceMotion ? 0 : motion.dragReturnMs, easing: Easing.out(Easing.cubic), useNativeDriver: USE_NATIVE_DRIVER }).start();
-  };
-  // Le geste lit toujours le dernier rendu.
-  const latest = useRef(go);
-  latest.current = go;
-  const sides = useRef({ before, next });
-  sides.current = { before, next };
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, move) => Math.abs(move.dx) > 8 && Math.abs(move.dx) > Math.abs(move.dy) * 1.3,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderMove: (_event, move) => shift.setValue(move.dx / 2),
-        onPanResponderRelease: (_event, move) => {
-          if (move.dx <= -SWIPE) latest.current(sides.current.next, 1);
-          else if (move.dx >= SWIPE) latest.current(sides.current.before, -1);
-          else latest.current(null, 1);
-        },
-        onPanResponderTerminate: () => latest.current(null, 1),
-      }),
-    [shift],
-  );
+  const { handlers, shift, step } = useSwipe((by) => {
+    const to = nextPack(pack, by);
+    if (to !== null) onPack(to);
+    return to !== null;
+  });
 
   const room = Math.min(width, 520) - 2 * size.screenMargin;
   const wide = subject?.kind === "scene" ? room : subject?.kind === "backdrop" ? Math.min(room, height * 0.23) : Math.min(room, height * 0.42);
@@ -560,13 +613,13 @@ function ZoomSheet({ subject, pack, art, look, onPack, onKeep, onClose }: ZoomSh
     >
       {subject !== null && (
         <>
-          <View {...pan.panHandlers} accessible accessibilityRole="image" accessibilityLabel={versionLabel(subject, pack, kept, drawn)} style={styles.zoom}>
+          <View {...handlers} accessible accessibilityRole="image" accessibilityLabel={versionLabel(subject, pack, kept, drawn)} style={styles.zoom}>
             <Animated.View style={{ transform: [{ translateX: shift }] }}>
               <Version subject={subject} pack={pack} look={look} width={Math.round(wide)} large />
             </Animated.View>
           </View>
           <View style={styles.zoomBar}>
-            <IconButton icon="back" onPress={() => go(before, -1)} disabled={before === null} accessibilityLabel="Paquet précédent" />
+            <IconButton icon="back" onPress={() => step(-1)} disabled={nextPack(pack, -1) === null} accessibilityLabel="Paquet précédent" />
             <View accessible accessibilityLiveRegion="polite" accessibilityLabel={packName(pack)} style={styles.zoomName}>
               <AppText variant="h3" align="center" color={kept ? color.brass300 : color.parch100}>
                 {packName(pack)}
@@ -577,7 +630,7 @@ function ZoomSheet({ subject, pack, art, look, onPack, onKeep, onClose }: ZoomSh
                 ))}
               </View>
             </View>
-            <IconButton icon="back" onPress={() => go(next, 1)} disabled={next === null} accessibilityLabel="Paquet suivant" style={styles.flip} />
+            <IconButton icon="back" onPress={() => step(1)} disabled={nextPack(pack, 1) === null} accessibilityLabel="Paquet suivant" style={styles.flip} />
           </View>
         </>
       )}
@@ -717,7 +770,7 @@ const PageBar = memo(function PageBar({ page, onSelect }: { page: PageId; onSele
           key={id}
           onPress={() => onSelect(id)}
           accessibilityRole="tab"
-          accessibilityLabel={id === "paquets" ? "Les cinq paquets" : name}
+          accessibilityLabel={id === "paquets" ? "Tous les paquets" : name}
           accessibilityState={{ selected: page === id }}
           android_ripple={{ color: color.ripple, borderless: true, radius: size.tabBar / 2 }}
           style={styles.tab}
@@ -750,6 +803,14 @@ export function GalleryScreen(): React.JSX.Element {
   const [foesOpen, setFoesOpen] = useState(false);
   const [plan, setPlan] = useState<BattlePlan | null>(null);
   const reduceMotion = useReduceMotion();
+  // On arrive sur le volet du paquet choisi ; il reste le même d'une page à l'autre.
+  const [setIndex, setSetIndex] = useState(() => setOf(art.pack));
+  const { packs } = PACK_SETS[setIndex];
+  const swipe = useSwipe((by) => {
+    const there = PACK_SETS[setIndex + by] !== undefined;
+    if (there) setSetIndex(setIndex + by);
+    return there;
+  });
 
   const page: GalleryPage = GALLERY_PAGES.find((candidate) => candidate.id === pageId) ?? GALLERY_PAGES[0];
   const subjects = useMemo(() => page.families.flatMap((id) => FAMILIES.find((family) => family.id === id)?.subjects ?? []), [page]);
@@ -827,37 +888,40 @@ export function GalleryScreen(): React.JSX.Element {
       testID="gallery"
     >
       <LookBar look={look} switches={page.switches} onTurn={turn} />
-      {pageId === "paquets" ? (
-        <View style={styles.packs}>
-          <PackMarks art={art} look={look} cell={cell} onAdopt={adopt} />
-          <TrialStage
-            foeId={foeId}
-            look={look}
-            onFoe={() => {
-              playSound("sheet_open");
-              setFoesOpen(true);
-            }}
-            onPlay={play}
-          />
-        </View>
-      ) : (
-        <>
-          <ColumnHeads art={art} cell={cell} />
-          <FlatList
-            key={pageId}
-            data={subjects}
-            keyExtractor={(subject) => subject.id}
-            renderItem={({ item }) => <SubjectRow subject={item} art={art} look={look} cell={cell} onKeep={keep} onZoom={openZoom} />}
-            initialNumToRender={5}
-            maxToRenderPerBatch={2}
-            windowSize={3}
-            removeClippedSubviews={Platform.OS === "android"}
-            showsVerticalScrollIndicator={false}
-            style={styles.list}
-            contentContainerStyle={styles.listContent}
-          />
-        </>
-      )}
+      <SetBar index={setIndex} onSelect={(index) => index !== setIndex && swipe.step(index > setIndex ? 1 : -1)} />
+      <Animated.View {...swipe.handlers} style={[styles.swiped, { transform: [{ translateX: swipe.shift }] }]}>
+        {pageId === "paquets" ? (
+          <View style={styles.packs}>
+            <PackMarks packs={packs} art={art} look={look} cell={cell} onAdopt={adopt} />
+            <TrialStage
+              foeId={foeId}
+              look={look}
+              onFoe={() => {
+                playSound("sheet_open");
+                setFoesOpen(true);
+              }}
+              onPlay={play}
+            />
+          </View>
+        ) : (
+          <>
+            <ColumnHeads packs={packs} art={art} cell={cell} />
+            <FlatList
+              key={pageId}
+              data={subjects}
+              keyExtractor={(subject) => subject.id}
+              renderItem={({ item }) => <SubjectRow packs={packs} subject={item} art={art} look={look} cell={cell} onKeep={keep} onZoom={openZoom} />}
+              initialNumToRender={5}
+              maxToRenderPerBatch={2}
+              windowSize={3}
+              removeClippedSubviews={Platform.OS === "android"}
+              showsVerticalScrollIndicator={false}
+              style={styles.list}
+              contentContainerStyle={styles.listContent}
+            />
+          </>
+        )}
+      </Animated.View>
       <ZoomSheet
         subject={zoom?.subject ?? null}
         pack={zoom?.pack ?? art.pack}
@@ -897,6 +961,13 @@ const LENS = 14;
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: MARGIN },
+  swiped: { flex: 1 },
+  sets: { flexDirection: "row", marginTop: space.s8, borderBottomWidth: border.thin, borderBottomColor: color.ink600 },
+  set: { flex: 1, minHeight: size.touch, alignItems: "center", justifyContent: "center", borderBottomWidth: border.thick, borderBottomColor: color.transparent },
+  setOn: { borderBottomColor: color.brass500 },
+  gauge: { flexDirection: "row", justifyContent: "center", gap: 3, marginTop: 2 },
+  notch: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.ink600 },
+  notchOn: { backgroundColor: color.copper500 },
   list: { flex: 1 },
   listContent: { paddingBottom: space.s24 },
   packs: { flex: 1, paddingTop: space.s8, paddingBottom: space.s8, gap: space.s8 },
@@ -921,11 +992,11 @@ const styles = StyleSheet.create({
   pip: { width: 5, height: 5, borderRadius: 3, backgroundColor: color.ink600 },
   pipOn: { backgroundColor: color.brass500 },
 
-  // Les cinq paquets
+  // Les paquets
   packMark: { alignItems: "center", overflow: "hidden", borderRadius: radius.card, borderWidth: border.thick, borderColor: color.ink600 },
   packMarkOn: { borderColor: color.brass500 },
   packKept: { position: "absolute", top: 2, right: 2 },
-  packName: { alignSelf: "stretch", minHeight: 40, justifyContent: "center", paddingHorizontal: 2, marginTop: space.s4, backgroundColor: color.bar },
+  packName: { alignSelf: "stretch", minHeight: 40, justifyContent: "center", paddingBottom: space.s4, marginTop: space.s4, backgroundColor: color.bar },
   cover: { position: "absolute", left: 0, top: 0, width: "100%", height: "100%" },
   overlap: { marginTop: -space.s8 },
 

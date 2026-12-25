@@ -125,6 +125,11 @@ describe("choix d'une image", () => {
     encre: { "heroes/pierre.blesse": "encre pierre blessé" },
     songe: {},
     figurine: { "foes/troll": "figurine troll" },
+    affiche: {},
+    aeronef: {},
+    vapeur: {},
+    automate: {},
+    machine: {},
   };
   const art = (pack: PackId, picks: ArtChoice["picks"] = {}): ArtChoice => ({ pack, picks });
 
@@ -149,8 +154,8 @@ describe("choix d'une image", () => {
 });
 
 describe("choix du joueur", () => {
-  it("cinq paquets, nommés et décrits en une ligne ; « papier » par défaut", () => {
-    expect(new Set(PACKS.map((pack) => pack.name)).size).toBe(5);
+  it("dix paquets, nommés et décrits en une ligne ; « papier » par défaut", () => {
+    expect(new Set(PACKS.map((pack) => pack.name)).size).toBe(10);
     for (const pack of PACKS) expect(pack.description).toMatch(/^.{10,60}\.$/);
     expect(DEFAULT_ART).toEqual({ pack: "papier", picks: {} });
   });

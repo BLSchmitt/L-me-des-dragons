@@ -25,7 +25,7 @@ import {
   troopKey,
   troopNames,
 } from "../art/catalog";
-import type { ArtChoice, ArtImages, ArtKey, HealthBand, PackId } from "../art/catalog";
+import type { ArtChoice, ArtImages, ArtKey, HealthBand, PackDef, PackId } from "../art/catalog";
 import { cheatMax, collectMission, heroMaxHp, lookup, newGame, optionsFor, pendingOaths, recruitTroop, startMission, swearOath } from "../game/engine";
 import type { FoeDef, FoeId, GameContent, GameState, HeroDef, HeroId, MissionDef, MissionResult, SceneId, SkinId, TroopTypeId } from "../game/engine";
 
@@ -251,6 +251,24 @@ export function isDrawn<T>(images: ArtImages<T>, pack: PackId, subject: SubjectR
 export const isKept = (art: ArtChoice, key: ArtKey, pack: PackId): boolean => packFor(art, key) === pack;
 
 export const packName = (pack: PackId): string => PACKS.find((def) => def.id === pack)?.name ?? pack;
+
+// ---------- Volets : cinq paquets à la fois ----------
+export type PackSetId = "premiers" | "steampunk";
+
+export interface PackSet {
+  readonly id: PackSetId;
+  readonly name: string;
+  readonly packs: readonly PackDef[];
+}
+
+/** Cinq colonnes tiennent dans la largeur d'un téléphone : on glisse d'un volet à l'autre. */
+export const PACK_SETS: readonly PackSet[] = [
+  { id: "premiers", name: "Premiers styles", packs: PACKS.filter((pack) => pack.steam === undefined) },
+  { id: "steampunk", name: "Steampunk", packs: PACKS.filter((pack) => pack.steam !== undefined) },
+];
+
+/** Le volet où se trouve un paquet. */
+export const setOf = (pack: PackId): number => Math.max(0, PACK_SETS.findIndex((set) => set.packs.some((def) => def.id === pack)));
 
 /** Le paquet voisin, pour les flèches de la vue en grand ; `null` au bout. */
 export function nextPack(pack: PackId, step: 1 | -1): PackId | null {
