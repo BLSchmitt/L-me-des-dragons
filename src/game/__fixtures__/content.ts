@@ -8,6 +8,7 @@ import {
   ArcDef,
   ChronicleDef,
   ConsumableDef,
+  FoeDef,
   GameContent,
   GameRules,
   GameState,
@@ -41,6 +42,8 @@ export const TEST_RULES: GameRules = {
   maxChance: 0.9,
   startingGold: 12,
   heroHpLossOnFailure: 0.25,
+  // Une réussite ne coûte rien ici : c'est la saga d'essai (saga.ts) qui la rend payante.
+  heroHpLossOnSuccess: 0,
   heroHpRegenPerMinute: 0.5,
   heroMinHpToStart: 0.4,
   troopPowerPerLevel: 2,
@@ -48,6 +51,12 @@ export const TEST_RULES: GameRules = {
   capUpgradeCost: 10,
   troopXpShare: 0.25,
   troopMaxLevel: 3,
+  // Paliers des bataillons : 40 XP, puis 100, puis 180.
+  troopXpPerLevel: 40,
+  troopXpRise: 20,
+  troopHeroLevel: 3,
+  veteranMinLevel: 2,
+  veteranLegacy: 4,
   troopLossOnSuccess: 0.2,
   troopLossOnFailure: 0.5,
   troopLossReductionPerLevel: 0.25,
@@ -59,6 +68,7 @@ export const TEST_RULES: GameRules = {
 /**
  * h_a se choisit au départ ; h_c est annoncé (« bientôt ») ; h_b et h_d se rencontrent en mission.
  * h_a, h_b et h_c n'ont aucun point de Meneur : seul h_d renforce les bataillons.
+ * v_… : les vétérans, nés de tr_a (deux), tr_b et tr_c (un chacun).
  */
 const HEROES: HeroDef[] = [
   {
@@ -81,6 +91,11 @@ const HEROES: HeroDef[] = [
     stats: { force: 3, agilite: 2, magie: 2, meneur: 5 }, growth: { force: 0.5, agilite: 0.5, magie: 0, meneur: 1 },
     maxHp: 12, abilities: [], startingEquipment: { weapon: "arme_a" }, origin: TEST,
   },
+  ...["v_a1", "v_a2", "v_b1", "v_c1"].map((id): HeroDef => ({
+    id, name: `Vétéran ${id}`, title: "Essai V", role: "veteran", description: "Essai.",
+    stats: { force: 5, agilite: 3, magie: 2, meneur: 1 }, growth: { force: 1, agilite: 1, magie: 0.5, meneur: 0.5 },
+    maxHp: 14, abilities: [{ abilityId: "cap_foule", level: 1 }], startingEquipment: id === "v_a1" ? { weapon: "arme_a" } : {}, origin: TEST,
+  })),
 ];
 
 const ITEMS: ItemDef[] = [
@@ -103,7 +118,7 @@ const CHRONICLES: ChronicleDef[] = [
 ];
 
 /** Mission de Force, de niveau 1, pour un héros seul, sans bataillon ni consommable ni caractéristique d'affrontement. */
-const SOLO = { level: 1, stat: "force" as const, heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [], scene: "s_essai" };
+const SOLO = { level: 1, stat: "force" as const, heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [], scene: "s_essai", foe: "f_bete" };
 
 const CONTRACTS: MissionDef[] = [
   {
@@ -141,14 +156,14 @@ const CONTRACTS: MissionDef[] = [
     // Peu rentable (XP par seconde) : le joueur simulé, qui part seul, ne le choisit jamais.
     id: "c_equipe", kind: "contrat", repeatable: true, level: 2, stat: "force", name: "Contrat d'équipe", description: "À plusieurs.",
     durationSec: 40, difficulty: 20, xpReward: 30, goldReward: 9,
-    heroSlots: 3, troopSlots: 2, consumableSlots: 2, traits: ["t_gros", "t_foule"], scene: "s_equipe",
+    heroSlots: 3, troopSlots: 2, consumableSlots: 2, traits: ["t_gros", "t_foule"], scene: "s_equipe", foe: "f_bande",
     origin: TEST,
   },
   {
     // Trois approches : chacune a sa caractéristique, sa durée ou ses récompenses.
     id: "c_approches", kind: "contrat", repeatable: true, level: 2, stat: "force", name: "Contrat à approches", description: "De front, de nuit ou par la magie.",
     durationSec: 20, difficulty: 14, xpReward: 20, goldReward: 8, itemReward: "bijou_y",
-    heroSlots: 2, troopSlots: 1, consumableSlots: 1, traits: [], scene: "s_essai",
+    heroSlots: 2, troopSlots: 1, consumableSlots: 1, traits: [], scene: "s_essai", foe: "f_bete",
     choice: {
       prompt: "Quelle approche ?",
       options: [
@@ -164,7 +179,7 @@ const CONTRACTS: MissionDef[] = [
     // Mission de Meneur : les bataillons y servent avec leur meilleure caractéristique.
     id: "c_meneur", kind: "contrat", repeatable: true, level: 2, stat: "meneur", name: "Contrat de meneur", description: "Mener des bataillons.",
     durationSec: 30, difficulty: 12, xpReward: 24, goldReward: 5,
-    heroSlots: 2, troopSlots: 3, consumableSlots: 0, traits: [], scene: "s_equipe",
+    heroSlots: 2, troopSlots: 3, consumableSlots: 0, traits: [], scene: "s_equipe", foe: "f_orage",
     requires: succeeded("h1"),
     origin: TEST,
   },
@@ -275,10 +290,10 @@ const ABILITIES: AbilityDef[] = [
 ];
 
 const TROOP_TYPES: TroopTypeDef[] = [
-  { id: "tr_a", name: "Troupe A", unitName: "soldat", cost: 6, size: 8, stats: { force: 4, agilite: 2, magie: 0, meneur: 0 }, startCap: 2, maxCap: 3, abilities: ["cap_foule", "cap_rare"], emblem: "A", origin: TEST },
-  { id: "tr_b", name: "Troupe B", unitName: "garde", cost: 10, size: 5, stats: { force: 9, agilite: 0, magie: 0, meneur: 0 }, startCap: 1, maxCap: 1, abilities: [], emblem: "B", origin: TEST },
+  { id: "tr_a", name: "Troupe A", unitName: "soldat", cost: 6, size: 8, stats: { force: 4, agilite: 2, magie: 0, meneur: 0 }, startCap: 2, maxCap: 3, abilities: ["cap_foule", "cap_rare"], veterans: ["v_a1", "v_a2"], emblem: "A", origin: TEST },
+  { id: "tr_b", name: "Troupe B", unitName: "garde", cost: 10, size: 5, stats: { force: 9, agilite: 0, magie: 0, meneur: 0 }, startCap: 1, maxCap: 1, abilities: [], veterans: ["v_b1"], emblem: "B", origin: TEST },
   // Verrouillé jusqu'à la réussite de c_unique ; sa meilleure caractéristique est la Magie.
-  { id: "tr_c", name: "Troupe C", unitName: "mage", cost: 8, size: 4, stats: { force: 1, agilite: 0, magie: 7, meneur: 0 }, requires: succeeded("c_unique"), startCap: 1, maxCap: 2, abilities: [], emblem: "C", origin: TEST },
+  { id: "tr_c", name: "Troupe C", unitName: "mage", cost: 8, size: 4, stats: { force: 1, agilite: 0, magie: 7, meneur: 0 }, requires: succeeded("c_unique"), startCap: 1, maxCap: 2, abilities: [], veterans: ["v_c1"], emblem: "C", origin: TEST },
 ];
 
 const CONSUMABLES: ConsumableDef[] = [
@@ -286,11 +301,21 @@ const CONSUMABLES: ConsumableDef[] = [
   { id: "co_force", name: "Force", description: "Essai.", cost: 5, effect: { type: "power", amount: 7 }, emblem: "F", origin: TEST },
   { id: "co_armes", name: "Armes", description: "Essai.", cost: 3, effect: { type: "weapons", perHero: 2 }, emblem: "W", origin: TEST },
   { id: "co_pertes", name: "Pertes", description: "Essai.", cost: 2, effect: { type: "troopLosses", factor: 0.5 }, emblem: "P", origin: { livre: 18 } },
+  { id: "co_cuir", name: "Cuir", description: "Essai.", cost: 2, effect: { type: "heroLosses", factor: 0.5 }, emblem: "C", origin: TEST },
+  // Potions : la moitié de la vie en 60 s ; toute la vie en 100 s.
+  { id: "po_petite", name: "Petite potion", description: "Essai.", cost: 3, effect: { type: "heal", share: 0.5, seconds: 60 }, emblem: "p", origin: TEST },
+  { id: "po_grande", name: "Grande potion", description: "Essai.", cost: 9, effect: { type: "heal", share: 1, seconds: 100 }, emblem: "g", origin: TEST },
 ];
 
 const SCENES: SceneDef[] = [
   { id: "s_essai", name: "Décor d'essai", origin: TEST },
   { id: "s_equipe", name: "Décor d'équipe", origin: { livre: 19 } },
+];
+
+const FOES: FoeDef[] = [
+  { id: "f_bete", name: "La bête", kind: "creature", origin: TEST },
+  { id: "f_bande", name: "La bande", kind: "groupe", origin: TEST },
+  { id: "f_orage", name: "L'orage", kind: "epreuve", origin: { livre: 20 } },
 ];
 
 const ARCS: ArcDef[] = [{ id: "arc_a", title: "Arc d'essai", heroId: "h_a", missionIds: STORY.map((m) => m.id), origin: { livre: 12 } }];
@@ -308,6 +333,7 @@ export const FIXTURE: GameContent = {
   troopTypes: byId(TROOP_TYPES),
   consumables: byId(CONSUMABLES),
   scenes: byId(SCENES),
+  foes: byId(FOES),
 };
 
 /** Copie profonde, pour fabriquer un contenu volontairement cassé. */

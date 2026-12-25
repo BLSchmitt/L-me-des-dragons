@@ -37,14 +37,15 @@ const OPTIONS: EncounterOptionDef[] = [
 
 const MISSION: MissionDef = {
   id: "auberge", kind: "contrat", level: 1, stat: "force", name: "L'auberge", description: "Essai.", durationSec: 60, difficulty: 5, xpReward: 10, goldReward: 5,
-  heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [], scene: "s", origin: ESSAI,
+  heroSlots: 1, troopSlots: 0, consumableSlots: 0, traits: [], scene: "s", foe: "f", origin: ESSAI,
   encounter: { heroId: "champion", text: "Il attend.\n\nIl parle.", level: 3, options: OPTIONS, origin: ESSAI },
 };
 
 const content: GameContent = {
   rules: {
     leadershipPerPoint: 0.04, maxLevel: 5, xpPerLevel: 100, failureXpDivisor: 2, minChance: 0.05, maxChance: 0.95, startingGold: 10,
-    heroHpLossOnFailure: 0.4, heroHpRegenPerMinute: 0.2, heroMinHpToStart: 0.5, troopPowerPerLevel: 1, maxTroopsTotal: 10, capUpgradeCost: 40,
+    heroHpLossOnFailure: 0.4, heroHpLossOnSuccess: 0.1, troopXpPerLevel: 40, troopXpRise: 20,
+    troopHeroLevel: 6, veteranMinLevel: 2, veteranLegacy: 3, heroHpRegenPerMinute: 0.2, heroMinHpToStart: 0.5, troopPowerPerLevel: 1, maxTroopsTotal: 10, capUpgradeCost: 40,
     troopXpShare: 0.5, troopMaxLevel: 6, troopLossOnSuccess: 0.1, troopLossOnFailure: 0.4, troopLossReductionPerLevel: 0.1, troopLossMinFactor: 0.5,
     minBoostedDurationSec: 5, chestGold: { bleu: 12, violet: 25, or: 60 },
   },
@@ -62,6 +63,7 @@ const content: GameContent = {
   abilities: {},
   troopTypes: {},
   consumables: {},
+  foes: { f: { id: "f", name: "Essai", kind: "epreuve", origin: ESSAI } },
   scenes: { s: { id: "s", name: "Essai", origin: ESSAI } },
 };
 
@@ -167,7 +169,7 @@ describe("ce qui a été vraiment reçu", () => {
     if (!gain.ok) throw new Error(gain.error);
     const option = encounterView(rich, gain.state, "champion")?.chosen;
     if (!option) throw new Error("choix absent");
-    return { option, gain, received: receivedRewards(rich, option, gain) };
+    return { option, gain, received: receivedRewards(rich, gain.state, option, gain) };
   }
 
   test("expérience sans niveau gagné : le montant et qui l'a reçue", () => {
@@ -203,7 +205,7 @@ describe("ce qui a été vraiment reçu", () => {
     const { option, received } = decide("objet", 1, 0);
     expect(received.map((r) => r.reward.label)).toEqual(["Lame", "+40"]);
     expect(outcomeSounds(option, received, false)).toEqual(["equip_weapon", "coin"]);
-    expect(receivedRewards(rich, option, null).map((r) => r.reward.label)).toEqual(["Lame"]);
+    expect(receivedRewards(rich, met(), option, null).map((r) => r.reward.label)).toEqual(["Lame"]);
   });
 
   test("accueil : rien d'autre que l'arrivée, et ce qu'elle ouvre", () => {

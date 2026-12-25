@@ -1,11 +1,13 @@
 // Aides PURES partagées par les écrans : libellés et petites phrases dérivées du contenu et de l'état.
 // Aucun import de React Native ni de src/data (le contenu est toujours passé en paramètre) : ce fichier
 // est testé sous node (shared.test.ts). Aucune règle de jeu ici : tout calcul vient de src/game.
+import { oathFlag, oathSteps } from "../game/paths";
 import {
   CHANCE_BAND_LABELS,
   CHRONICLE_CATEGORIES,
   EQUIPMENT_SLOTS,
   START_FLAG,
+  STATS,
   accessCondition,
   activeInstancesOfMission,
   arcOf,
@@ -14,6 +16,7 @@ import {
   canLaunch,
   chanceBand,
   chroniclesOfCategory,
+  demandOf,
   effectiveMission,
   eligibleHeroes,
   estimateChance,
@@ -29,11 +32,11 @@ import {
   isCheating,
   isMaxLevel,
   isRepeatable,
-  launchOptions,
   lookup,
   missionChest,
   missionLocation,
   missionStatus,
+  optionsFor,
   ownedCopies,
   partyDurationMs,
   spokenDuration,
@@ -59,9 +62,11 @@ import type {
   MissionId,
   MissionInstance,
   MissionResult,
+  OathDef,
+  OathId,
   Rarity,
   StartError,
-  Stat,
+  StatDemand,
   Stats,
   Unlocks,
 } from "../game/engine";
@@ -142,26 +147,47 @@ export function missionOverline(content: GameContent, missionId: MissionId): str
 }
 
 /** Première condition non remplie d'un arbre de conditions (null si tout est rempli). */
-function firstUnmet(condition: Condition, state: GameState): Condition | null {
-  if (evalCondition(condition, state)) return null;
+function firstUnmet(content: GameContent, condition: Condition, state: GameState): Condition | null {
+  if (evalCondition(content, condition, state)) return null;
   if (condition.type === "all") {
     for (const child of condition.of) {
-      const unmet = firstUnmet(child, state);
+      const unmet = firstUnmet(content, child, state);
       if (unmet !== null) return unmet;
     }
     return condition;
   }
   if (condition.type === "any" && condition.of.length > 0) {
     // Aucune branche n'est remplie : on décrit la première.
-    return firstUnmet(condition.of[0], state) ?? condition;
+    return firstUnmet(content, condition.of[0], state) ?? condition;
   }
   return condition;
 }
 
-function describeCondition(content: GameContent, condition: Condition): string {
+/** Le serment que ce drapeau retient (undefined pour tout autre drapeau). */
+function oathOfFlag(content: GameContent, key: string): OathDef | undefined {
+  return oathSteps(content).find((step) => oathFlag(step.oath.id) === key)?.oath;
+}
+
+/** Ce qui manque pour entrer dans la mission (null si rien ne manque, et en mode triche). */
+function unmetAccess(content: GameContent, state: GameState, mission: MissionDef): Condition | null {
+  const access = accessCondition(content, mission);
+  return access === undefined || isCheating(state) ? null : firstUnmet(content, access, state);
+}
+
+/** Numéro d'un chapitre lointain, dont le titre ne se dit pas encore (l'onglet Histoire écrit « ??? ») ; null sinon. */
+function farChapter(content: GameContent, state: GameState, missionId: MissionId): number | null {
+  const arc = arcOf(content, missionId);
+  if (arc === undefined) return null;
+  const locked = arcSteps(content, state, arc.id).filter((step) => step.status === "locked");
+  return locked.slice(1).some((step) => step.mission.id === missionId) ? arc.missionIds.indexOf(missionId) + 1 : null;
+}
+
+function describeCondition(content: GameContent, state: GameState, condition: Condition): string {
   if (condition.type === "missionSucceeded") {
     const required = lookup(content.missions, condition.missionId);
     if (required !== undefined) {
+      const far = farChapter(content, state, required.id);
+      if (far !== null) return `réussir le chapitre${NBSP}${far}`;
       const times = condition.atLeast ?? 1;
       const quoted = `«${NBSP}${required.name}${NBSP}»`;
       return times > 1 ? `réussir ${times}${NBSP}fois ${quoted}` : `réussir ${quoted}`;
@@ -175,6 +201,10 @@ function describeCondition(content: GameContent, condition: Condition): string {
     const hero = lookup(content.heroes, condition.heroId);
     if (hero !== undefined) return `avoir ${heroNameInSentence(hero.name)} dans l'équipe`;
   }
+  if (condition.type === "flag") {
+    const oath = oathOfFlag(content, condition.key);
+    if (oath !== undefined) return `prononcer le serment «${NBSP}${oath.title}${NBSP}»`;
+  }
   return "avancer dans l'histoire";
 }
 
@@ -185,12 +215,19 @@ function describeCondition(content: GameContent, condition: Condition): string {
  * La condition vient du moteur (`accessCondition`) ; seule sa traduction en phrase est faite ici.
  */
 export function describeLock(content: GameContent, state: GameState, mission: MissionDef): string | null {
-  const access = accessCondition(content, mission);
-  if (access === undefined || isCheating(state)) return null;
-  const unmet = firstUnmet(access, state);
+  const unmet = unmetAccess(content, state, mission);
   if (unmet === null) return null;
   const prefix = mission.kind === "histoire" ? "Pour continuer" : "Pour débloquer";
-  return `${prefix}${NBSP}: ${describeCondition(content, unmet)}.`;
+  return `${prefix}${NBSP}: ${describeCondition(content, state, unmet)}.`;
+}
+
+/**
+ * Le serment à prononcer pour ouvrir ce chapitre : le verrou affiché mène alors à lui d'un appui.
+ * null si la mission attend autre chose (le chapitre qui ouvre ce serment n'est pas encore réussi, par exemple).
+ */
+export function lockOathId(content: GameContent, state: GameState, mission: MissionDef): OathId | null {
+  const unmet = unmetAccess(content, state, mission);
+  return unmet?.type === "flag" ? (oathOfFlag(content, unmet.key)?.id ?? null) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -301,7 +338,10 @@ function chronicleRow(chronicle: ChronicleDef, revealed: boolean, seen: readonly
 export function chronicleList(content: GameContent, state: GameState, seenChronicleIds: readonly string[]): ChronicleList {
   const groups: ChronicleGroup[] = [];
   for (const category of CHRONICLE_CATEGORIES) {
-    const all = chroniclesOfCategory(content, category);
+    // Une fiche de voie ne se compte qu'une fois révélée : certaines resteront fermées selon les serments.
+    const all = chroniclesOfCategory(content, category).filter(
+      (chronicle) => chronicle.revealedWhen?.type !== "heroPath" || isChronicleRevealed(content, state, chronicle.id),
+    );
     if (all.length === 0) continue;
     const revealed = all.filter((chronicle) => isChronicleRevealed(content, state, chronicle.id));
     const locked = all.filter((chronicle) => !revealed.includes(chronicle));
@@ -440,17 +480,18 @@ function strongestFirst<T>(members: readonly T[], power: (member: T) => number):
 
 /**
  * La meilleure équipe pour cette mission (telle que l'approche la fait : `effectiveMission`), prise parmi
- * `heroIds` et les bataillons au camp : les plus forts dans la caractéristique demandée, dans la limite des
+ * `heroIds` et les bataillons au camp : les plus forts dans ce qu'elle demande (`demandOf`), dans la limite des
  * places, sans consommable. Le héros imposé a sa place d'office. C'est le haut de la réserve de la fiche.
  */
 export function bestTeam(content: GameContent, state: GameState, mission: MissionDef, heroIds: readonly HeroId[]): FullParty {
-  const ranked = strongestFirst(heroIds, (id) => heroPower(content, state, id, mission.stat));
+  const demand = demandOf(mission);
+  const ranked = strongestFirst(heroIds, (id) => heroPower(content, state, id, demand));
   const imposed = ranked.filter((id) => id === mission.requiredHeroId);
   const team = [...imposed, ...ranked.filter((id) => id !== mission.requiredHeroId)].slice(0, mission.heroSlots);
   const troops = team.length > 0 ? idleTroops(state).filter((troop) => lookup(content.troopTypes, troop.typeId) !== undefined) : [];
   return {
     heroIds: team,
-    troopIds: strongestFirst(troops, (troop) => troopPower(content, troop, mission.stat))
+    troopIds: strongestFirst(troops, (troop) => troopPower(content, troop, demand))
       .slice(0, mission.troopSlots)
       .map((troop) => troop.id),
     consumableIds: [],
@@ -459,8 +500,10 @@ export function bestTeam(content: GameContent, state: GameState, mission: Missio
 
 /** De quoi dessiner la carte d'une mission. Chance, durée, coffre et récompenses sont ceux d'UNE même approche. */
 export interface MissionOffer {
-  /** Caractéristiques demandées, sans doublon : celle de la mission, ou celles de toutes ses approches. */
-  stats: Stat[];
+  /** Ce que demande chaque approche proposée, dans l'ordre des données (une seule entrée sans approche). */
+  demands: StatDemand[][];
+  /** Ce que demande celle qui est montrée. */
+  demand: StatDemand[];
   /** L'approche montrée : celle de la meilleure chance. null si la mission n'en propose pas plusieurs. */
   approach: ChoiceOptionDef | null;
   /** La mission telle que cette approche la fait. */
@@ -475,7 +518,7 @@ export interface MissionOffer {
 }
 
 function computeOffer(content: GameContent, state: GameState, mission: MissionDef, free: readonly HeroId[], timeScale: number): MissionOffer {
-  const options = launchOptions(mission);
+  const options = optionsFor(content, state, mission);
   // Personne de libre : l'approche est choisie avec toute l'équipe, pour que la carte ne change pas à chaque départ.
   const heroIds = free.length > 0 ? free : allowedHeroes(content, state, mission);
   const variants = (options.length > 0 ? options : [null]).map((option) => {
@@ -486,7 +529,8 @@ function computeOffer(content: GameContent, state: GameState, mission: MissionDe
   const best = variants.reduce((a, b) => (b.chance > a.chance ? b : a));
   const seconds = Math.round(scaledDurationMs(partyDurationMs(content, best.played, []), timeScale) / 1000);
   return {
-    stats: [...new Set(variants.map(({ played }) => played.stat))],
+    demands: variants.map(({ played }) => demandOf(played)),
+    demand: demandOf(best.played),
     approach: options.length > 1 ? best.option : null,
     played: best.played,
     chest: missionChest(content, state, best.played),
@@ -522,6 +566,12 @@ export function spokenRewards(content: GameContent, mission: MissionDef): string
   return `Récompenses${NBSP}: ${rewards.join(", ")}`;
 }
 
+/** « Force », « Force 70 % et Agilité 30 % » : ce qu'une approche demande, en toutes lettres. */
+export function demandText(demand: readonly StatDemand[]): string {
+  if (demand.length === 1) return STAT_LOOK[demand[0].stat].label;
+  return demand.map(({ stat, share }) => `${STAT_LOOK[stat].label} ${formatChance(share)}`).join(" et ");
+}
+
 /** « À répétition », « Une seule fois ». */
 export function repeatLabel(mission: MissionDef): string {
   return isRepeatable(mission) ? "À répétition" : "Une seule fois";
@@ -538,7 +588,7 @@ export function contractSpokenLabel(content: GameContent, state: GameState, miss
   if (mission.kind === "contrat") spoken.push(repeatLabel(mission));
   const location = missionLocationName(content, mission.id);
   if (location !== undefined) spoken.push(spokenLocation(location));
-  spoken.push(`Demande${NBSP}: ${offer.stats.map((stat) => STAT_LOOK[stat].label).join(" ou ")}`);
+  spoken.push(`Demande${NBSP}: ${[...new Set(offer.demands.map(demandText))].join(", ou ")}`);
   if (offer.approach !== null) spoken.push(`Approche${NBSP}: ${offer.approach.label}`);
   spoken.push(`Durée${NBSP}: ${offer.spokenDuration}`);
   spoken.push(spokenRewards(content, offer.played));
@@ -588,7 +638,7 @@ export function mainHeroLevel(state: GameState): number {
 function awaitsHero(condition: Condition | undefined, state: GameState): boolean {
   switch (condition?.type) {
     case "heroOwned":
-      return !evalCondition(condition, state);
+      return lookup(state.heroes, condition.heroId) === undefined;
     case "all":
       return condition.of.some((child) => awaitsHero(child, state));
     case "any":
@@ -650,12 +700,6 @@ export function missionBoard(content: GameContent, state: GameState): MissionBoa
   };
 }
 
-/** Rangées de tuiles de héros de l'Accueil : une seule jusqu'à quatre héros, sinon deux rangées. */
-export function tileRows<T>(tiles: readonly T[]): T[][] {
-  const columns = tiles.length <= 4 ? tiles.length : Math.ceil(tiles.length / 2);
-  return columns === 0 ? [] : [tiles.slice(0, columns), tiles.slice(columns)].filter((row) => row.length > 0);
-}
-
 // ---------------------------------------------------------------------------------------------------
 // Résultat : objets gagnés, objet déjà possédé, section « Débloqué »
 // ---------------------------------------------------------------------------------------------------
@@ -669,23 +713,44 @@ export interface GainedItemView {
   detail: string;
   /** « Objet gagné : Dent de golem, Bijou · +3 Force » */
   spoken: string;
-  /** Le héros porte l'objet, ou peut le prendre dans l'inventaire commun (exemplaire libre, objet permis) : le bouton est proposé. */
-  canEquip: boolean;
+  /** Celui de l'équipe qui porte l'objet, ou qui gagne à le prendre ; null : pas de bouton, l'objet attend dans l'inventaire commun. */
+  wearerId: HeroId | null;
   /** L'objet occupe déjà son emplacement : le bouton devient « Équipé », désactivé. */
   equipped: boolean;
-  /** « Équiper » ou « Équipé ». */
+  /** « Équiper » ou « Équipé » ; à plusieurs, qui : « Équiper Pierre », « Porté par Pierre ». */
   buttonLabel: string;
   /** « Équiper Dent de golem » ou « Dent de golem, objet équipé » (formule neutre : le nom peut être féminin). */
   buttonSpoken: string;
 }
 
-/** Ligne d'un objet gagné ; null si l'objet n'existe plus dans le contenu. */
-export function gainedItemView(content: GameContent, state: GameState, heroId: HeroId, itemId: ItemId): GainedItemView | null {
+/** Ce héros gagne-t-il à porter cet objet ? Place vide, ou mieux que ce qu'il porte sans rien y perdre. */
+function gainsByWearing(content: GameContent, state: GameState, heroId: HeroId, item: ItemDef): boolean {
+  const worn = lookup(content.items, lookup(state.heroes, heroId)?.equipped[item.slot]);
+  if (worn === undefined) return true;
+  const deltas = STATS.map((stat) => (item.stats[stat] ?? 0) - (worn.stats[stat] ?? 0));
+  return deltas.every((delta) => delta >= 0) && deltas.some((delta) => delta > 0);
+}
+
+/** À qui proposer un objet gagné : parmi ceux qui y gagnent, le plus fort dans ce que l'objet renforce. */
+function bestWearer(content: GameContent, state: GameState, heroIds: readonly HeroId[], item: ItemDef): HeroId | null {
+  if (freeCopies(state, item.id) <= 0) return null;
+  const gains = statGains(item.stats);
+  const total = gains.reduce((sum, gain) => sum + gain.amount, 0);
+  const demand = gains.map(({ stat, amount }): StatDemand => ({ stat, share: amount / total }));
+  const able = heroIds.filter(
+    (id) => lookup(state.heroes, id) !== undefined && canHeroUse(content, id, item.id) && gainsByWearing(content, state, id, item),
+  );
+  return strongestFirst(able, (id) => heroPower(content, state, id, demand))[0] ?? null;
+}
+
+/** Ligne d'un objet gagné par cette équipe ; null si l'objet n'existe plus dans le contenu. */
+export function gainedItemView(content: GameContent, state: GameState, heroIds: readonly HeroId[], itemId: ItemId): GainedItemView | null {
   const item = lookup(content.items, itemId);
   if (item === undefined) return null;
-  const hero = lookup(state.heroes, heroId);
-  const equipped = hero !== undefined && hero.equipped[item.slot] === itemId;
-  const canEquip = hero !== undefined && (equipped || (canHeroUse(content, heroId, itemId) && freeCopies(state, itemId) > 0));
+  const carrier = heroIds.find((id) => lookup(state.heroes, id)?.equipped[item.slot] === itemId);
+  const equipped = carrier !== undefined;
+  const wearerId = carrier ?? bestWearer(content, state, heroIds, item);
+  const who = heroIds.length > 1 && wearerId !== null ? heroNameInSentence(heroLabel(content, wearerId)) : null;
   const detail = [SLOT_LABELS[item.slot], statsText(item.stats)].filter((part) => part !== "").join(" · ");
   return {
     itemId,
@@ -693,10 +758,10 @@ export function gainedItemView(content: GameContent, state: GameState, heroId: H
     slot: item.slot,
     detail,
     spoken: `Objet gagné${NBSP}: ${item.name}, ${detail}`,
-    canEquip,
+    wearerId,
     equipped,
-    buttonLabel: equipped ? "Équipé" : "Équiper",
-    buttonSpoken: equipped ? `${item.name}, objet équipé` : `Équiper ${item.name}`,
+    buttonLabel: equipped ? (who !== null ? `Porté par ${who}` : "Équipé") : who !== null ? `Équiper ${who}` : "Équiper",
+    buttonSpoken: (equipped ? `${item.name}, objet équipé` : `Équiper ${item.name}`) + (who !== null ? `, ${who}` : ""),
   };
 }
 
@@ -797,10 +862,12 @@ export const START_ERROR_TEXT: Record<StartError, string> = {
   too_many_consumables: "Trop de consommables pour cette mission.",
   duplicate_member: "Un même membre figure deux fois dans l'équipe.",
   hero_wounded: "Ce héros a besoin de repos avant de repartir.",
+  hero_healing: "Ce héros est en train de se soigner.",
   unknown_troop: "Ce bataillon est introuvable.",
   troop_busy: "Ce bataillon est déjà en mission.",
   unknown_consumable: "Ce consommable n'existe plus.",
   consumable_missing: "Ce consommable n'est plus en stock.",
+  not_for_mission: "Une potion se boit au camp, pas en mission.",
 };
 
 /** « Pierre a besoin de repos avant de repartir. » (formule neutre en genre : « La Chamane » aussi). */
@@ -817,12 +884,13 @@ export type OptionHintTone = "safer" | "riskier" | "neutral";
 
 /**
  * Indice d'une approche, déduit de ses chiffres (jamais de son identifiant) : « Plus sûr, plus long ».
- * Si l'approche demande une AUTRE caractéristique que la mission, tout dépend de l'équipe : rien n'est dit
+ * Si l'approche ne demande pas la même chose que la mission, tout dépend de l'équipe : rien n'est dit
  * du risque, c'est la chance affichée qui compte.
  */
 export function optionHint(mission: MissionDef, option: ChoiceOptionDef): { hint?: string; tone: OptionHintTone } {
-  const sameStat = option.stat === undefined || option.stat === mission.stat;
-  const modifier = sameStat ? (option.difficultyModifier ?? 0) : 0;
+  const played = effectiveMission({ ...mission, choice: { prompt: "", options: [option] } }, option.id);
+  const sameDemand = demandText(demandOf(played)) === demandText(demandOf(mission));
+  const modifier = sameDemand ? (option.difficultyModifier ?? 0) : 0;
   const factor = option.durationFactor ?? 1;
   const words = [modifier < 0 ? "plus sûr" : modifier > 0 ? "plus risqué" : "", factor > 1 ? "plus long" : factor < 1 ? "plus court" : ""];
   const hint = words.filter((word) => word !== "").join(", ");
@@ -834,6 +902,12 @@ export function allowedHeroes(content: GameContent, state: GameState, mission: M
   return Object.keys(content.heroes).filter(
     (id) => lookup(state.heroes, id) !== undefined && (mission.requiredHeroId === undefined || mission.requiredHeroId === id),
   );
+}
+
+/** Vrai si ce retour termine la mission pour de bon (réussie, et elle ne se refait pas) : sa fiche n'a plus rien à offrir. */
+export function endsMission(content: GameContent, result: MissionResult): boolean {
+  const mission = lookup(content.missions, result.missionId);
+  return result.success && mission !== undefined && !isRepeatable(mission);
 }
 
 /**

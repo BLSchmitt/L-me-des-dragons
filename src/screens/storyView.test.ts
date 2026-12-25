@@ -1,9 +1,9 @@
 // Onglet Histoire, segment « Récit », et relecture d'un chapitre : logique pure, sur le contenu réel.
 import { content } from "../data";
-import { collectMission, formatCountdown, newGame, startMission, tickMissions } from "../game/engine";
+import { collectMission, formatCountdown, missionTexts, newGame, startMission, tickMissions } from "../game/engine";
 import type { GameContent, GameState, MissionDef } from "../game/engine";
 import { chronicleList } from "./shared";
-import { altarsLine, altarsRaised, arcViews, chapterReading, comingHeroes, runningLabel, shownRows, sideTales, storySegments } from "./storyView";
+import { altarsAfter, altarsLine, altarsRaised, arcViews, chapterReading, comingHeroes, runningLabel, shownRows, sideTales, storySegments } from "./storyView";
 
 const NBSP = "\u00A0";
 const T0 = 1_800_000_000_000;
@@ -17,6 +17,11 @@ function after(successes: Record<string, number>): GameState {
   return { ...newGame(content), stats };
 }
 const pierre = (state: GameState) => arcViews(content, state)[0];
+/** Les serments prononcés, un par chapitre qui en ouvre un (id du serment -> id de la réponse). */
+function swear(state: GameState, oaths: Record<string, string>): GameState {
+  return { ...state, flags: { ...state.flags, ...Object.fromEntries(Object.entries(oaths).map(([id, option]) => [`serment_${id}`, option])) } };
+}
+const ALL_SWORN = { pierre_vent: "vent", pierre_autel: "muraille", pierre_foudre: "tenir" };
 
 describe("storySegments", () => {
   it("« Récit » d'abord ; le point « du nouveau » n'est que sur « Chroniques », et se dit", () => {
@@ -102,6 +107,30 @@ describe("arcViews", () => {
   });
 });
 
+describe("les serments, entre deux chapitres", () => {
+  const withOath = IDS.filter((id) => content.missions[id].oath !== undefined);
+  const [first] = withOath;
+  const { oath } = content.missions[first];
+  const upTo = (id: string): GameState => after(Object.fromEntries(IDS.slice(0, IDS.indexOf(id) + 1).map((step) => [step, 1])));
+  const oathOf = (state: GameState, id: string) => pierre(state).rows.find((row) => row.missionId === id)!.oath;
+
+  it("rien avant la réussite du chapitre, et rien ne trahit ceux qui viennent", () => {
+    expect(pierre(newGame(content)).rows.every((row) => row.oath === undefined)).toBe(true);
+    const rows = JSON.stringify(pierre(upTo(first)).rows);
+    withOath.slice(1).forEach((id) => expect(rows).not.toContain(content.missions[id].oath!.title));
+  });
+
+  it("il attend, puis porte la phrase choisie et la caractéristique de sa voie", () => {
+    const waiting = upTo(first);
+    expect(oathOf(waiting, first)).toMatchObject({ oathId: oath!.id, state: "pending", title: "Pierre doit choisir", stat: null, hint: "Ouvre le serment" });
+    for (const option of oath!.options) {
+      const sworn = oathOf(swear(waiting, { [oath!.id]: option.id }), first)!;
+      expect(sworn).toMatchObject({ state: "sworn", title: option.label, stat: content.heroes.pierre.paths!.find(({ id }) => id === option.pathId)!.stat });
+      expect(sworn.spoken).toContain(option.label);
+    }
+  });
+});
+
 describe("autels relevés", () => {
   it("rien avant le serment ; puis la somme des réussites, sur mille", () => {
     expect(altarsLine(newGame(content))).toBeNull();
@@ -110,6 +139,15 @@ describe("autels relevés", () => {
     expect(altarsRaised(state)).toBe(5);
     expect(altarsLine(state)).toBe(`Autels relevés${NBSP}: 5${NBSP}/${NBSP}1${NBSP}000`);
     expect(altarsLine(after({ pierre_01_serment: 1, mille_autels: 1234 }))).toBe(`Autels relevés${NBSP}: 1${NBSP}234${NBSP}/${NBSP}1${NBSP}000`);
+  });
+});
+
+describe("au retour d'une mission", () => {
+  it("le compte ne se rappelle que si un autel vient d'être relevé", () => {
+    const state = after({ pierre_01_serment: 1, mille_autels: 2 });
+    expect(altarsAfter(state, { missionId: "mille_autels", success: true })).toBe(altarsLine(state));
+    expect(altarsAfter(state, { missionId: "mille_autels", success: false })).toBeNull();
+    expect(altarsAfter(state, { missionId: "bandits_ravin", success: true })).toBeNull();
   });
 });
 
@@ -187,7 +225,7 @@ describe("chapterReading", () => {
   // Le dernier chapitre a un choix.
   it.each(["dans_le_tas", "tireurs"])("chapitre à choix : l'option « %s » de la réussite est rappelée, avec son texte", (optionId) => {
     const id = "pierre_07_eleniusos";
-    const before = after(Object.fromEntries(IDS.slice(0, IDS.indexOf(id)).map((step) => [step, 1])));
+    const before = swear(after(Object.fromEntries(IDS.slice(0, IDS.indexOf(id)).map((step) => [step, 1]))), ALL_SWORN);
     const play = (state: GameState, option: string, roll: number, at: number): GameState => {
       const started = startMission(content, state, id, "pierre", option, at, () => roll);
       if (!started.ok) throw new Error(started.error);
@@ -201,21 +239,35 @@ describe("chapterReading", () => {
     const option = mission.choice!.options.find((o) => o.id === optionId)!;
     const reading = chapterReading(content, done, id)!;
     expect(reading.choice).toBe(`Ton choix${NBSP}: ${option.label}`);
-    expect(reading.outcome.join("\n\n")).toBe(option.resultText ?? mission.successText);
+    // Sans texte à elle, l'option garde celui du chapitre, tel que les serments l'ont écrit.
+    const { successText } = missionTexts(content, done, mission);
+    expect(reading.outcome.join("\n\n")).toBe(option.resultText ?? successText);
     // Journal tronqué : le chapitre se relit quand même, sans inventer de choix.
     const forgotten = chapterReading(content, { ...done, journal: [] }, id)!;
     expect(forgotten.choice).toBeUndefined();
-    expect(forgotten.outcome.join("\n\n")).toBe(mission.successText);
+    expect(forgotten.outcome.join("\n\n")).toBe(successText);
   });
 });
 
 describe("shownRows", () => {
   it("toutes les fiches qu'on a, et une seule à découvrir par catégorie", () => {
     for (const group of chronicleList(content, newGame(content), []).groups) {
-      const shown = shownRows(group.rows);
+      const shown = shownRows(content, group.rows);
       expect(shown.filter((row) => row.revealed)).toHaveLength(group.revealedCount);
       expect(shown.filter((row) => !row.revealed)).toHaveLength(group.revealedCount < group.total ? 1 : 0);
     }
-    expect(shownRows([])).toEqual([]);
+    expect(shownRows(content, [])).toEqual([]);
+  });
+
+  it("une fiche de voie n'est jamais annoncée ; révélée, elle est là", () => {
+    const paths = Object.values(content.chronicles).filter(({ revealedWhen }) => revealedWhen?.type === "heroPath");
+    expect(paths.length).toBeGreaterThan(0);
+    const ids = (state: GameState): string[] => chronicleList(content, state, []).groups.flatMap((group) => shownRows(content, group.rows).map(({ id }) => id));
+    const everything = after(Object.fromEntries(Object.keys(content.missions).map((id) => [id, 1])));
+    paths.forEach(({ id }) => expect(ids(everything)).not.toContain(id));
+    // Trois serments pour le marteau : ses fiches, et pas celles des autres voies.
+    const hammer = ids(swear(everything, { pierre_vent: "mains", pierre_autel: "muraille", pierre_foudre: "tenir" }));
+    expect(hammer).toEqual(expect.arrayContaining(["chr_marteau_2", "chr_marteau_3"]));
+    expect(hammer).not.toContain("chr_tempete_2");
   });
 });

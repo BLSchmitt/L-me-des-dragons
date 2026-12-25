@@ -1,4 +1,5 @@
 // Tests PURS des préférences (clé lmd_prefs_v1) : stockage simulé, aucun import de React Native.
+import { DEFAULT_ART } from "../art/catalog";
 import { KeyValueStorage, PREFS_KEY, SAVE_KEY } from "./createGameStore";
 import {
   DEFAULT_PREFS,
@@ -42,7 +43,7 @@ function setup(initial: Record<string, string> = {}) {
 const stored = (mem: { data: Map<string, string> }): unknown => JSON.parse(mem.data.get(PREFS_KEY)!);
 
 describe("parsePrefs — tolérance aux données invalides", () => {
-  const defaults: Prefs = { seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false };
+  const defaults: Prefs = { seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART };
 
   it("valeurs par défaut de la décision", () => {
     expect(DEFAULT_PREFS).toEqual(defaults);
@@ -72,6 +73,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
       chestAnimation: true,
       sound: true,
       fastMissions: false,
+      art: DEFAULT_ART,
     });
   });
 
@@ -85,6 +87,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
   it("les champs inconnus sont ignorés et ne sont pas réécrits", () => {
     const prefs = parsePrefs('{"notifPermissionAsked":true,"welcomeDismissed":true,"textSize":"grande"}');
     expect(Object.keys(JSON.parse(serializePrefs(prefs))).sort()).toEqual([
+      "art",
       "chestAnimation",
       "fastMissions",
       "notifBannerDismissed",
@@ -95,7 +98,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
   });
 
   it("aller-retour : ce qui est écrit se relit à l'identique", () => {
-    const prefs: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false };
+    const prefs: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART };
     expect(parsePrefs(serializePrefs(prefs))).toEqual(prefs);
   });
 
@@ -108,7 +111,7 @@ describe("parsePrefs — tolérance aux données invalides", () => {
 });
 
 describe("modifications pures", () => {
-  const base: Prefs = { seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false };
+  const base: Prefs = { seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART };
 
   it("même référence quand rien ne change (aucun rendu, aucune écriture)", () => {
     expect(applyPrefsPatch(base, {})).toBe(base);
@@ -129,7 +132,7 @@ describe("modifications pures", () => {
   });
 
   it("partie remise à zéro : tout repart, SAUF la mémoire de la demande de permission", () => {
-    expect(prefsForNewGame(base)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(prefsForNewGame(base)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART });
     const fresh = parsePrefs(null);
     expect(prefsForNewGame(fresh)).toBe(fresh);
   });
@@ -139,7 +142,7 @@ describe("magasin de préférences", () => {
   it("lit lmd_prefs_v1 et rien d'autre ; ne touche jamais à la sauvegarde", async () => {
     const t = setup({ [PREFS_KEY]: '{"seenChronicleIds":["a"],"notifPermissionAsked":true}', [SAVE_KEY]: "intacte" });
     expect(t.prefs.isLoaded()).toBe(false);
-    expect(await t.prefs.load()).toEqual({ seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(await t.prefs.load()).toEqual({ seenChronicleIds: ["a"], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART });
     expect(t.prefs.isLoaded()).toBe(true);
     t.prefs.markChronicleSeen("b");
     await t.prefs.idle();
@@ -168,7 +171,7 @@ describe("magasin de préférences", () => {
     expect(t.data.get(PREFS_KEY)).toBe("{abîmé");
     t.prefs.update({ notifBannerDismissed: true });
     await t.prefs.idle();
-    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false });
+    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: false, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART });
   });
 
   it("lecture impossible : valeurs par défaut, signalée, jamais d'exception", async () => {
@@ -187,7 +190,7 @@ describe("magasin de préférences", () => {
     t.prefs.markChronicleSeen("lieu_b", "lieu_a");
     t.prefs.update({ notifBannerDismissed: true });
     await t.prefs.idle();
-    const expected: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false };
+    const expected: Prefs = { seenChronicleIds: ["lieu_a", "lieu_b"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART };
     expect(stored(t)).toEqual(expected);
     expect(await t.make().load()).toEqual(expected);
   });
@@ -224,13 +227,13 @@ describe("magasin de préférences", () => {
     const loading = t.prefs.load();
     t.prefs.markChronicleSeen("nouveau");
     t.prefs.update({ notifPermissionAsked: true });
-    expect(t.prefs.get()).toEqual({ seenChronicleIds: ["nouveau"], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(t.prefs.get()).toEqual({ seenChronicleIds: ["nouveau"], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART });
     await Promise.resolve();
     expect(t.log.some((l) => l.startsWith("set"))).toBe(false);
     open();
     await loading;
     await t.prefs.idle();
-    const expected: Prefs = { seenChronicleIds: ["ancien", "nouveau"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false };
+    const expected: Prefs = { seenChronicleIds: ["ancien", "nouveau"], notifPermissionAsked: true, notifBannerDismissed: true, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART };
     expect(t.prefs.get()).toEqual(expected);
     expect(stored(t)).toEqual(expected);
   });
@@ -240,7 +243,7 @@ describe("magasin de préférences", () => {
     await t.prefs.load();
     t.prefs.resetForNewGame();
     await t.prefs.idle();
-    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(stored(t)).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART });
   });
 
   it("écriture impossible : pas d'exception, l'état reste en mémoire, l'écriture suivante réessaie", async () => {
@@ -256,7 +259,7 @@ describe("magasin de préférences", () => {
     t.prefs.markChronicleSeen("b");
     await t.prefs.idle();
     expect(t.prefs.getWriteError()).toBeNull();
-    expect(stored(t)).toEqual({ seenChronicleIds: ["a", "b"], notifPermissionAsked: false, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(stored(t)).toEqual({ seenChronicleIds: ["a", "b"], notifPermissionAsked: false, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false, art: DEFAULT_ART });
   });
 
   it("un abonné qui lève ne casse ni les autres ni la modification", async () => {
@@ -286,8 +289,8 @@ describe("ouverture animée des coffres", () => {
 
 describe("sons et missions rapides", () => {
   it("sons actifs et missions à durée normale par défaut, même si le champ est mal typé", () => {
-    expect(parsePrefs("{}")).toMatchObject({ sound: true, fastMissions: false });
-    expect(parsePrefs('{"sound":"non","fastMissions":"oui"}')).toMatchObject({ sound: true, fastMissions: false });
+    expect(parsePrefs("{}")).toMatchObject({ sound: true, fastMissions: false, art: DEFAULT_ART });
+    expect(parsePrefs('{"sound":"non","fastMissions":"oui"}')).toMatchObject({ sound: true, fastMissions: false, art: DEFAULT_ART });
   });
 
   it("les deux réglages survivent à l'enregistrement et à une nouvelle partie", () => {
@@ -300,5 +303,56 @@ describe("sons et missions rapides", () => {
     const muted = applyPrefsPatch(DEFAULT_PREFS, { sound: false });
     expect(muted).toEqual({ ...DEFAULT_PREFS, sound: false });
     expect(applyPrefsPatch(muted, { sound: false, fastMissions: false })).toBe(muted);
+  });
+});
+
+describe("illustrations", () => {
+  it("paquet « papier », aucun choix particulier, par défaut et pour toute valeur abîmée", () => {
+    expect(DEFAULT_PREFS.art).toEqual({ pack: "papier", picks: {} });
+    for (const art of ["songe", null, 3, [], { pack: "aquarelle" }, { pack: 1, picks: "x" }, { picks: ["encre"] }]) {
+      expect(parsePrefs(JSON.stringify({ art })).art).toEqual(DEFAULT_ART);
+    }
+  });
+
+  it("chaque choix est repris ou écarté indépendamment des autres", () => {
+    const raw = '{"art":{"pack":"songe","picks":{"hero:pierre":"encre","foe:troll":"aquarelle","frame":"vitrail","n_importe":"encre","__proto__":"encre","scene:ravin":"songe"}}}';
+    expect(parsePrefs(raw).art).toEqual({ pack: "songe", picks: { "hero:pierre": "encre", frame: "vitrail" } });
+  });
+
+  it("changer de paquet efface les choix particuliers ; un choix se retire avec null", async () => {
+    const t = setup();
+    await t.prefs.load();
+    t.prefs.setArtPick("hero:pierre", "encre");
+    t.prefs.setArtPick("frame", "vitrail");
+    t.prefs.setArtPick("frame", null);
+    await t.prefs.idle();
+    expect(t.prefs.get().art).toEqual({ pack: "papier", picks: { "hero:pierre": "encre" } });
+    expect((await t.make().load()).art).toEqual(t.prefs.get().art);
+    t.prefs.setArtPack("figurine");
+    expect(t.prefs.get().art).toEqual({ pack: "figurine", picks: {} });
+  });
+
+  it("même référence tant que les illustrations ne changent pas, même quand un autre réglage change", async () => {
+    const t = setup();
+    await t.prefs.load();
+    const before = t.prefs.get();
+    t.prefs.setArtPack("papier");
+    t.prefs.setArtPick("n_importe", "encre");
+    expect(t.prefs.get()).toBe(before);
+    t.prefs.update({ sound: false });
+    expect(t.prefs.get()).not.toBe(before);
+    expect(t.prefs.get().art).toBe(before.art);
+  });
+
+  it("choisies avant la fin de la lecture, elles s'ajoutent à ce qui était enregistré", async () => {
+    const t = setup({ [PREFS_KEY]: '{"art":{"pack":"songe","picks":{"frame":"encre"}}}' });
+    t.prefs.setArtPick("hero:pierre", "vitrail");
+    await t.prefs.load();
+    expect(t.prefs.get().art).toEqual({ pack: "songe", picks: { frame: "encre", "hero:pierre": "vitrail" } });
+  });
+
+  it("survivent à une nouvelle partie", () => {
+    const changed = applyPrefsPatch(DEFAULT_PREFS, { art: { pack: "encre", picks: { backdrop: "songe" } } });
+    expect(prefsForNewGame(changed).art).toBe(changed.art);
   });
 });

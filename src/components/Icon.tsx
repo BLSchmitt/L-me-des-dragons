@@ -57,6 +57,9 @@ const EMBLEM_SOURCES = {
   parchemin: require("../../assets/emblems/parchemin.png"),
   huile: require("../../assets/emblems/huile.png"),
   bandages: require("../../assets/emblems/bandages.png"),
+  potion: require("../../assets/emblems/potion.png"),
+  grande_potion: require("../../assets/emblems/grande_potion.png"),
+  robustesse: require("../../assets/emblems/robustesse.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof ICON_SOURCES;

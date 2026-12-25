@@ -1,16 +1,18 @@
-// Les signes ronds d'une mission, partagés par la liste et la fiche : son niveau, la caractéristique
-// demandée, « à répétition », le héros à qui elle est propre. Décoratifs : la carte ou le bouton qui les
+// Les signes ronds d'une mission, partagés par la liste et la fiche : son niveau, le cadran de ce qu'elle
+// demande, « à répétition », le héros à qui elle est propre. Décoratifs : la carte ou le bouton qui les
 // contient porte le libellé lu.
 import { DEV_TOOLS } from "../devTools";
-import React from "react";
+import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AppText, Emblem, Icon } from "../components";
-import type { MissionDef, Stat } from "../game/engine";
+import { DemandDial } from "../components/DemandDial";
+import type { DemandDialProps, DialPart } from "../components/DemandDial";
+import type { MissionDef, StatDemand } from "../game/engine";
 import { isRepeatable } from "../game/engine";
 import { FAST_MISSIONS_SCALE } from "../state/createGameStore";
 import { usePrefs } from "../state/store";
-import { border, color, heroPalette, size, space } from "../theme";
+import { border, color, heroPalette, size } from "../theme";
 import { STAT_LOOK } from "./statView";
 import { emblemOf } from "./teamView";
 
@@ -35,24 +37,20 @@ export function LevelDisc({ level, heroLevel, small = false }: { level: number; 
   );
 }
 
-interface StatIconsProps {
-  stats: readonly Stat[];
-  /** Celle qui compte : les autres s'effacent. null ou absent : toutes comptent. */
-  active?: Stat | null;
-  iconSize?: number;
+const partsOf = (demand: readonly StatDemand[]): DialPart[] =>
+  demand.map(({ stat, share }) => ({ id: stat, share, icon: STAT_LOOK[stat].icon, color: STAT_LOOK[stat].color }));
+
+interface DemandProps extends Omit<DemandDialProps, "parts"> {
+  /** Ce qui est demandé (`demandOf`) : la principale d'abord. */
+  demand: readonly StatDemand[];
 }
 
-/** Les caractéristiques demandées, côte à côte. */
-export function StatIcons({ stats, active = null, iconSize = 18 }: StatIconsProps): React.JSX.Element {
-  return (
-    <View style={styles.row}>
-      {stats.map((stat) => (
-        <View key={stat} style={active !== null && active !== stat && styles.faded}>
-          <Icon name={STAT_LOOK[stat].icon} size={iconSize} color={STAT_LOOK[stat].color} />
-        </View>
-      ))}
-    </View>
-  );
+/** Le cadran de ce qu'une mission ou une approche demande, aux couleurs des caractéristiques. */
+export function Demand({ demand, ...dial }: DemandProps): React.JSX.Element {
+  const key = demand.map(({ stat, share }) => `${stat}${share}`).join("|");
+  // Les écrans se redessinent chaque seconde : le cadran, lui, ne se refait que si la demande change.
+  const parts = useMemo(() => partsOf(demand), [key]);
+  return <DemandDial parts={parts} {...dial} />;
 }
 
 /** Signe « à répétition », et emblème du héros à qui la mission est propre. Une mission unique n'a pas de signe. */
@@ -67,8 +65,6 @@ export function MissionSigns({ mission }: { mission: MissionDef }): React.JSX.El
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: space.s4 },
-  faded: { opacity: 0.25 },
   disc: { alignItems: "center", justifyContent: "center", borderWidth: border.thick, backgroundColor: color.ink900 },
   number: { includeFontPadding: false, fontVariant: ["tabular-nums"] },
 });

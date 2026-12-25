@@ -5,6 +5,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { AppText, Button, Icon, ScreenFrame, confirmDestructive } from "../components";
+import { BrassGear } from "../components/BrassGear";
+import { Loop } from "../components/Loop";
 import { resetGame, retryLoad, useHydration } from "../state/store";
 import { color, space } from "../theme";
 import { GAME_TITLE } from "./shared";
@@ -28,7 +30,9 @@ function Loading(): React.JSX.Element {
       <View style={styles.status}>
         {slow && (
           <>
-            <ActivityIndicator size="large" color={color.brass500} />
+            <Loop kind="turn">
+              <BrassGear size={space.s40} spokes />
+            </Loop>
             <AppText variant="caption" color={color.parch300} align="center">
               Chargement de ta partie…
             </AppText>

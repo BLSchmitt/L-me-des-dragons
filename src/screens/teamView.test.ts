@@ -1,9 +1,22 @@
 // L'équipe d'une mission, sur le contenu d'essai des écrans (./__fixtures__/storyContent), élargi ici d'une
 // mission à plusieurs places. Le contenu réel ne sert qu'à ce qui doit tenir quel qu'il soit.
 import { content as realContent } from "../data";
-import { CHEAT_FLAG, effectiveMission, estimateChance, newGame, recruitTroop, startMission, teamBreakdown } from "../game/engine";
+import {
+  CHEAT_FLAG,
+  demandOf,
+  drinkPotion,
+  effectiveMission,
+  estimateChance,
+  formatDuration,
+  heroPower,
+  newGame,
+  optionsFor,
+  recruitTroop,
+  startMission,
+  teamBreakdown,
+} from "../game/engine";
 import type { FullParty, GameContent, GameState, MissionDef } from "../game/engine";
-import { STORY_FIXTURE, storyStart, storyTeam } from "./__fixtures__/storyContent";
+import { STORY_FIXTURE, storyStart, storySworn, storyTeam } from "./__fixtures__/storyContent";
 import {
   EMPTY_PARTY,
   acceptsMember,
@@ -19,6 +32,7 @@ import {
   initialParty,
   launchFxOf,
   launchLabel,
+  lossLabel,
   missionFacts,
   offeredFamilies,
   partyLabel,
@@ -26,12 +40,16 @@ import {
   powerLines,
   removeMember,
   reserveTokens,
+  riskViews,
   shortName,
   slotsOpen,
+  stillReady,
   teamLaunchToast,
   teamSummary,
   tokenOf,
   unitsLabel,
+  worstRisk,
+  woundLabel,
 } from "./teamView";
 import type { Member } from "./teamView";
 
@@ -111,6 +129,17 @@ describe("poser, déplacer, retirer", () => {
   });
 });
 
+describe("équipe gardée pendant qu'on regarde ailleurs", () => {
+  test("tout le monde est encore là : la même équipe ; un blessé ou une huile bue en sort", () => {
+    const state = richGame();
+    const all = party({ heroIds: ["h_a", "h_c"], troopIds: ["t1"], consumableIds: ["huile_essai"] });
+    expect(stillReady(C, state, camp, all, NOW)).toBe(all);
+    expect(stillReady(C, wounded(state, "h_a", 1), camp, all, NOW)).toEqual({ ...all, heroIds: ["h_c"] });
+    expect(stillReady(C, { ...state, consumables: {} }, camp, all, NOW)).toEqual({ ...all, consumableIds: [] });
+    expect(stillReady(C, wounded(state, "h_a", 1), camp, party({ heroIds: ["h_a"], troopIds: ["t1"] }), NOW)).toEqual(EMPTY_PARTY);
+  });
+});
+
 describe("réserve", () => {
   test("l'équipe seulement, sans ce qui est déjà posé ni les consommables épuisés", () => {
     const state = richGame();
@@ -136,11 +165,49 @@ describe("réserve", () => {
     expect(tokenOf(C, state, troop("t1"), NOW, "agilite")?.spoken).toContain(`1${NBSP}en Agilité`);
   });
 
+  test("deux caractéristiques demandées : la puissance les compte toutes les deux, et se lit ainsi", () => {
+    const state = richGame();
+    const both = { ...camp, second: { stat: "agilite" as const, share: 0.5 } };
+    const { hero: heroes } = reserveTokens(C, state, both, EMPTY_PARTY, NOW);
+    for (const view of heroes) expect(view.power).toBe(heroPower(C, state, view.member.id, demandOf(both)));
+    // moitié Force, moitié Agilité : B (8 et 9) passe devant A (12 et 4)
+    expect(heroes.map((v) => v.member.id)).toEqual(["h_c", "h_b", "h_a"]);
+    expect(tokenOf(C, state, hero("h_b"), NOW, demandOf(both))?.spoken).toContain(`${NBSP}en Force et Agilité`);
+  });
+
+  test("héros et bataillons montrent leur portrait, un vétéran compris ; un consommable garde son emblème", () => {
+    const state = richGame();
+    expect(tokenOf(C, state, hero("h_b"), NOW, "force")?.portrait).toEqual({ heroId: "h_b" });
+    expect(tokenOf(C, state, troop("t1"), NOW, "force")?.portrait).toEqual({ typeId: "t_epees" });
+    expect(tokenOf(C, state, { family: "consumable", id: "huile_essai" }, NOW, "force")?.portrait).toBeUndefined();
+  });
+
+  test("une potion se boit au camp : jamais dans la réserve, jamais acceptée ; un baume, si", () => {
+    const state: GameState = { ...richGame(), consumables: { huile_essai: 1, baume_essai: 1, potion_essai: 3 } };
+    expect(reserveTokens(C, state, camp, EMPTY_PARTY, NOW).consumable.map((v) => v.member.id).sort()).toEqual(["baume_essai", "huile_essai"]);
+    const accepts = (id: string) => acceptsMember(C, state, camp, EMPTY_PARTY, "consumable", { family: "consumable", id }, NOW);
+    expect([accepts("baume_essai"), accepts("potion_essai")]).toEqual([true, false]);
+  });
+
+  test("un héros qui se soigne reste au camp jusqu'à la fin de la potion, même en forme", () => {
+    const drunk = drinkPotion(C, { ...wounded(richGame(), "h_b", 15), consumables: { potion_essai: 1 } }, "h_b", "potion_essai", NOW);
+    if (!drunk.ok) throw new Error(drunk.error);
+    const { state } = drunk;
+    const end = state.heroes.h_b.remedy?.to ?? 0;
+    const left = formatDuration(Math.ceil((end - NOW) / 1000));
+    expect(end).toBeGreaterThan(NOW);
+    expect(tokenOf(C, state, hero("h_b"), NOW, "force")).toMatchObject({ available: false, rest: "healing", note: `Soins${NBSP}: ${left}`, label: left });
+    expect(initialParty(C, state, { ...camp, requiredHeroId: "h_b" }, NOW)).toEqual(EMPTY_PARTY);
+    expect(tokenOf(C, state, hero("h_b"), end, "force")).toMatchObject({ available: true, rest: undefined });
+    const alone = party({ heroIds: ["h_b"] });
+    expect(teamSummary(C, state, camp, alone, teamBreakdown(C, state, camp.id, alone, "dur", NOW), false)).toEqual({ summary: "La Héroïne B se soigne encore.", canLaunch: false });
+  });
+
   test("un héros blessé passe en dernier, avec son temps de repos, et n'est pas accepté", () => {
     const hurt = wounded(richGame(), "h_c", 1);
     const views = reserveTokens(C, hurt, camp, EMPTY_PARTY, NOW).hero;
     expect(views.map((v) => v.member.id)).toEqual(["h_a", "h_b", "h_c"]);
-    expect(views[2]).toMatchObject({ available: false, hp: { value: 1, max: 20 } });
+    expect(views[2]).toMatchObject({ available: false, rest: "wounded", hp: { value: 1, max: 20 } });
     expect(views[2].note).toMatch(new RegExp(`^Repos${NBSP}: `));
     expect(acceptsMember(C, hurt, camp, EMPTY_PARTY, "hero", hero("h_c"), NOW)).toBe(false);
     expect(acceptsMember(C, hurt, camp, EMPTY_PARTY, "hero", hero("h_c"), NOW + 3_600_000)).toBe(true);
@@ -174,10 +241,10 @@ describe("réserve", () => {
 describe("approches : tout se compare d'un coup d'œil", () => {
   const views = (state: GameState, p: FullParty, scale?: number) => approachViews(C, state, camp, p, CHEST_LABEL, scale);
 
-  test("caractéristique, durée et coffre de chacune, sans équipe ; le refus n'en est pas une", () => {
+  test("demande, durée, coffre et blessures de chacune, sans équipe ; le refus n'en est pas une", () => {
     expect(views(storyTeam(C), EMPTY_PARTY).map(({ spoken: _spoken, ...view }) => view)).toEqual([
-      { id: "dur", label: "À la dure", stat: "force", chance: null, band: null, durationMs: 15_000, chest: "bleu" },
-      { id: "doux", label: "En douceur", stat: "agilite", chance: null, band: null, durationMs: 60_000, chest: "bleu" },
+      { id: "dur", label: "À la dure", demand: [{ stat: "force", share: 1 }], chance: null, band: null, durationMs: 15_000, chest: "bleu", wounds: 1, path: null },
+      { id: "doux", label: "En douceur", demand: [{ stat: "agilite", share: 1 }], chance: null, band: null, durationMs: 60_000, chest: "bleu", wounds: 1, path: null },
     ]);
   });
 
@@ -211,6 +278,75 @@ describe("approches : tout se compare d'un coup d'œil", () => {
   });
 });
 
+describe("l'approche change la mission", () => {
+  const last = C.missions.h_trois;
+  const crew = party({ heroIds: ["h_a", "h_b"] });
+  const views = (state: GameState) => approachViews(C, state, last, crew, CHEST_LABEL);
+
+  test("plus prudente : plus d'Agilité et moins de Force, plus longue, moins de blessures", () => {
+    const [front, shadow] = views(storySworn("roc"));
+    expect(front).toMatchObject({ id: "front", demand: [{ stat: "force", share: 0.7 }, { stat: "agilite", share: 0.3 }], durationMs: 60_000, wounds: 1.3 });
+    expect(shadow).toMatchObject({ id: "ombre", demand: [{ stat: "agilite", share: 0.7 }, { stat: "force", share: 0.3 }], durationMs: 120_000, wounds: 0.5 });
+    expect(shadow.spoken).toContain(`demande${NBSP}: Agilité 70${NBSP}% et Force 30${NBSP}%`);
+    expect(shadow.spoken).toContain("blessures ×½");
+  });
+
+  test("une approche de voie : cachée à qui ne la suit pas, marquée pour les autres", () => {
+    expect(views(storySworn("roc")).map((view) => view.id)).toEqual(["front", "ombre"]);
+    const all = views(storySworn("vent"));
+    expect(all.map((view) => [view.id, view.path?.heroId])).toEqual([["front", undefined], ["ombre", undefined], ["souffle", "h_a"]]);
+    const name = C.heroes.h_a.paths!.find((path) => path.id === "voie_vent")!.name;
+    expect(all[2].path).toEqual({ heroId: "h_a", name, stat: "magie" });
+    expect(all[2].spoken).toContain(`ouverte par «${NBSP}${name}${NBSP}»`);
+  });
+
+  test("la même équipe pèse autrement : les jetons suivent l'approche", () => {
+    const state = storySworn("vent");
+    const power = (optionId: string) => tokenOf(C, state, hero("h_a"), NOW, demandOf(effectiveMission(last, optionId)))!.power;
+    for (const id of ["front", "ombre", "souffle"]) {
+      expect(power(id)).toBe(heroPower(C, state, "h_a", demandOf(effectiveMission(last, id))));
+    }
+    expect(power("front")).toBeGreaterThan(power("ombre")!);
+  });
+});
+
+describe("blessures attendues", () => {
+  const last = C.missions.h_trois;
+  const crew = party({ heroIds: ["h_a", "h_b"] });
+  const risks = (state: GameState, optionId: string, consumableIds: string[] = []) =>
+    riskViews(C, state, teamBreakdown(C, state, last.id, { ...crew, consumableIds }, optionId, NOW), NOW);
+
+  test("un héros par ligne ; l'approche et le baume se voient dans le chiffre", () => {
+    const state: GameState = { ...storySworn("roc"), consumables: { baume_essai: 1 } };
+    const front = risks(state, "front");
+    const shadow = risks(state, "ombre");
+    expect(front.map((risk) => risk.heroId)).toEqual(["h_a", "h_b"]);
+    for (const [i, risk] of front.entries()) {
+      expect(risk.onFailure).toBeGreaterThan(risk.onSuccess);
+      expect(risk.onFailure).toBeGreaterThan(shadow[i].onFailure);
+      expect(risk.onFailure).toBeGreaterThan(risks(state, "front", ["baume_essai"])[i].onFailure);
+    }
+    expect(front[0].spoken).toBe(`risque ${front[0].onSuccess}${NBSP}points de vie en cas de réussite, ${front[0].onFailure} en cas d'échec`);
+    expect(worstRisk(front)?.onFailure).toBe(Math.max(...front.map((risk) => risk.onFailure)));
+    expect(worstRisk([])).toBeNull();
+  });
+
+  test("jamais plus que ce qui reste ; trop bas après un échec, il devra se reposer", () => {
+    const base = storySworn("roc");
+    const state = wounded(base, "h_b", 7);
+    const [, weak] = risks(state, "front");
+    expect(weak.hp.value).toBe(7);
+    expect(weak.onFailure).toBeLessThanOrEqual(7);
+    expect(weak.grounded).toBe(true);
+    expect(risks(base, "ombre")[1].grounded).toBe(false);
+  });
+
+  test("chiffres courts", () => {
+    expect([lossLabel(13), lossLabel(0)]).toEqual(["−13", "0"]);
+    expect([0.5, 0.25, 0.75, 1.5, 1, 1.3, 0.6].map(woundLabel)).toEqual(["×½", "×¼", "×¾", "×1½", "×1", "×1,3", "×0,6"]);
+  });
+});
+
 describe("ce que la fiche promet", () => {
   const facts = (optionId: string | null, mission: MissionDef = camp, consumableIds: string[] = [], scale?: number) =>
     missionFacts(C, storyTeam(C), mission, optionId, consumableIds, scale);
@@ -218,7 +354,7 @@ describe("ce que la fiche promet", () => {
 
   test("approche pas encore choisie, ou refus : seulement ce que toutes ont en commun", () => {
     for (const optionId of [null, "refus"]) {
-      expect(facts(optionId)).toEqual({ stats: ["force", "agilite"], stat: null, durationMs: null, chests: ["bleu"], rewards: [], partial: true });
+      expect(facts(optionId)).toEqual({ stats: ["force", "agilite"], demand: null, durationMs: null, chests: ["bleu"], rewards: [], partial: true });
     }
     // Même XP partout, or et objet différents : l'XP seule est promise, et les coffres possibles sont tous montrés.
     const mixed: MissionDef = {
@@ -227,16 +363,17 @@ describe("ce que la fiche promet", () => {
     };
     const shown = facts(null, mixed);
     expect(shown.rewards.map((r) => r.key)).toEqual(["xp"]);
-    expect(shown).toMatchObject({ stats: ["force"], stat: "force", durationMs: 30_000, chests: ["vert", "bleu", "or"], partial: true });
+    expect(shown).toMatchObject({ stats: ["force"], demand: [{ stat: "force", share: 1 }], durationMs: 30_000, chests: ["vert", "bleu", "or"], partial: true });
   });
 
   test("contenu réel : tout ce qui est promis avant le choix est tenu par chaque approche", () => {
     const state = newGame(realContent);
     for (const mission of Object.values(realContent.missions)) {
       const before = missionFacts(realContent, state, mission, null, []);
-      for (const option of (mission.choice?.options ?? []).filter((o) => o.decline !== true)) {
+      for (const option of optionsFor(realContent, state, mission)) {
         const after = missionFacts(realContent, state, mission, option.id, []);
-        expect(after.stats).toEqual(before.stats); // la pastille ne change pas de largeur
+        expect(after.stats).toEqual(before.stats);
+        expect(after.demand).toEqual(demandOf(effectiveMission(mission, option.id)));
         for (const reward of before.rewards) expect(after.rewards).toContainEqual(reward);
         expect(before.chests).toContain(after.chests[0]);
         if (before.durationMs !== null) expect(after.durationMs).toBe(before.durationMs);
@@ -244,15 +381,15 @@ describe("ce que la fiche promet", () => {
     }
   });
 
-  test("approche choisie : la sienne, et la pastille garde toutes ses icônes", () => {
-    expect(facts("dur")).toMatchObject({ stats: ["force", "agilite"], stat: "force", durationMs: 15_000, chests: ["bleu"], partial: false });
+  test("approche choisie : la sienne", () => {
+    expect(facts("dur")).toMatchObject({ stats: ["force", "agilite"], demand: [{ stat: "force", share: 1 }], durationMs: 15_000, chests: ["bleu"], partial: false });
     expect(values("dur")).toEqual([["gold", "+14"], ["xp", "+20"]]);
-    expect(facts("doux")).toMatchObject({ stat: "agilite", durationMs: 60_000, partial: false });
+    expect(facts("doux")).toMatchObject({ demand: [{ stat: "agilite", share: 1 }], durationMs: 60_000, partial: false });
     expect(values("doux")).toEqual([["item-arme_tour", `+3${NBSP}Agilité, +1${NBSP}Force`], ["gold", "+5"], ["xp", "+25"]]);
   });
 
   test("sans approche, ou avec des approches toutes pareilles : rien n'est caché", () => {
-    expect(facts(null, C.missions.c_gue)).toMatchObject({ stats: ["force"], stat: "force", durationMs: 60_000, chests: ["vert"], partial: false });
+    expect(facts(null, C.missions.c_gue)).toMatchObject({ stats: ["force"], demand: [{ stat: "force", share: 1 }], durationMs: 60_000, chests: ["vert"], partial: false });
     const same: MissionDef = { ...camp, choice: { prompt: "?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] } };
     expect(facts(null, same)).toEqual(facts("a", same));
   });
@@ -329,6 +466,9 @@ describe("pied et détail de la puissance", () => {
       ["Balayage", `Héros A · contre «${NBSP}En grand nombre${NBSP}»`, "+3"],
       ["Huile d'essai", consumableEffectText(C.consumables.huile_essai), "+2"],
     ]);
+    // Deux caractéristiques demandées : la ligne d'un héros nomme les deux.
+    const named = powerLines(C, teamBreakdown(C, state, camp.id, duo, "dur", NOW), demandOf({ stat: "force", second: { stat: "agilite", share: 0.3 } }));
+    expect(named.find((l) => l.label === "Le Héros C")?.detail).toBe("Force et Agilité");
     // « Brise-pierre » (niveau 3) n'est pas encore acquise.
     expect(shown.map((l) => l.label)).not.toContain("Brise-pierre");
   });
@@ -390,6 +530,8 @@ describe("réserve et bouton, version courte", () => {
     const archers: GameState = { ...state, troops: [{ id: "t9", typeId: "t_arcs", count: 10, level: 1, xp: 0 }] };
     expect(answersMission(C, archers, camp, troop("t9"))).toBe(false);
     expect(answersMission(C, archers, softly, troop("t9"))).toBe(true);
+    // demandée en second, elle compte aussi
+    expect(answersMission(C, archers, { ...camp, second: { stat: "agilite", share: 0.3 } }, troop("t9"))).toBe(true);
     const breakdown = teamBreakdown(C, state, camp.id, party({ heroIds: ["h_a"] }), "dur", 0);
     expect(answeredTraits(C, breakdown)).toEqual(["nombreux"]);
   });
@@ -398,6 +540,7 @@ describe("réserve et bouton, version courte", () => {
     const breakdown = teamBreakdown(C, storyTeam(C), camp.id, party({ heroIds: ["h_a"] }), "dur", 0);
     expect(launchLabel(breakdown, { summary: "…", canLaunch: true })).toBe(`Lancer · 15${NBSP}s`);
     expect(launchLabel(breakdown, { summary: "Pose un héros", canLaunch: false })).toBe("Pose un héros");
+    expect(launchLabel(breakdown, { summary: "Choisis une approche.", canLaunch: false })).toBe("Choisis une approche"); // sans point final
   });
 
   test("nom court sous un jeton", () => {
@@ -413,6 +556,6 @@ test("contenu réel : la partie neuve a de quoi remplir l'écran de chaque missi
   for (const mission of Object.values(realContent.missions)) {
     const p = initialParty(realContent, state, mission, NOW);
     expect(() => reserveTokens(realContent, state, mission, p, NOW)).not.toThrow();
-    expect(approachViews(realContent, state, mission, p, CHEST_LABEL)).toHaveLength((mission.choice?.options ?? []).filter((o) => o.decline !== true).length);
+    expect(approachViews(realContent, state, mission, p, CHEST_LABEL)).toHaveLength(optionsFor(realContent, state, mission).length);
   }
 });

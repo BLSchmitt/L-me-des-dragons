@@ -47,8 +47,8 @@ export function spendConsumables(state: GameState, consumableIds: readonly Consu
   return { ...state, consumables };
 }
 
-/** Produit des facteurs d'un type d'effet (« duration » ou « troopLosses ») ; 1 sans consommable de ce type. */
-function factorOf(content: GameContent, consumableIds: readonly ConsumableId[], type: "duration" | "troopLosses"): number {
+/** Produit des facteurs d'un type d'effet (durée, pertes des bataillons, blessures des héros) ; 1 sans consommable de ce type. */
+function factorOf(content: GameContent, consumableIds: readonly ConsumableId[], type: "duration" | "troopLosses" | "heroLosses"): number {
   let factor = 1;
   for (const id of consumableIds) {
     const effect = lookup(content.consumables, id)?.effect;
@@ -65,4 +65,9 @@ export function durationFactor(content: GameContent, consumableIds: readonly Con
 /** Facteur appliqué aux pertes des bataillons par ces consommables (1 = pertes inchangées). */
 export function troopLossFactor(content: GameContent, consumableIds: readonly ConsumableId[]): number {
   return factorOf(content, consumableIds, "troopLosses");
+}
+
+/** Facteur appliqué aux points de vie perdus par les héros (1 = blessures inchangées). */
+export function heroLossFactor(content: GameContent, consumableIds: readonly ConsumableId[]): number {
+  return factorOf(content, consumableIds, "heroLosses");
 }

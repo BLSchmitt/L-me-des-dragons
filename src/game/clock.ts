@@ -24,6 +24,8 @@ export const CLOCK_TOLERANCE_MS = 5000;
  *      (`hpAt` recule d'autant) ; et `hpAt` n'est jamais dans le futur, sauf pour un héros en route
  *      (où il vaut au plus l'heure de fin de sa mission). Un héros blessé n'attend donc jamais plus
  *      que le temps de récupération prévu, quelle que soit l'horloge.
+ *  C10. Potion en cours : même règle que les missions. Sa durée est conservée, elle recule d'autant que
+ *      l'horloge et n'est jamais « bue dans le futur » : le héros n'attend jamais plus que sa durée prévue.
  */
 export function reconcileClock(state: GameState, lastSeenAt: number | null, now: number): GameState {
   const gap = lastSeenAt === null || !Number.isFinite(lastSeenAt) ? 0 : lastSeenAt - now;
@@ -51,10 +53,12 @@ export function reconcileClock(state: GameState, lastSeenAt: number | null, now:
     // Un héros jamais blessé (hpAt = 0) n'a rien à recaler.
     const shifted = hero.hpAt > 0 ? Math.max(0, hero.hpAt - backward) : hero.hpAt;
     const hpAt = Number.isFinite(hero.hpAt) ? Math.min(limit, shifted) : limit;
-    if (hpAt === hero.hpAt) {
+    const { remedy } = hero;
+    const back = remedy ? Math.max(backward, remedy.from - now) : 0;
+    if (hpAt === hero.hpAt && back === 0) {
       heroes[heroId] = hero;
     } else {
-      heroes[heroId] = { ...hero, hpAt };
+      heroes[heroId] = { ...hero, hpAt, ...(remedy && { remedy: { ...remedy, from: remedy.from - back, to: remedy.to - back } }) };
       heroesChanged = true;
     }
   }

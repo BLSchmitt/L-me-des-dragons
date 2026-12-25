@@ -15,6 +15,7 @@ import {
   estimateChance,
   formatDuration,
   isCheating,
+  isRepeatable,
   missionStatus,
   newGame,
   startMission,
@@ -23,8 +24,8 @@ import {
   validateContent,
   xpForLevel,
 } from "../game/engine";
-import { GameContent, GameState, MissionDef, MissionInstance, MissionResult } from "../game/types";
-import { STORY_FIXTURE, storyStart, storyTeam } from "./__fixtures__/storyContent";
+import { GameContent, GameState, MissionDef, MissionInstance, MissionResult, Stat } from "../game/types";
+import { STORY_FIXTURE, storyStart, storySworn, storyTeam } from "./__fixtures__/storyContent";
 import {
   CHRONICLE_CATEGORY_LABELS,
   GAME_TITLE,
@@ -44,14 +45,17 @@ import {
   contractList,
   contractSpokenLabel,
   countLabel,
+  demandText,
   describeLock,
   duplicateItemLine,
+  endsMission,
   gainedItemView,
   hasItemReward,
   hasUnreadChronicle,
   heroLabel,
   heroReserve,
   instanceRemainingMs,
+  lockOathId,
   lockReason,
   lockedContractSpokenLabel,
   mainHeroId,
@@ -78,7 +82,6 @@ import {
   statsText,
   storySubtitle,
   tabBadges,
-  tileRows,
   unlockLines,
   woundedLine,
   xpRatio,
@@ -228,6 +231,17 @@ describe("describeLock", () => {
 
   it("chapitre : l'étape précédente de l'arc, citée par son nom", () => {
     expect(describeLock(FIXTURE, fresh, FIXTURE.missions.h2)).toBe(`Pour continuer${NBSP}: réussir «${NBSP}Étape 1${NBSP}».`);
+  });
+
+  it("chapitre lointain : dit par son numéro, jamais par son titre", () => {
+    const state = newGame(realContent);
+    const far = realContent.arcs.flatMap((arc) => arc.missionIds.slice(2)).map((id) => realContent.missions[id].name);
+    expect(far.length).toBeGreaterThan(0);
+    const locks = Object.values(realContent.missions).map((mission) => describeLock(realContent, state, mission) ?? "");
+    for (const lock of locks) for (const name of far) expect(lock).not.toContain(`«${NBSP}${name}${NBSP}»`);
+    const [, second, third, fourth] = realContent.arcs[0].missionIds.map((id) => realContent.missions[id]);
+    expect(describeLock(realContent, state, third)).toBe(`Pour continuer${NBSP}: réussir «${NBSP}${second.name}${NBSP}».`);
+    expect(describeLock(realContent, state, fourth)).toBe(`Pour continuer${NBSP}: réussir le chapitre${NBSP}3.`);
   });
 
   it("chapitre : étape précédente réussie, il reste la condition propre à la mission (niveau du héros)", () => {
@@ -444,7 +458,7 @@ describe("contenu d'essai des écrans", () => {
   it("couvre les cas des écrans : sans verrou, verrouillée, sans lieu, à objet, propre à un héros, rencontre, chapitres", () => {
     const missions = Object.values(S.missions);
     const ids = (keep: (mission: MissionDef) => boolean) => missions.filter(keep).map((m) => m.id);
-    expect(ids((m) => m.kind === "histoire")).toEqual(["h_un", "h_deux"]);
+    expect(ids((m) => m.kind === "histoire")).toEqual(["h_un", "h_deux", "h_trois"]);
     expect(ids((m) => m.kind === "contrat" && m.locationId === undefined)).toContain("c_sans_lieu");
     expect(ids((m) => m.itemReward !== undefined)).toEqual(["c_plaine", "c_tour"]);
     expect(ids((m) => m.kind === "contrat" && m.requires !== undefined)).toEqual(["c_verrou"]);
@@ -778,7 +792,8 @@ describe("missions — lieu, objet, libellés lus", () => {
   it("ce qu'une carte montre : toutes les caractéristiques possibles, et une seule approche", () => {
     // À la dure : Force, 15 s, 14 pièces. En douceur : Agilité, 1 min, un objet bleu ; c'est la plus sûre.
     expect(missionOffer(S, fresh, S.missions.c_premier, T0)).toMatchObject({
-      stats: ["force", "agilite"],
+      demands: [[{ stat: "force", share: 1 }], [{ stat: "agilite", share: 1 }]],
+      demand: [{ stat: "agilite", share: 1 }], // celle de l'approche montrée
       approach: { id: "doux" },
       chest: "bleu",
       duration: `1${NBSP}min`,
@@ -789,7 +804,7 @@ describe("missions — lieu, objet, libellés lus", () => {
     if (!away.ok) throw new Error(away.error);
     expect(missionOffer(S, away.state, S.missions.c_premier, T0)).toMatchObject({ approach: { id: "dur" }, chest: "bleu", duration: `15${NBSP}s` });
     const plain = missionOffer(S, fresh, S.missions.c_gue, T0);
-    expect(plain).toMatchObject({ stats: ["force"], approach: null, chest: "vert", duration: `1${NBSP}min`, spokenDuration: `1${NBSP}minute` });
+    expect(plain).toMatchObject({ demands: [[{ stat: "force", share: 1 }]], demand: [{ stat: "force", share: 1 }], approach: null, chest: "vert", duration: `1${NBSP}min`, spokenDuration: `1${NBSP}minute` });
     expect(missionOffer(S, fresh, S.missions.c_gue, T0, 0.1).duration).toBe(`6${NBSP}s`);
   });
 
@@ -801,7 +816,7 @@ describe("missions — lieu, objet, libellés lus", () => {
     );
     // deux approches : 9 / (9 + 8 − 5) = 75 %, et la durée et les récompenses sont celles de cette approche
     expect(contractSpokenLabel(S, fresh, S.missions.c_premier, T0)).toBe(
-      `Le premier contrat. Mission secondaire. Niveau${NBSP}1. À répétition. Lieu${NBSP}: Le lieu de départ. Demande${NBSP}: Force ou Agilité. ` +
+      `Le premier contrat. Mission secondaire. Niveau${NBSP}1. À répétition. Lieu${NBSP}: Le lieu de départ. Demande${NBSP}: Force, ou Agilité. ` +
         `Approche${NBSP}: En douceur. Durée${NBSP}: 1${NBSP}minute. Récompenses${NBSP}: 25${NBSP}XP, 5${NBSP}pièces d'or, un objet. Meilleure chance${NBSP}: 75${NBSP}%, Favorable.`,
     );
     // un chapitre ne dit pas « une seule fois » : cela va de soi
@@ -837,6 +852,61 @@ describe("missions — lieu, objet, libellés lus", () => {
     );
     // phrase de repli si le moteur ne donne pas de condition (cas limite)
     expect(lockReason(S, fresh, S.missions.c_sans_lieu)).toBe(START_ERROR_TEXT.locked);
+  });
+});
+
+describe("un chapitre qui attend un serment", () => {
+  const last = S.missions.h_trois;
+
+  it("dit lequel, et sait y mener ; plus rien une fois le serment prononcé", () => {
+    const waiting = storySworn(null);
+    expect(describeLock(S, waiting, last)).toBe(`Pour continuer${NBSP}: prononcer le serment «${NBSP}Le serment d'essai${NBSP}».`);
+    expect(lockOathId(S, waiting, last)).toBe("essai");
+    for (const option of ["roc", "vent"] as const) {
+      expect(describeLock(S, storySworn(option), last)).toBeNull();
+      expect(lockOathId(S, storySworn(option), last)).toBeNull();
+    }
+  });
+
+  it("tant que le chapitre du serment n'est pas réussi, c'est lui qu'il faut réussir : aucun serment à ouvrir", () => {
+    const early = withSuccess(storyTeam(), "h_un");
+    expect(describeLock(S, early, last)).toContain("réussir");
+    expect(lockOathId(S, early, last)).toBeNull();
+    // un autre verrou n'est pas un serment, et la triche n'en a pas
+    expect(lockOathId(S, storyTeam(), S.missions.c_verrou)).toBeNull();
+    expect(lockOathId(S, { ...storySworn(null), flags: { [CHEAT_FLAG]: "1" } }, last)).toBeNull();
+  });
+});
+
+describe("ce qu'une mission demande", () => {
+  const last = S.missions.h_trois;
+
+  it("en toutes lettres", () => {
+    expect(demandText([{ stat: "force", share: 1 }])).toBe("Force");
+    expect(demandText([{ stat: "agilite", share: 0.7 }, { stat: "force", share: 0.3 }])).toBe(`Agilité 70${NBSP}% et Force 30${NBSP}%`);
+  });
+
+  it("l'approche d'une voie n'est comptée que pour le héros qui la suit", () => {
+    const demands = (state: GameState) => missionOffer(S, state, last, T0).demands.map(demandText);
+    const open = [`Force 70${NBSP}% et Agilité 30${NBSP}%`, `Agilité 70${NBSP}% et Force 30${NBSP}%`];
+    expect(demands(storySworn("roc"))).toEqual(open);
+    expect(demands(storySworn("vent"))).toEqual([...open, "Magie"]);
+    expect(contractSpokenLabel(S, storySworn("roc"), last, T0)).toContain(`Demande${NBSP}: ${open.join(", ou ")}. `);
+  });
+
+  it("la meilleure équipe se choisit sur les deux caractéristiques", () => {
+    // Force 70 %, Agilité 30 % : B (8 et 9) passe devant A quand la seconde pèse assez.
+    const mission = { ...S.missions.c_gue, heroSlots: 1, stat: "force" as const, second: { stat: "agilite" as const, share: 0.5 } };
+    const alone = (m: MissionDef) => bestTeam(S, storyTeam(), m, ["h_a", "h_b"]).heroIds;
+    expect(alone({ ...S.missions.c_gue, heroSlots: 1 })).toEqual(["h_a"]);
+    expect(alone(mission)).toEqual(["h_b"]);
+  });
+
+  it("indice d'une approche : rien n'est dit du risque dès que la demande change, même par la seconde", () => {
+    const [front, shadow] = last.choice!.options;
+    expect(optionHint(last, { ...front, difficultyModifier: -6 })).toEqual({ hint: "Plus sûr", tone: "safer" });
+    expect(optionHint(last, { ...shadow, difficultyModifier: -6 }).tone).toBe("neutral");
+    expect(optionHint(last, { ...front, second: { stat: "magie", share: 0.3 }, difficultyModifier: -6 }).tone).toBe("neutral");
   });
 });
 
@@ -889,7 +959,10 @@ describe("rangement de l'onglet Missions", () => {
     const first = withSuccess(storyTeam(), "h_un");
     expect(shape(first).main).toEqual(["h_deux"]);
     expect(missionStatus(S, first, "h_deux")).toBe("locked"); // il faut encore un niveau
-    expect(shape(withSuccess(first, "h_deux")).main).toEqual([]);
+    const second = withSuccess(first, "h_deux");
+    expect(shape(second).main).toEqual(["h_trois"]);
+    expect(missionStatus(S, second, "h_trois")).toBe("locked"); // il attend un serment
+    expect(shape(withSuccess(second, "h_trois")).main).toEqual([]);
     // le récit d'un héros absent n'est pas annoncé
     const { h_a: _absent, ...others } = storyTeam().heroes;
     expect(shape({ ...storyTeam(), heroes: others }).main).toEqual([]);
@@ -919,11 +992,6 @@ describe("rangement de l'onglet Missions", () => {
     expect(ids(list.open)).toEqual(["c_premier", "c_plaine", "c_tour", "c_gue", "c_sans_lieu", "c_rencontre_b", "c_rencontre_c"]);
     expect(ids(list.locked)).toEqual(["c_verrou"]);
   });
-
-  it("tuiles des héros : une rangée jusqu'à quatre, deux au-delà, jamais plus de quatre de front", () => {
-    const rows = (count: number) => tileRows(Array.from({ length: count }, (_, i) => i)).map((row) => row.length);
-    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(rows)).toEqual([[], [1], [2], [3], [4], [3, 2], [3, 3], [4, 3], [4, 4]]);
-  });
 });
 
 describe("résultat — objet gagné, objet déjà obtenu, section « Débloqué »", () => {
@@ -937,20 +1005,20 @@ describe("résultat — objet gagné, objet déjà obtenu, section « Débloqué
     expect(unlockLines(S, first.result.unlocked)).toEqual([
       { key: "chronicle:lieu_plaine", kind: "chronicle", text: `Nouvelle chronique${NBSP}: La plaine d'essai` },
     ]);
-    expect(gainedItemView(S, first.state, "h_a", "bijou_plaine")).toEqual({
+    expect(gainedItemView(S, first.state, ["h_a"], "bijou_plaine")).toEqual({
       itemId: "bijou_plaine",
       name: "Bijou des plaines",
       slot: "trinket",
       detail: `Bijou · +3${NBSP}Force`,
       spoken: `Objet gagné${NBSP}: Bijou des plaines, Bijou · +3${NBSP}Force`,
-      canEquip: true,
+      wearerId: "h_a",
       equipped: false,
       buttonLabel: "Équiper",
       buttonSpoken: "Équiper Bijou des plaines",
     });
     const equipped = equipItem(S, first.state, "h_a", "bijou_plaine");
-    expect(gainedItemView(S, equipped, "h_a", "bijou_plaine")).toMatchObject({
-      canEquip: true,
+    expect(gainedItemView(S, equipped, ["h_a"], "bijou_plaine")).toMatchObject({
+      wearerId: "h_a",
       equipped: true,
       buttonLabel: "Équipé",
       buttonSpoken: "Bijou des plaines, objet équipé",
@@ -994,11 +1062,11 @@ describe("résultat — objet gagné, objet déjà obtenu, section « Débloqué
   it("un seul exemplaire pour l'équipe : gagné par l'un, un autre peut l'équiper ; une fois porté, il n'est plus proposé", () => {
     const won = playStory(fresh, "c_plaine", "h_a", null, 0).state;
     const reserve = (state: GameState, heroId: string) => heroReserve(S, state, heroId).map((item) => item.id);
-    expect(gainedItemView(S, won, "h_b", "bijou_plaine")).toMatchObject({ canEquip: true, equipped: false });
+    expect(gainedItemView(S, won, ["h_b"], "bijou_plaine")).toMatchObject({ wearerId: "h_b", equipped: false });
     expect([reserve(won, "h_a"), reserve(won, "h_b")]).toEqual([["bijou_plaine"], ["bijou_plaine"]]);
     const worn = equipItem(S, won, "h_b", "bijou_plaine");
-    expect(gainedItemView(S, worn, "h_b", "bijou_plaine")).toMatchObject({ canEquip: true, equipped: true });
-    expect(gainedItemView(S, worn, "h_a", "bijou_plaine")).toMatchObject({ canEquip: false, equipped: false });
+    expect(gainedItemView(S, worn, ["h_b"], "bijou_plaine")).toMatchObject({ wearerId: "h_b", equipped: true });
+    expect(gainedItemView(S, worn, ["h_a"], "bijou_plaine")).toMatchObject({ wearerId: null, equipped: false });
     expect([reserve(worn, "h_a"), reserve(worn, "h_b"), reserve(worn, "inconnu")]).toEqual([[], [], []]);
   });
 
@@ -1009,10 +1077,51 @@ describe("résultat — objet gagné, objet déjà obtenu, section « Débloqué
       heroes: { ...fresh.heroes, h_a: { ...fresh.heroes.h_a, equipped: {} } },
     };
     const team = ["h_a", "h_b", "h_c"];
-    expect(team.map((id) => gainedItemView(S, bare, id, "arme_a")?.canEquip)).toEqual([true, false, false]);
+    expect(team.map((id) => gainedItemView(S, bare, [id], "arme_a")?.wearerId)).toEqual(["h_a", null, null]);
     expect(heroReserve(S, bare, "h_a").map((item) => item.id)).toEqual(["arme_tour", "arme_a", "bijou_plaine"]);
     expect(heroReserve(S, bare, "h_b").map((item) => item.id)).toEqual(["arme_tour", "bijou_plaine"]);
-    expect(gainedItemView(S, bare, "h_b", "arme_tour")?.detail).toBe(`Arme · +3${NBSP}Agilité · +1${NBSP}Force`);
+    expect(gainedItemView(S, bare, ["h_b"], "arme_tour")?.detail).toBe(`Arme · +3${NBSP}Agilité · +1${NBSP}Force`);
+  });
+
+  it("à plusieurs : l'objet va à qui y gagne le plus, quel que soit le chef, et le bouton dit à qui", () => {
+    const state: GameState = { ...fresh, inventory: { ...fresh.inventory, bijou_plaine: 1, plume: 1 } };
+    const more: GameContent = { ...S, items: { ...S.items, plume: { ...S.items.bijou_plaine, id: "plume", stats: { agilite: 3 } } } };
+    for (const team of [["h_a", "h_b"], ["h_b", "h_a"]]) {
+      expect(gainedItemView(more, state, team, "bijou_plaine")?.wearerId).toBe("h_a"); // le plus fort en Force
+      expect(gainedItemView(more, state, team, "plume")?.wearerId).toBe("h_b"); // la plus forte en Agilité
+    }
+    const who = "la Héroïne B";
+    expect(gainedItemView(more, state, ["h_a", "h_b"], "plume")).toMatchObject({
+      buttonLabel: `Équiper ${who}`,
+      buttonSpoken: `Équiper Bijou des plaines, ${who}`,
+    });
+    const worn = equipItem(more, state, "h_b", "plume");
+    expect(gainedItemView(more, worn, ["h_a", "h_b"], "plume")).toMatchObject({
+      wearerId: "h_b",
+      equipped: true,
+      buttonLabel: `Porté par ${who}`,
+      buttonSpoken: `Bijou des plaines, objet équipé, ${who}`,
+    });
+  });
+
+  it("jamais proposé à qui y perdrait : un échange doit gagner sans rien retirer", () => {
+    const weapon = (id: string, stats: Partial<Record<Stat, number>>) => ({ ...S.items.arme_tour, id, stats });
+    const more: GameContent = { ...S, items: { ...S.items, moins: weapon("moins", { force: 1 }), pareil: weapon("pareil", { force: 2 }), plus: weapon("plus", { force: 3 }) } };
+    const state: GameState = { ...fresh, inventory: { ...fresh.inventory, arme_tour: 1, moins: 1, pareil: 1, plus: 1 } };
+    expect(state.heroes.h_a.equipped.weapon).toBe("arme_a");
+    // arme_tour : +3 Agilité, mais −1 Force
+    expect(["arme_tour", "moins", "pareil", "plus"].map((id) => gainedItemView(more, state, ["h_a"], id)?.wearerId)).toEqual([null, null, null, "h_a"]);
+  });
+
+  it("réussie et unique : la mission est finie ; échouée, répétable ou inconnue : non", () => {
+    const { result } = playStory(fresh, "c_plaine", "h_a", null, 0);
+    const repeatable = Object.values(realContent.missions).find((mission) => isRepeatable(mission));
+    const unique = Object.values(realContent.missions).find((mission) => !isRepeatable(mission));
+    if (repeatable === undefined || unique === undefined) throw new Error("contenu réel sans mission répétable ou unique");
+    expect(endsMission(realContent, { ...result, missionId: unique.id })).toBe(true);
+    expect(endsMission(realContent, { ...result, missionId: unique.id, success: false })).toBe(false);
+    expect(endsMission(realContent, { ...result, missionId: repeatable.id })).toBe(false);
+    expect(endsMission(realContent, { ...result, missionId: "inconnue" })).toBe(false);
   });
 
   it("échec : ni objet, ni « déjà obtenu », ni chronique", () => {
@@ -1052,9 +1161,9 @@ describe("résultat — objet gagné, objet déjà obtenu, section « Débloqué
 
   it("objet disparu du contenu, héros inconnu : pas de ligne, pas de bouton", () => {
     const first = playStory(fresh, "c_plaine", "h_a", null, 0);
-    expect(gainedItemView(S, first.state, "h_a", "disparu")).toBeNull();
-    expect(gainedItemView(S, first.state, "inconnu", "bijou_plaine")).toMatchObject({ canEquip: false, equipped: false });
-    expect(gainedItemView(S, fresh, "h_b", "bijou_plaine")).toMatchObject({ canEquip: false }); // pas dans l'inventaire commun
+    expect(gainedItemView(S, first.state, ["h_a"], "disparu")).toBeNull();
+    expect(gainedItemView(S, first.state, ["inconnu"], "bijou_plaine")).toMatchObject({ wearerId: null, equipped: false });
+    expect(gainedItemView(S, fresh, ["h_b"], "bijou_plaine")).toMatchObject({ wearerId: null }); // pas dans l'inventaire commun
     expect(duplicateItemLine(S, { ...first.result, duplicateItem: "disparu" })).toBeNull();
   });
 });

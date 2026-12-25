@@ -1,5 +1,6 @@
 // Tests du moteur sur le CONTENU D'ESSAI (voir __fixtures__/content.ts) : aucune valeur du contenu réel.
 import { cloneContent, FIXTURE, newTeam, withRules } from "./__fixtures__/content";
+import { reconcileClock } from "./clock";
 import {
   JOURNAL_MAX,
   capJournal,
@@ -12,6 +13,7 @@ import {
   missionDifficulty,
   missionDurationMs,
   startMission,
+  teamBreakdown,
   tickMissions,
 } from "./missions";
 import { equipItem, heroHp, heroReadyAt } from "./progression";
@@ -299,6 +301,20 @@ describe("A2 — refuser n'est jamais définitif", () => {
     expect(statsOf(state, "c_choix")).toEqual({ successes: 1, failures: 0, declines: 3 });
   });
 
+  it("une approche peut valoir plusieurs réussites (deux autels en une nuit), jamais plusieurs échecs", () => {
+    const { choice, ...mission } = C.missions.c_choix;
+    const options = choice!.options.map((o) => (o.decline ? o : { ...o, tally: 2 }));
+    const twice: GameContent = { ...C, missions: { ...C.missions, c_choix: { ...mission, choice: { ...choice!, options } } } };
+    const after = (roll: number) => {
+      const started = startMission(twice, newTeam(C), "c_choix", "h_a", "doux", 0, () => roll);
+      if (!started.ok) throw new Error(started.error);
+      const { endTime, id } = started.instance;
+      return statsOf(collectMission(twice, tickMissions(started.state, endTime), id, endTime).state, "c_choix");
+    };
+    expect(after(0)).toEqual({ successes: 2, failures: 0, declines: 0 });
+    expect(after(0.999999)).toEqual({ successes: 0, failures: 1, declines: 0 });
+  });
+
   it("refuser une mission d'histoire ne la clôt pas et ne débloque pas la suite", () => {
     let state = newTeam(C);
     state = play(state, "h1", "h_a", null).state;
@@ -554,7 +570,39 @@ describe("points de vie : un héros blessé ne part pas", () => {
     expect(heroHp(C, started.state, "h_b", at + 29_999)).toBe(4);
     const late = at + 30_000 + 24_000; // collectée 24 s après le retour : +2 PV
     const collected = collectMission(C, tickMissions(started.state, late), started.instance.id, late);
-    expect(collected.state.heroes.h_b).toMatchObject({ hp: 6, hpAt: late });
+    expect(collected.state.heroes.h_b).toMatchObject({ hp: 4, hpAt: at + 30_000 });
+    expect(heroHp(C, collected.state, "h_b", late)).toBe(6);
+  });
+
+  it("la blessure date du retour : ouvrir le coffre plus tard ne coûte pas plus cher, et n'annule pas le repos", () => {
+    const harsh = withRules({ heroHpLossOnFailure: 0.6 }); // 6 points sur 10
+    const rested = newTeam(harsh);
+    const HOUR = 3_600_000;
+    for (const [hp, lost] of [[10, 6], [7, 6], [5, 5], [4, 4]]) {
+      const state = { ...rested, heroes: { ...rested.heroes, h_b: { ...rested.heroes.h_b, hp, hpAt: 1000 } } };
+      const [risk] = teamBreakdown(harsh, state, "c_simple", "h_b", null, 1000).hpRisk;
+      const started = start(state, "c_simple", "h_b", null, 1000, LOSE, harsh);
+      const end = started.instance.endTime;
+      const open = (at: number) => collectMission(harsh, tickMissions(started.state, at), started.instance.id, at);
+      const prompt = open(end).state;
+      for (const wait of [0, 12_000, 60_000, 8 * HOUR]) {
+        const { state: after, result } = open(end + wait);
+        expect(result!.heroes[0]).toMatchObject({ hpLost: lost, hpAfter: hp - lost });
+        expect(risk.onFailure).toBe(lost); // ce qui était annoncé au départ
+        expect(after.heroes.h_b).toEqual(prompt.heroes.h_b); // l'heure d'ouverture n'y change rien
+        expect(checkInvariants(harsh, after)).toEqual([]);
+      }
+      expect(heroHp(harsh, open(end + 8 * HOUR).state, "h_b", end + 8 * HOUR)).toBe(10); // huit heures de repos : guéri
+    }
+  });
+
+  it("la blessure date du retour, même si l'horloge a reculé avant l'ouverture du coffre", () => {
+    const started = start(newTeam(C), "c_simple", "h_b", null, 100_000_000, LOSE);
+    const seen = started.instance.endTime + 36_000; // 3 points de repos
+    const now = seen - 50_000_000;
+    const { state, result } = collectMission(C, reconcileClock(tickMissions(started.state, seen), seen, now), started.instance.id, now);
+    expect(result!.heroes[0]).toMatchObject({ hpLost: 3, hpAfter: 7 });
+    expect(heroHp(C, state, "h_b", now)).toBe(10);
   });
 
   it("au lancement, la récupération acquise au camp est inscrite dans l'état", () => {

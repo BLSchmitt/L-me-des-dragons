@@ -3,8 +3,11 @@
 // perd des effectifs, définitivement. Chaque type se débloque par une mission secondaire (`requires`) : les
 // fantassins d'abord (niveau 1), puis les archers (niveau 3), enfin les mages (niveau 5).
 // Un bataillon n'a pas de Meneur : dans une mission de Meneur, il sert avec sa meilleure caractéristique,
-// et c'est le héros le plus doué en Meneur qui le rend plus fort. Tout ici est une proposition de jeu
-// (voir src/data/invented.ts). Les ids sont des clés de sauvegarde : ne jamais les renommer.
+// et c'est le héros le plus doué en Meneur qui le rend plus fort.
+// Au niveau `troopHeroLevel` (src/data/balance.ts), le dernier survivant peut devenir un héros : l'un des
+// `veterans` du type (src/data/heroes.ts), chacun une seule fois.
+// Tout ici est une proposition de jeu (voir src/data/invented.ts). Les ids sont des clés de sauvegarde : ne
+// jamais les renommer.
 import { succeeded } from "../game/conditions";
 import { TroopTypeDef } from "../game/types";
 
@@ -20,6 +23,7 @@ export const TROOP_TYPES: TroopTypeDef[] = [
     startCap: 3,
     maxCap: 5,
     abilities: ["mur_de_boucliers"],
+    veterans: ["veteran_porte_etendard", "veteran_bouclier"],
     emblem: "🛡️",
     origin: { invente: "Bataillon de jeu du lot « Équipes » : 12 pièces, 10 fantassins, Force 6 et Agilité 1, limite de 3 bataillons (5 au plus), capacité « Mur de boucliers »." },
   },
@@ -34,6 +38,7 @@ export const TROOP_TYPES: TroopTypeDef[] = [
     startCap: 3,
     maxCap: 5,
     abilities: ["pisteurs"],
+    veterans: ["veteran_oeil_de_faucon", "veteran_braconnier"],
     emblem: "🏹",
     origin: { invente: "Bataillon de jeu du lot « Équipes » : 15 pièces, 10 archers, Agilité 5 et Force 2, limite de 3 bataillons (5 au plus), capacité « Pisteurs »." },
   },
@@ -48,6 +53,7 @@ export const TROOP_TYPES: TroopTypeDef[] = [
     startCap: 2,
     maxCap: 4,
     abilities: ["eclats"],
+    veterans: ["veteran_horlogere", "veteran_brumes"],
     emblem: "✨",
     origin: { invente: "Bataillon de jeu du lot « Équipes » : 25 pièces, 10 apprentis, Magie 7, limite de 2 bataillons (4 au plus), capacité « Éclats »." },
   },

@@ -18,6 +18,14 @@ export const SOUND_IDS = [
   "ready",
   "success",
   "failure",
+  // Scène de fin de mission, puis le verdict
+  "battle_enter",
+  "battle_force",
+  "battle_blade",
+  "battle_bolt",
+  "battle_banner",
+  "verdict_cross",
+  "verdict_triumph",
   // Coffres et récompenses
   "chest_shake",
   "chest_open_vert",

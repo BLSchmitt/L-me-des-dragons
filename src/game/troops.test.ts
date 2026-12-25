@@ -23,6 +23,7 @@ import {
   troopPower,
   troopStat,
   troopTotalXp,
+  troopXpForLevel,
   troopXpShare,
   troopsOfType,
   upgradeTroopCap,
@@ -247,11 +248,12 @@ describe("expérience des bataillons", () => {
     expect(troopXpShare(C, NaN)).toBe(0);
   });
 
-  it("mêmes paliers que les héros (xpPerLevel × niveau), jusqu'à troopMaxLevel où l'XP reste à 0", () => {
-    expect(addTroopXp(C, troop(), 49)).toMatchObject({ level: 1, xp: 49 });
-    expect(addTroopXp(C, troop(), 50)).toMatchObject({ level: 2, xp: 0 });
-    expect(addTroopXp(C, troop(), 149)).toMatchObject({ level: 2, xp: 99 });
-    expect(addTroopXp(C, troop(), 150)).toMatchObject({ level: 3, xp: 0 });
+  it("leurs propres paliers (troopXpPerLevel, puis troopXpRise de plus à chaque niveau), jusqu'à troopMaxLevel où l'XP reste à 0", () => {
+    expect([1, 2, 3].map((level) => troopXpForLevel(C, level))).toEqual([40, 100, 180]);
+    expect(addTroopXp(C, troop(), 39)).toMatchObject({ level: 1, xp: 39 });
+    expect(addTroopXp(C, troop(), 40)).toMatchObject({ level: 2, xp: 0 });
+    expect(addTroopXp(C, troop(), 139)).toMatchObject({ level: 2, xp: 99 });
+    expect(addTroopXp(C, troop(), 140)).toMatchObject({ level: 3, xp: 0 });
     expect(addTroopXp(C, troop(), 10_000)).toMatchObject({ level: 3, xp: 0 });
     expect(isTroopMaxLevel(C, 3)).toBe(true);
     expect(isTroopMaxLevel(C, 2)).toBe(false);
@@ -270,8 +272,8 @@ describe("expérience des bataillons", () => {
 
   it("XP cumulée depuis le niveau 1", () => {
     expect(troopTotalXp(C, troop({ xp: 12 }))).toBe(12);
-    expect(troopTotalXp(C, troop({ level: 2, xp: 10 }))).toBe(60);
-    expect(troopTotalXp(C, troop({ level: 3 }))).toBe(150);
+    expect(troopTotalXp(C, troop({ level: 2, xp: 10 }))).toBe(50);
+    expect(troopTotalXp(C, troop({ level: 3 }))).toBe(140);
   });
 });
 
@@ -336,11 +338,11 @@ describe("fusion de renfort", () => {
   });
 
   it("XP : moyenne des XP cumulées pondérée par les effectifs, arrondie au supérieur, reconvertie en niveau", () => {
-    // t1 : 4 hommes, niveau 2 + 10 XP (60 cumulées) ; t2 : 2 recrues (0) -> (60 × 4 + 0 × 2) / 6 = 40
+    // t1 : 4 hommes, niveau 2 + 10 XP (50 cumulées) ; t2 : 2 recrues (0) -> (50 × 4 + 0 × 2) / 6 = 33,33 -> 34 (arrondi au supérieur)
     const state = withTroops(troop({ id: "t1", count: 4, level: 2, xp: 10 }), troop({ id: "t2", count: 2 }));
-    expect(mergePreview(C, state, "t1", "t2")).toEqual({ id: "t1", typeId: "tr_a", count: 6, level: 1, xp: 40 });
-    // arrondi au supérieur : (60 × 1 + 0 × 2) / 3 = 20 ; (61 × 1 + 0 × 2) / 3 = 20,33 -> 21
-    expect(mergePreview(C, withTroops(troop({ id: "t1", count: 1, level: 2, xp: 11 }), troop({ id: "t2", count: 2 })), "t1", "t2")).toMatchObject({ level: 1, xp: 21 });
+    expect(mergePreview(C, state, "t1", "t2")).toEqual({ id: "t1", typeId: "tr_a", count: 6, level: 1, xp: 34 });
+    // compte rond : (51 × 1 + 0 × 2) / 3 = 17
+    expect(mergePreview(C, withTroops(troop({ id: "t1", count: 1, level: 2, xp: 11 }), troop({ id: "t2", count: 2 })), "t1", "t2")).toMatchObject({ level: 1, xp: 17 });
     // deux vétérans du même niveau le restent
     const veterans = withTroops(troop({ id: "t1", count: 3, level: 3 }), troop({ id: "t2", count: 2, level: 3 }));
     expect(mergePreview(C, veterans, "t1", "t2")).toEqual({ id: "t1", typeId: "tr_a", count: 5, level: 3, xp: 0 });

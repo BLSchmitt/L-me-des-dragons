@@ -6,16 +6,20 @@
 //   - à chaque étape l'état est valide, et un redémarrage le retrouve à l'identique, sans réparation.
 // Un « redémarrage » = de nouveaux stores sur le même stockage (même téléphone, mémoire neuve).
 import { content } from "../data";
+import type { GameState, PathId } from "../game/engine";
 import {
   canLaunch,
   checkInvariants,
   eligibleHeroes,
+  heroReadyAt,
   isArcComplete,
   isRepeatable,
-  launchOptions,
   missionStatus,
   needsStart,
+  optionsFor,
+  pathRanks,
   pendingEncounters,
+  pendingOaths,
   revealedChronicles,
   startingHeroes,
   unlockSnapshot,
@@ -49,11 +53,18 @@ function phone() {
 type Phone = ReturnType<typeof phone>;
 type App = Awaited<ReturnType<Phone["boot"]>>;
 
-/** Envoie un héros libre (le héros imposé s'il y en a un), attend, récupère. */
+/** Envoie un héros libre (le héros imposé s'il y en a un), après l'avoir laissé se reposer s'il le faut, attend, récupère. */
 function play(t: Phone, app: App, missionId: string): MissionResult {
   const mission = content.missions[missionId];
-  const [free] = eligibleHeroes(content, app.store.getState(), missionId, t.clock.now);
-  const optionId = launchOptions(mission)[0]?.id ?? null;
+  const able = () => eligibleHeroes(content, app.store.getState(), missionId, t.clock.now);
+  if (able().length === 0) {
+    const state = app.store.getState();
+    const resting = mission.requiredHeroId !== undefined ? [mission.requiredHeroId] : Object.keys(state.heroes);
+    t.clock.now = Math.max(t.clock.now, Math.min(...resting.map((id) => heroReadyAt(content, state, id))));
+    app.store.tick();
+  }
+  const [free] = able();
+  const optionId = optionsFor(content, app.store.getState(), mission)[0]?.id ?? null;
   const launched = app.store.launchMission(missionId, mission.requiredHeroId ?? free, optionId);
   if (!launched.ok) throw new Error(`lancement refusé (${missionId}) : ${launched.error}`);
   t.clock.now = launched.instance.endTime;
@@ -86,10 +97,11 @@ async function restart(t: Phone, app: App): Promise<App> {
 
 /**
  * Fait tout ce qui est ouvert et pas encore fait, dans l'ordre des données, jusqu'à ce qu'il n'y ait plus rien.
- * `recruits` : accueille chaque compagnon, ou les refuse tous.
+ * `recruits` : accueille chaque compagnon, ou les refuse tous. `oath(rang)` : le numéro du choix de son n-ième serment.
  */
-async function playEverything(t: Phone, first: App, recruits: boolean): Promise<App> {
+async function playEverything(t: Phone, first: App, recruits: boolean, oath: (index: number) => number): Promise<App> {
   let app = first;
+  let sworn = 0;
   for (let guard = 0; guard < 200; guard++) {
     const state = app.store.getState();
     const todo = Object.keys(content.missions).find((id) => canLaunch(content, state, id) && (state.stats[id]?.successes ?? 0) === 0);
@@ -102,10 +114,20 @@ async function playEverything(t: Phone, first: App, recruits: boolean): Promise<
       expect(app.store.getState().heroes[encounter.heroId] !== undefined).toBe(recruits);
       expect(app.store.resolveEncounter(encounter.heroId, option.id)).toEqual({ ok: false, error: "already_decided" });
     }
+    for (const pending of pendingOaths(content, app.store.getState())) {
+      expect(pending.mission.id).toBe(todo); // chaque serment s'ouvre à la réussite de SON chapitre
+      const option = pending.oath.options[oath(sworn) % pending.oath.options.length];
+      sworn += 1;
+      expect(app.store.swearOath(pending.oath.id, option.id)).toMatchObject({ ok: true, option: { id: option.id }, path: { def: { id: option.pathId } } });
+      expect(app.store.swearOath(pending.oath.id, option.id)).toEqual({ ok: false, error: "already_sworn" });
+    }
     app = await restart(t, app);
   }
   throw new Error("la partie n'avance plus");
 }
+
+/** Les rangs acquis dans chaque voie, du plus haut au plus bas. */
+const ranksOf = (state: GameState): number[] => Object.values<number>(pathRanks(content, state, HERO) as Record<PathId, number>).sort((a, b) => b - a);
 
 const companions = Object.values(content.heroes).filter((h) => h.role === "compagnon").map((h) => h.id);
 
@@ -120,7 +142,8 @@ async function begin(): Promise<{ t: Phone; app: App }> {
 describe("la partie entière (contenu réel, store pur)", () => {
   it("en accueillant tout le monde : toutes les missions, tous les chapitres, tous les compagnons, tous les bataillons", async () => {
     const { t, app: first } = await begin();
-    const app = await playEverything(t, first, true);
+    const app = await playEverything(t, first, true, () => 0); // toujours la même voie
+    expect(ranksOf(app.store.getState())[0]).toBe(Object.values(content.missions).filter((m) => m.oath?.heroId === HERO).length);
     const state = app.store.getState();
     for (const mission of Object.values(content.missions)) {
       expect([mission.id, state.stats[mission.id]?.successes ?? 0]).toEqual([mission.id, 1]);
@@ -133,7 +156,8 @@ describe("la partie entière (contenu réel, store pur)", () => {
 
   it("en refusant tout le monde : l'histoire va au bout quand même ; seules les missions des compagnons restent fermées", async () => {
     const { t, app: first } = await begin();
-    const app = await playEverything(t, first, false);
+    const app = await playEverything(t, first, false, (index) => index); // une voie différente à chaque serment
+    expect(ranksOf(app.store.getState())[0]).toBe(1);
     const state = app.store.getState();
     expect(Object.keys(state.heroes)).toEqual([HERO]);
     for (const arc of content.arcs) expect(isArcComplete(content, state, arc.id)).toBe(true);

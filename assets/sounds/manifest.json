@@ -54,6 +54,41 @@
     "pcm": "df1cba7935893fdf9cbf8b34b53035dc3f3a5f6d6a7f1d3a1c4e2b8bd31894d3",
     "mp3": "b50be64846f18f2519e0541b2a0f0a0836f9bd7f8e31015c9fc9d1c3f1815de8"
   },
+  "battle_enter": {
+    "ms": 700,
+    "pcm": "c3a966aed0747e289316604f20cb938d965944d489926ede2c873340e0613396",
+    "mp3": "586a6c477ae8da7efd26030bfb4fe5aab46adc51fbd0ea3a33cd335287e1f6cb"
+  },
+  "battle_force": {
+    "ms": 550,
+    "pcm": "7a083bec2c21e656399c0db22d867ac8a0e28b0ee63e5f89d679796b6eb31fc4",
+    "mp3": "cca2bd92a3351cb6ff5b286772348b5280208d0dfe8bf6dae5816f62e3a46575"
+  },
+  "battle_blade": {
+    "ms": 420,
+    "pcm": "d5fed9ec3381a20af60d939f5cd0ed8f64f8e30b8f9976e68ba133e5185b3d6e",
+    "mp3": "a8ca12612dd9aeebf43fb7174f539411e760cd941b0c131b9b9cd8b0b1417dcd"
+  },
+  "battle_bolt": {
+    "ms": 750,
+    "pcm": "a9bfb448ab08f6ce7515605513e7c4c475169dbf133a4a849be0cdbd64ebe21b",
+    "mp3": "edbe654e45880d94f9e42e552186823f60ec11c77c8aec2343a76aaae7e10021"
+  },
+  "battle_banner": {
+    "ms": 800,
+    "pcm": "af9c2aa8204588779d8e1aff2cd61b5c6f10e06ffaf4e83106e72007893c6109",
+    "mp3": "9e5c64d110917b3fa37f5ad554295d63ff86bf0e68adea1816c853f70583b91c"
+  },
+  "verdict_cross": {
+    "ms": 900,
+    "pcm": "cb7481ccaea7dee259d34bedaf509f667fccc55388619fc5ff197e66080aebae",
+    "mp3": "3820cc32d592acada36ca872f30cbc73291ceab11176532314104857cd8afc65"
+  },
+  "verdict_triumph": {
+    "ms": 1600,
+    "pcm": "60d0bda53011c0ee65796f0792774b7596cb4d35e4358a64c6c3b7726ab27bc0",
+    "mp3": "50c2ff5ae0a48c7c209b6d0e1e6d0305fa15e328969760f9c2fb9795f9f27a20"
+  },
   "chest_shake": {
     "ms": 500,
     "pcm": "3af26262fe5ca2e443024582faf6d33e361bdc2805c14fe843fc5fd2e534d35b",

@@ -1,8 +1,9 @@
-// Fiche d'un héros, sur une page : son nom, son niveau et ses points de vie, puis deux volets.
-//   - Équipement : le portrait entouré de ses emplacements, ses quatre caractéristiques, et l'inventaire
-//     COMMUN dans `HeroBag`, dessous. On glisse un objet sur le héros pour l'équiper, on le ramène dans
-//     l'inventaire pour le retirer ; un appui ouvre la feuille de l'objet, avec le même geste en bouton.
-//   - Progression : l'échelle des niveaux, avec ce que chacun apporte.
+// Fiche d'un héros, sur une page : son nom, son titre et son niveau, puis deux volets.
+//   - Équipement : le héros sort de son cadre, entouré de ses emplacements ; dessous sa vie et ses potions, ses
+//     quatre caractéristiques, et l'inventaire COMMUN dans `HeroBag`. On glisse un objet sur le héros pour
+//     l'équiper, on le ramène dans l'inventaire pour le retirer ; un appui ouvre la feuille de l'objet, avec le
+//     même geste en bouton. Un appui sur une potion la fait boire ; s'il n'en reste pas, il l'achète d'abord.
+//   - Progression : la marque de voie (ses serments), puis l'échelle des niveaux, avec ce que chacun apporte.
 import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 
@@ -11,41 +12,51 @@ import {
   Button,
   Draggable,
   DropZone,
-  HeroAvatar,
+  HeroCutout,
   HpBar,
+  Icon,
   ProgressBar,
   Sheet,
   Slot,
   StatRow,
   Token,
   useDragActive,
+  useHeroLook,
 } from "../components";
+import { HealDial } from "../components/HealDial";
+import { PathMark } from "../components/PathMark";
 import { StatMarks } from "../components/StatRow";
 import type { StatMark } from "../components/StatRow";
 import { content } from "../data";
-import { EQUIPMENT_SLOTS, activeInstanceOfHero, isMaxLevel, lookup, xpForLevel } from "../game/engine";
-import type { EquipmentSlot, HeroDef, HeroId, HeroState, ItemId } from "../game/engine";
+import { EQUIPMENT_SLOTS, activeInstanceOfHero, heroTitle, isMaxLevel, lookup, xpForLevel } from "../game/engine";
+import type { EquipmentSlot, HeroDef, HeroId, HeroState, ItemId, OathId } from "../game/engine";
+import { useToast } from "../nav";
 import { playSound, soundForSlot } from "../services/gameSound";
-import { equip, unequip, useGame, useNow } from "../state/store";
+import { buyConsumable, drinkPotion, equip, unequip, useGame, useNow } from "../state/store";
 import { border, color, radius, rarity as rarityLook, size, space } from "../theme";
 import {
   gainsText,
+  healErrorText,
   heroConditionView,
   heroItemRows,
   heroStatBars,
   itemDetail,
   leadershipLine,
   levelLadder,
+  pathView,
+  potionViews,
   signed,
   statSources,
 } from "./campView";
-import type { Gain, HeroCondition, HeroItemRow, LevelStep, NoteTone } from "./campView";
+import type { Gain, HeroCondition, HeroConditionView, HeroItemRow, LevelStep, NoteTone, PathView, PotionView } from "./campView";
 import { SLOT_LABELS, xpRatio } from "./shared";
 import { STAT_LOOK, statGains } from "./statView";
+import { emblemOf } from "./teamView";
 
 /** Couleur de la mention d'état d'un héros (jetons de l'onglet Héros, tuiles de l'Accueil). */
 export const CONDITION_COLOR: Record<HeroCondition, string> = {
   available: color.verd300,
+  healing: color.verd300,
   wounded: color.rust300,
   in_mission: color.brass300,
   returned: color.brass300,
@@ -59,10 +70,16 @@ const NOTE_COLOR: Record<NoteTone, string> = {
 };
 
 const GEAR_SLOT = 48;
-const GEAR_TOKEN = 42;
+const GEAR_TOKEN = size.touch;
 const BAG_TOKEN = 48;
-const PORTRAIT = 120;
+const POTION_TOKEN = 42;
+/** Ce que l'écran prend autour du portrait : colonne des héros, marges, et la moitié de deux emplacements. */
+const PORTRAIT_SIDES = 208;
 const LEVEL_DISC = 36;
+/** Sous cette largeur, les crans de la marque de voie se resserrent : son nom se lit en entier. */
+const NARROW_SCREEN = 360;
+/** Marge d'un emplacement, réservée à son halo : son cercle s'aligne sur le bord de la fiche. */
+const HALO = 8;
 /** Au-delà, l'inventaire passe sur deux rangées, si l'écran est assez haut pour garder la fiche entière. */
 const BAG_ROW_MAX = 6;
 const BAG_TWO_ROWS_HEIGHT = 820;
@@ -151,6 +168,146 @@ function GearSlot({ heroId, hero, slot, onOpen }: { heroId: HeroId; hero: HeroSt
   );
 }
 
+// ---------- Vie et potions ----------
+
+/** Une potion : ce qu'il en reste, ou son prix. Un appui la fait boire. */
+function PotionCircle({ potion, onDrink }: { potion: PotionView; onDrink: () => void }): React.JSX.Element {
+  // Sans or, le geste reste permis : c'est lui qui dit combien il manque.
+  const { tooDear } = potion;
+  const closed = potion.reason !== null && !tooDear;
+  return (
+    <Pressable
+      onPress={onDrink}
+      disabled={closed}
+      accessibilityRole="button"
+      accessibilityLabel={potion.spoken}
+      accessibilityState={{ disabled: closed }}
+      style={styles.potion}
+      testID={`potion-${potion.id}`}
+    >
+      <Token
+        emblem={emblemOf({ family: "consumable", id: potion.id })}
+        tone={color.verd300}
+        size={POTION_TOKEN}
+        dimmed={closed}
+        badge={potion.buys ? undefined : `×${potion.stock}`}
+      />
+      {potion.buys && (
+        <View style={[styles.price, closed && styles.priceOff]}>
+          <Icon name="coin" size={11} color={tooDear ? color.rust300 : color.brass300} />
+          <AppText variant="smallStrong" color={tooDear ? color.rust300 : color.brass300} style={[styles.tight, styles.tabular]}>
+            {potion.price}
+          </AppText>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+/** Ce qui se passe pour lui : une montre pendant un soin, un sablier sinon. Vide s'il n'a besoin de rien. */
+function CareLine({ view, now }: { view: HeroConditionView; now: number }): React.JSX.Element {
+  const text = view.hpNote ?? (view.condition === "available" ? "En pleine forme" : view.badge);
+  const calm = view.condition === "available";
+  return (
+    <View accessible accessibilityLabel={view.condition === "available" ? text : view.spoken} style={styles.careLine} testID="hero-care">
+      {view.remedy !== undefined ? (
+        <HealDial from={view.remedy.from} to={view.remedy.to} now={now} />
+      ) : (
+        !calm && <Icon name="clock" size={18} color={CONDITION_COLOR[view.condition]} />
+      )}
+      <AppText variant={calm ? "small" : "smallStrong"} color={calm ? color.parch300 : CONDITION_COLOR[view.condition]} style={[styles.tabular, styles.careText]}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
+// ---------- Marque de voie ----------
+
+function crans(view: PathView): React.ComponentProps<typeof PathMark>["crans"] {
+  return view.notches.map((notch) => ({
+    id: notch.oathId,
+    state: notch.state,
+    icon: notch.path === null ? undefined : STAT_LOOK[notch.path.stat].icon,
+    tone: notch.path === null ? undefined : STAT_LOOK[notch.path.stat].color,
+    strong: notch.path !== null && notch.path.id === view.dominant?.id,
+  }));
+}
+
+function PathButton({ view, onPress }: { view: PathView; onPress: () => void }): React.JSX.Element {
+  const narrow = useWindowDimensions().width < NARROW_SCREEN;
+  const waiting = view.pendingOathId !== null;
+  const { dominant } = view;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={view.spoken}
+      accessibilityHint={waiting ? "Ouvre le serment" : "Montre la voie et les serments"}
+      android_ripple={{ color: color.ripple }}
+      style={[styles.path, waiting && styles.pathWaiting]}
+      testID="path-mark"
+    >
+      <PathMark crans={crans(view)} size={narrow ? 24 : undefined} />
+      {/* La couleur de la voie est dans les crans : à même le décor, elle ne se lirait pas en petit. */}
+      <AppText variant="smallStrong" color={waiting ? color.brass300 : dominant === null ? color.parch300 : color.parch100} style={styles.flex} numberOfLines={3}>
+        {waiting ? "Un serment t'attend" : (dominant?.name ?? "Aucun serment")}
+      </AppText>
+      <Icon name="back" flip size={size.iconSmall} color={waiting ? color.brass300 : color.parch300} />
+    </Pressable>
+  );
+}
+
+/** La voie dominante, rang par rang, puis les serments prononcés. */
+function PathDetails({ view, name }: { view: PathView; name: string }): React.JSX.Element {
+  const { dominant } = view;
+  const said = view.notches.filter((notch) => notch.path !== null);
+  if (dominant === null) {
+    return <AppText variant="body">{`Certains chapitres finissent sur un choix. Chaque réponse pousse ${name} un peu plus loin sur une voie.`}</AppText>;
+  }
+  const tone = STAT_LOOK[dominant.stat].color;
+  return (
+    <>
+      {dominant.ranks.map((rank) => (
+        <View key={rank.rank} style={[styles.rank, !rank.reached && styles.stepFar]}>
+          <View style={[styles.rankDisc, rank.reached && { borderColor: tone, backgroundColor: tone }]}>
+            <AppText variant="smallStrong" color={rank.reached ? color.ink900 : color.parch300} style={styles.tight}>
+              {rank.rank}
+            </AppText>
+          </View>
+          <View style={styles.flex}>
+            <StatMarks marks={gainMarks(rank.gains)} accessibilityLabel={gainsText(rank.gains)} style={styles.left} />
+            {rank.ability !== null && (
+              <>
+                <AppText variant="smallStrong" color={color.verd300}>
+                  {rank.ability.name}
+                </AppText>
+                <AppText variant="small" color={color.parch300}>
+                  {rank.ability.effect}
+                </AppText>
+              </>
+            )}
+          </View>
+        </View>
+      ))}
+      <View style={styles.rule} />
+      {said.map(({ oathId, title, choice, description, path }) => (
+        <View key={oathId} style={styles.rank}>
+          <View style={[styles.rankDisc, path !== null && { borderColor: STAT_LOOK[path.stat].color }]}>
+            {path !== null && <Icon name={STAT_LOOK[path.stat].icon} size={size.iconSmall} color={STAT_LOOK[path.stat].color} />}
+          </View>
+          <View style={styles.flex}>
+            <AppText variant="small" color={color.parch300}>
+              {title}
+            </AppText>
+            <AppText variant="body">{description ?? choice ?? ""}</AppText>
+          </View>
+        </View>
+      ))}
+    </>
+  );
+}
+
 // ---------- Échelle des niveaux ----------
 
 function LadderRow({ step, last, onOpen }: { step: LevelStep; last: boolean; onOpen: () => void }): React.JSX.Element {
@@ -177,7 +334,7 @@ function LadderRow({ step, last, onOpen }: { step: LevelStep; last: boolean; onO
       </View>
       <View style={[styles.stepBody, !lit && !step.next && styles.stepFar]}>
         {names !== "" && (
-          <AppText variant="smallStrong" color={color.verd300} numberOfLines={1}>
+          <AppText variant="smallStrong" color={color.verd300} numberOfLines={2}>
             {names}
           </AppText>
         )}
@@ -214,14 +371,19 @@ export interface HeroPanelProps {
   onPane: (pane: HeroPane) => void;
   /** « Ouvrir le coffre » d'une mission terminée. */
   onCollect: (instanceId: string) => void;
+  /** Un serment attend : on va le prononcer. */
+  onOath: (oathId: OathId) => void;
 }
 
-type Panel = { kind: "worn"; slot: EquipmentSlot } | { kind: "stats" } | { kind: "level"; level: number };
+type Panel = { kind: "worn"; slot: EquipmentSlot } | { kind: "stats" } | { kind: "level"; level: number } | { kind: "path" };
 
 /** À monter avec `key={def.id}` : la feuille ouverte est propre à un héros. */
-export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps): React.JSX.Element {
+export function HeroPanel({ def, hero, pane, onPane, onCollect, onOath }: HeroPanelProps): React.JSX.Element {
   const game = useGame();
   const now = useNow();
+  const look = useHeroLook(def.id);
+  const toast = useToast();
+  const { width, height } = useWindowDimensions();
   const [panel, setPanel] = useState<Panel | null>(null);
   const openPanel = (next: Panel): void => {
     playSound("sheet_open");
@@ -236,7 +398,23 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
   const ladder = pane === "growth" ? levelLadder(content, game, def.id) : [];
   const worn = panel?.kind === "worn" ? lookup(content.items, hero.equipped[panel.slot]) : undefined;
   const step = panel?.kind === "level" ? ladder.find((s) => s.level === panel.level) : undefined;
+  const title = heroTitle(content, game, def.id);
+  const path = pathView(content, game, def.id);
+  // Grand, sans pousser les caractéristiques hors de l'écran ; sur un écran étroit, il laisse la place aux objets.
+  const portrait = Math.round(Math.max(104, Math.min(width - PORTRAIT_SIDES, height * 0.2, 184)));
   const open = (slot: EquipmentSlot) => () => openPanel({ kind: "worn", slot });
+  const openPath = (): void => {
+    if (path === null) return;
+    if (path.pendingOathId === null) return openPanel({ kind: "path" });
+    onOath(path.pendingOathId);
+  };
+  /** Un seul geste : la potion du stock, ou celle qu'on achète à l'instant. */
+  const drink = (potion: PotionView): void => {
+    const bought = potion.buys ? buyConsumable(potion.id) : null;
+    const outcome = bought !== null && !bought.ok ? bought : drinkPotion(def.id, potion.id);
+    playSound(outcome.ok ? "consumable" : "deny");
+    if (!outcome.ok) toast.show(healErrorText(content, game, potion.id, outcome.error));
+  };
   const show = (next: HeroPane): void => {
     if (next === pane) return;
     playSound("tap");
@@ -250,40 +428,19 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
           {def.name}
         </AppText>
         <AppText variant="small" color={color.parch300} align="center">
-          {def.title}
+          {title}
         </AppText>
       </View>
 
-      <View style={styles.bars}>
-        <View style={styles.bar}>
-          <AppText variant="smallStrong" style={styles.barLabel}>{`Niv.\u00A0${hero.level}`}</AppText>
-          <View style={styles.flex}>
-            <ProgressBar tone="xp" color={color.brass500} value={xpRatio(content, hero.level, hero.xp)} accessibilityLabel="Expérience" />
-          </View>
-          <AppText variant="small" color={color.parch300} align="right" style={[styles.tabular, styles.barValue]}>
-            {maxed ? "Max" : `${hero.xp}/${xpForLevel(content, hero.level)}`}
-          </AppText>
+      <View style={styles.bar}>
+        <AppText variant="smallStrong">{`Niv.\u00A0${hero.level}`}</AppText>
+        <View style={styles.flex}>
+          <ProgressBar tone="xp" color={color.brass500} value={xpRatio(content, hero.level, hero.xp)} accessibilityLabel="Expérience" />
         </View>
-        <View style={styles.bar}>
-          <AppText variant="smallStrong" style={styles.barLabel}>
-            PV
-          </AppText>
-          <HpBar value={condition.hp} max={condition.maxHp} style={styles.flex} />
-          <AppText variant="small" color={color.parch300} align="right" style={[styles.tabular, styles.barValue]}>
-            {`${condition.hp}/${condition.maxHp}`}
-          </AppText>
-        </View>
+        <AppText variant="small" color={color.parch300} align="right" style={styles.tabular}>
+          {maxed ? "Max" : `${hero.xp}/${xpForLevel(content, hero.level)}`}
+        </AppText>
       </View>
-
-      {instance !== undefined && instance.status === "ready" ? (
-        <Button label="Ouvrir le coffre" onPress={() => onCollect(instance.id)} testID="hero-collect" />
-      ) : (
-        condition.condition !== "available" && (
-          <AppText variant="smallStrong" color={CONDITION_COLOR[condition.condition]} align="center" style={styles.tabular}>
-            {condition.hpNote ?? condition.badge}
-          </AppText>
-        )
-      )}
 
       <View accessibilityRole="tablist" style={styles.tabs}>
         {PANES.map((tab) => (
@@ -291,6 +448,7 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
             key={tab.pane}
             onPress={() => show(tab.pane)}
             accessibilityRole="tab"
+            accessibilityLabel={tab.pane === "growth" && path !== null && path.pendingOathId !== null ? `${tab.label}, un serment t'attend` : tab.label}
             accessibilityState={{ selected: tab.pane === pane }}
             style={[styles.tab, tab.pane === pane && styles.tabOn]}
             testID={`pane-${tab.pane}`}
@@ -298,6 +456,7 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
             <AppText variant="smallStrong" color={tab.pane === pane ? color.brass300 : color.parch300} numberOfLines={1}>
               {tab.label}
             </AppText>
+            {tab.pane === "growth" && path !== null && path.pendingOathId !== null && <View style={styles.tabDot} testID="oath-waiting" />}
           </Pressable>
         ))}
       </View>
@@ -305,10 +464,6 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
       {pane === "gear" ? (
         <>
           <View style={styles.figure}>
-            <View style={styles.side}>
-              <GearSlot heroId={def.id} hero={hero} slot="weapon" onOpen={open("weapon")} />
-              <GearSlot heroId={def.id} hero={hero} slot="armor" onOpen={open("armor")} />
-            </View>
             {/* Lâcher un objet sur le portrait suffit : il va tout seul à son emplacement. */}
             <DropZone
               id="portrait"
@@ -317,18 +472,33 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
                 const itemId = draggedItem(payload);
                 if (itemId !== null) wear(def.id, itemId);
               }}
-              style={styles.portrait}
             >
               {({ over }) => (
-                <View style={[styles.portraitRing, over && styles.portraitLit]}>
-                  <HeroAvatar heroId={def.id} name={`${def.name}, ${def.title}`} size={PORTRAIT} />
+                <View>
+                  {over && <View style={[styles.portraitLit, { width: portrait + 8, height: portrait + 8 }]} />}
+                  <HeroCutout heroId={def.id} skin={look.skin} size={portrait} health={look.health} level={look.level} name={`${def.name}, ${title}`} />
                 </View>
               )}
             </DropZone>
-            <View style={styles.side}>
+            <View style={[styles.side, styles.sideLeft]}>
+              <GearSlot heroId={def.id} hero={hero} slot="weapon" onOpen={open("weapon")} />
+              <GearSlot heroId={def.id} hero={hero} slot="armor" onOpen={open("armor")} />
+            </View>
+            <View style={[styles.side, styles.sideRight]}>
               <GearSlot heroId={def.id} hero={hero} slot="trinket" onOpen={open("trinket")} />
             </View>
           </View>
+          <HpBar value={condition.hp} max={condition.maxHp} showValue />
+          {instance !== undefined && instance.status === "ready" ? (
+            <Button label="Ouvrir le coffre" onPress={() => onCollect(instance.id)} testID="hero-collect" />
+          ) : (
+            <View style={styles.care}>
+              <CareLine view={condition} now={now} />
+              {potionViews(content, game, def.id, now).map((potion) => (
+                <PotionCircle key={potion.id} potion={potion} onDrink={() => drink(potion)} />
+              ))}
+            </View>
+          )}
           <Pressable
             onPress={() => openPanel({ kind: "stats" })}
             accessibilityRole="button"
@@ -352,11 +522,14 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
           </Pressable>
         </>
       ) : (
-        <View>
-          {ladder.map((s, index) => (
-            <LadderRow key={s.level} step={s} last={index === ladder.length - 1} onOpen={() => openPanel({ kind: "level", level: s.level })} />
-          ))}
-        </View>
+        <>
+          {path !== null && <PathButton view={path} onPress={openPath} />}
+          <View>
+            {ladder.map((s, index) => (
+              <LadderRow key={s.level} step={s} last={index === ladder.length - 1} onOpen={() => openPanel({ kind: "level", level: s.level })} />
+            ))}
+          </View>
+        </>
       )}
 
       <Sheet
@@ -381,7 +554,7 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
         <StatMarks marks={gainMarks(statGains(worn?.stats))} accessibilityLabel={gainsText(statGains(worn?.stats))} style={styles.left} />
         <AppText variant="body">{worn?.description ?? ""}</AppText>
       </Sheet>
-      <Sheet visible={panel?.kind === "stats"} onClose={close} title={def.name} subtitle={def.title} testID="sheet-stats">
+      <Sheet visible={panel?.kind === "stats"} onClose={close} title={def.name} subtitle={title} testID="sheet-stats">
         <AppText variant="body">{def.description}</AppText>
         {statSources(content, game, def.id).map((row) => (
           <View key={row.stat}>
@@ -396,6 +569,16 @@ export function HeroPanel({ def, hero, pane, onPane, onCollect }: HeroPanelProps
             {leadershipLine(content)}
           </AppText>
         )}
+      </Sheet>
+      <Sheet
+        visible={panel?.kind === "path" && path !== null}
+        onClose={close}
+        title={path?.dominant?.name ?? "Serments"}
+        subtitle={path?.dominant == null ? undefined : `${path.dominant.title} · rang\u00A0${path.dominant.rank}`}
+        tone={path?.dominant == null ? undefined : STAT_LOOK[path.dominant.stat].color}
+        testID="sheet-path"
+      >
+        {path !== null && <PathDetails view={path} name={def.name} />}
       </Sheet>
       <Sheet
         visible={step !== undefined}
@@ -558,18 +741,39 @@ const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
   panel: { gap: space.s8 },
   names: { alignItems: "center" },
-  figure: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  side: { alignItems: "center", gap: space.s8 },
-  portrait: { flex: 1, alignItems: "center" },
-  portraitRing: { borderRadius: radius.pill, borderWidth: border.thick, borderColor: color.transparent },
-  portraitLit: { borderColor: color.brass300, backgroundColor: color.tintBrass },
-  bars: { gap: space.s4 },
   bar: { flexDirection: "row", alignItems: "center", gap: space.s8 },
-  barLabel: { width: 44 },
-  barValue: { width: 52 },
+  figure: { alignItems: "center", justifyContent: "flex-end" },
+  // Les emplacements mordent sur les coins vides autour du portrait rond.
+  side: { position: "absolute", bottom: 0, top: 0, justifyContent: "space-between" },
+  sideLeft: { left: -HALO },
+  sideRight: { right: -HALO, justifyContent: "center" },
+  portraitLit: { position: "absolute", left: -4, bottom: -4, borderRadius: radius.pill, borderWidth: border.thick, borderColor: color.brass300, backgroundColor: color.tintBrass },
+  care: { flexDirection: "row", alignItems: "center", gap: space.s4, minHeight: 52 },
+  careLine: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.s8 },
+  careText: { flexShrink: 1 },
+  potion: { width: 52, height: 52, alignItems: "center" },
+  price: {
+    position: "absolute",
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingHorizontal: 6,
+    borderRadius: radius.pill,
+    borderWidth: border.thin,
+    borderColor: color.brass700,
+    backgroundColor: color.ink950,
+  },
+  priceOff: { opacity: 0.4 },
+  path: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.s12, paddingHorizontal: space.s8, borderRadius: radius.card, borderWidth: border.thin, borderColor: color.ink600, overflow: "hidden" },
+  pathWaiting: { borderColor: color.brass500, backgroundColor: color.tintBrass },
+  rank: { flexDirection: "row", alignItems: "center", gap: space.s12 },
+  rankDisc: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", borderWidth: border.thick, borderColor: color.ink600, backgroundColor: color.ink900 },
+  rule: { height: border.thin, backgroundColor: color.ink600 },
   tabs: { flexDirection: "row", borderBottomWidth: border.thin, borderBottomColor: color.ink600 },
   tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderBottomWidth: border.thick, borderBottomColor: color.transparent },
   tabOn: { borderBottomColor: color.brass300 },
+  tabDot: { position: "absolute", top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: color.copper500 },
   step: { flexDirection: "row", alignItems: "center", gap: space.s8, paddingRight: space.s8, borderRadius: radius.tile, overflow: "hidden" },
   stepNext: { backgroundColor: color.tintBrass },
   stepBody: { flex: 1, gap: 2 },

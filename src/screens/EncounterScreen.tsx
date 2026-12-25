@@ -9,15 +9,19 @@ import {
   AppText,
   Button,
   EmptyState,
-  HeroAvatar,
+  HeroCutout,
   ScreenFrame,
   TextButton,
   Token,
   USE_NATIVE_DRIVER,
   useReduceMotion,
 } from "../components";
-import type { IconName } from "../components";
+import type { IconName, ScreenScrollRef } from "../components";
+import { BrassGear } from "../components/BrassGear";
+import { CUTOUT_RISE } from "../components/HeroCutout";
+import { Loop } from "../components/Loop";
 import { StatDiscs, StatMarks } from "../components/StatRow";
+import type { StatMark } from "../components/StatRow";
 import { content } from "../data";
 import { splitParagraphs } from "../game/engine";
 import type { HeroId } from "../game/engine";
@@ -42,9 +46,15 @@ import {
 import type { EncounterGain, EncounterOptionView, EncounterReward, ReceivedReward } from "./companionView";
 import { STAT_LOOK } from "./statView";
 
-const PORTRAIT = 120;
+const PORTRAIT = 152;
+const PORTRAIT_SIDE = 112;
+const PORTRAIT_SMALL = 84;
+/** À l'arrivée, il se tient dans un rouage, comme un héros sorti d'un bataillon (voir ../components/Reveal). */
+const ARRIVAL_PORTRAIT = 168;
+const ARRIVAL_GEAR = 264;
 /** Sous cette hauteur, le portrait passe à côté du nom et le récit se resserre : les ronds restent à l'écran. */
 const TALL_SCREEN = 780;
+const SMALL_SCREEN = 700;
 const OPTION_TOKEN = 60;
 const REWARD_TOKEN = 64;
 const ARRIVAL_MS = 900;
@@ -55,6 +65,13 @@ const SOUND_STEP_MS = 500;
 const CONTINUE_GUARD_MS = 600;
 
 // ---------- Ronds ----------
+
+/** L'or et l'expérience, en signes ; un objet, lui, dit ses points. */
+function rewardMarks(reward: EncounterReward): StatMark[] {
+  if (reward.kind === "item") return gainMarks(reward.gains);
+  const { icon, tone } = rewardLook(reward);
+  return [{ icon, tint: tone, text: reward.label }];
+}
 
 function rewardLook(reward: EncounterReward): { icon: IconName; tone: string } {
   if (reward.kind === "item") return { icon: reward.slot, tone: rarityLook[reward.rarity].color };
@@ -95,9 +112,14 @@ function OptionCircle({ option, heroId, selected, onSelect }: OptionCircleProps)
       </AppText>
       <StatMarks size="sm" marks={gainMarks(option.gains, color.verd300)} />
       {option.rewards.map((reward) => (
-        <AppText key={reward.key} variant="small" color={rewardLook(reward).tone} align="center" numberOfLines={2}>
-          {reward.label}
-        </AppText>
+        <View key={reward.key} style={styles.offered}>
+          {reward.kind === "item" && (
+            <AppText variant="small" color={color.parch300} align="center" numberOfLines={2}>
+              {reward.label}
+            </AppText>
+          )}
+          <StatMarks size="sm" marks={rewardMarks(reward)} />
+        </View>
       ))}
     </Pressable>
   );
@@ -116,8 +138,8 @@ function OptionGroup({ title, options, children }: { title: string; options: num
 
 // ---------- Arrivée ----------
 
-/** Le portrait se pose avec un rebond, et deux anneaux à sa couleur s'élargissent. Joué une fois. */
-function Arrival({ heroId, name, play }: { heroId: HeroId; name: string; play: boolean }): React.JSX.Element {
+/** Le héros sort de son cadre avec un rebond, et deux anneaux à sa couleur s'élargissent. Joué une fois. */
+function Arrival({ heroId, name, level, play }: { heroId: HeroId; name: string; level: number; play: boolean }): React.JSX.Element {
   const reduceMotion = useReduceMotion();
   const clock = useRef(new Animated.Value(play ? 0 : 1)).current;
   useEffect(() => {
@@ -132,6 +154,9 @@ function Arrival({ heroId, name, play }: { heroId: HeroId; name: string; play: b
   const { accent } = heroPalette(heroId);
   return (
     <View style={styles.arrival}>
+      <Loop kind="turn" style={styles.gear}>
+        <BrassGear size={ARRIVAL_GEAR} tone={color.brass700} />
+      </Loop>
       {[1.5, 2].map((reach) => (
         <Animated.View
           key={reach}
@@ -146,7 +171,7 @@ function Arrival({ heroId, name, play }: { heroId: HeroId; name: string; play: b
         />
       ))}
       <Animated.View style={{ transform: [{ scale: clock.interpolate({ inputRange: [0, 0.45, 0.75, 1], outputRange: [0.5, 1.12, 0.97, 1] }) }] }}>
-        <HeroAvatar heroId={heroId} name={name} size={PORTRAIT} />
+        <HeroCutout heroId={heroId} name={name} size={ARRIVAL_PORTRAIT} level={level} style={styles.arrived} />
       </Animated.View>
     </View>
   );
@@ -194,8 +219,16 @@ export function EncounterScreen({ heroId }: EncounterScreenProps): React.JSX.Ele
   const game = useGame();
   const { pop, push, selectTab } = useNavActions();
   const toast = useToast();
-  const tall = useWindowDimensions().height >= TALL_SCREEN;
+  const { height } = useWindowDimensions();
+  const tall = height >= TALL_SCREEN;
+  const portrait = tall ? PORTRAIT : height >= SMALL_SCREEN ? PORTRAIT_SIDE : PORTRAIT_SMALL;
+  const reduceMotion = useReduceMotion();
+  const scroll = useRef<ScreenScrollRef>(null);
   const [optionId, setOptionId] = useState<string | null>(null);
+  // Petit écran : ce que dit la réponse touchée ne reste pas sous le pied.
+  useEffect(() => {
+    if (optionId !== null) scroll.current?.scrollToEnd({ animated: !reduceMotion });
+  }, [optionId, reduceMotion]);
   /** Décidé ici, à l'instant : l'arrivée est animée et l'on sait ce qui a été reçu. */
   const [decided, setDecided] = useState<EncounterGain | null>(null);
   const view = encounterView(content, game, heroId);
@@ -228,7 +261,7 @@ export function EncounterScreen({ heroId }: EncounterScreenProps): React.JSX.Ele
   // ----- La suite : le choix est fait -----
   if (view.chosen !== null) {
     const { chosen } = view;
-    const rewards = receivedRewards(content, chosen, decided);
+    const rewards = receivedRewards(content, game, chosen, decided);
     const found = decided === null ? [] : unlockedDiscoveries(content, game, decided.unlocked);
     const discover = (item: DiscoveryView): void => {
       silence();
@@ -239,7 +272,7 @@ export function EncounterScreen({ heroId }: EncounterScreenProps): React.JSX.Ele
     };
     return (
       <ScreenFrame footer={<Button size="lg" label="Continuer" onPress={close} testID="encounter-continue" />} contentStyle={styles.outcome} testID="encounter-outcome">
-        {chosen.recruits && <Arrival heroId={heroId} name={view.name} play={decided !== null} />}
+        {chosen.recruits && <Arrival heroId={heroId} name={view.name} level={view.level} play={decided !== null} />}
         {rewards.length > 0 && (
           <View style={styles.rewards}>
             {rewards.map((received) => (
@@ -247,7 +280,7 @@ export function EncounterScreen({ heroId }: EncounterScreenProps): React.JSX.Ele
             ))}
           </View>
         )}
-        <AppText variant="h1" align="center" color={chosen.recruits ? heroPalette(heroId).accent : color.parch100} accessibilityRole="header">
+        <AppText variant="h1" align="center" accessibilityRole="header">
           {outcomeTitle(view, chosen)}
         </AppText>
         <View style={styles.paragraphs}>
@@ -285,7 +318,7 @@ export function EncounterScreen({ heroId }: EncounterScreenProps): React.JSX.Ele
     }
     playSound("decision");
     const unlocks = [outcome.unlocked.missionIds, outcome.unlocked.chronicleIds, outcome.unlocked.troopTypeIds].some((ids) => ids.length > 0);
-    outcomeSounds(option, receivedRewards(content, option, outcome), unlocks).forEach((id, index) => {
+    outcomeSounds(option, receivedRewards(content, game, option, outcome), unlocks).forEach((id, index) => {
       sounds.current.push(setTimeout(() => playSound(id), OUTCOME_SOUND_MS + index * SOUND_STEP_MS));
     });
     guarded.current = true;
@@ -311,15 +344,16 @@ export function EncounterScreen({ heroId }: EncounterScreenProps): React.JSX.Ele
         </>
       }
       contentStyle={styles.content}
+      scrollRef={scroll}
       testID="encounter-screen"
     >
       <View style={[styles.who, !tall && styles.whoRow]}>
-        <HeroAvatar heroId={heroId} name={view.name} size={tall ? PORTRAIT : 96} />
-        <View style={tall && styles.names}>
+        <HeroCutout heroId={heroId} name={view.name} size={portrait} level={view.level} />
+        <View style={tall ? styles.names : styles.namesSide}>
           <AppText variant="h1" accessibilityRole="header">
             {view.name}
           </AppText>
-          <AppText variant="caption" color={heroPalette(heroId).accent}>
+          <AppText variant="caption" color={color.parch300}>
             {`${view.title} · Niveau\u00A0${view.level}`}
           </AppText>
         </View>
@@ -354,6 +388,7 @@ const styles = StyleSheet.create({
   who: { alignItems: "center", gap: space.s4 },
   whoRow: { flexDirection: "row", justifyContent: "center", gap: space.s16 },
   names: { alignItems: "center" },
+  namesSide: { flexShrink: 1 },
   paragraphs: { gap: space.s12 },
   paragraphsTight: { gap: space.s8 },
   options: { flexDirection: "row" },
@@ -361,14 +396,18 @@ const styles = StyleSheet.create({
   groupTitle: { paddingBottom: space.s4 },
   groupRow: { flexDirection: "row", justifyContent: "space-evenly" },
   option: { flex: 1, alignItems: "center", gap: 2 },
+  offered: { alignItems: "center" },
   optionRing: { padding: 4, borderRadius: 999, borderWidth: border.thick, borderColor: color.transparent },
   optionOn: { borderColor: color.brass300 },
   description: { minHeight: 36 },
   actions: { flexDirection: "row", alignItems: "center", gap: space.s8 },
   confirm: { flex: 1, alignSelf: "auto" },
   outcome: { flexGrow: 1, justifyContent: "center", gap: space.s24, paddingTop: space.s32 },
-  arrival: { height: PORTRAIT * 1.4, alignItems: "center", justifyContent: "center" },
-  wave: { position: "absolute", width: PORTRAIT, height: PORTRAIT, borderRadius: PORTRAIT / 2, borderWidth: border.thick, pointerEvents: "none" },
+  arrival: { height: ARRIVAL_GEAR, alignItems: "center", justifyContent: "center" },
+  gear: { position: "absolute", opacity: 0.5 },
+  // La tête dépasse du cadre : on remonte l'ensemble pour que le rond, lui, soit au centre du rouage.
+  arrived: { marginBottom: Math.round(ARRIVAL_PORTRAIT * CUTOUT_RISE) },
+  wave: { position: "absolute", width: ARRIVAL_PORTRAIT, height: ARRIVAL_PORTRAIT, borderRadius: ARRIVAL_PORTRAIT / 2, borderWidth: border.thick, pointerEvents: "none" },
   rewards: { flexDirection: "row", justifyContent: "center", gap: space.s20 },
   reward: { width: 96, alignItems: "center", gap: space.s4 },
   found: { flexDirection: "row", flexWrap: "wrap", gap: space.s8 },

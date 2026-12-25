@@ -1,20 +1,27 @@
 import { FIXTURE, newTeam, withRules } from "./__fixtures__/content";
+import { SAGA } from "./__fixtures__/saga";
 import { reconcileClock } from "./clock";
 import { addHero, cheatMax, chooseStart, needsStart, pendingEncounters, resolveEncounter } from "./companions";
 import { encounterFlag, isCheating } from "./conditions";
 import { collectMission, declineMission, missionDurationMs, startMission, tickMissions } from "./missions";
 import { buyConsumable } from "./consumables";
+import { pendingOaths, swearOath } from "./oaths";
+import { pathRanks } from "./paths";
 import { equipItem, heroReadyAt, isHeroWounded, unequipSlot } from "./progression";
+import { drinkPotion, potionMs, potions } from "./remedies";
 import { loadSave, newGame, serializeSave } from "./save";
 import { equipFor, seededRng, simulate } from "./simulate";
 import { canLaunch, effectiveMission, isHeroBusy, isRepeatable, isTroopBusy, launchOptions } from "./story";
 import { mergeTroops, recruitTroop, upgradeTroopCap } from "./troops";
 import { EQUIPMENT_SLOTS, GameState, MissionDef, PartyInput } from "./types";
 import { checkInvariants } from "./validate";
+import { promoteTroop } from "./veterans";
 
 const C = FIXTURE;
 /** Règles dures : chaque échec coûte cher aux héros comme aux bataillons, et le repos est lent. */
 const HARSH = withRules({ heroHpLossOnFailure: 0.6, heroHpRegenPerMinute: 0.1, troopLossOnFailure: 0.9, troopLossMinFactor: 1 });
+/** La saga (voies, serments, réussites payantes) avec un repos lent : les potions y servent vraiment. */
+const HARD_SAGA = withRules({ heroHpLossOnFailure: 0.5, heroHpLossOnSuccess: 0.25, heroHpRegenPerMinute: 0.05 }, SAGA);
 
 /** Le contenu d'essai sans histoire : toutes les missions secondaires sont ouvertes dès le départ, la partie ne s'arrête qu'au plafond de temps. */
 const SIDE_ONLY = {
@@ -131,6 +138,84 @@ describe("simulation", () => {
   });
 });
 
+describe("simulation de la saga : serments, potions, vétérans", () => {
+  const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
+
+  it("prononce tous ses serments, toujours pour la même voie ou en les partageant", () => {
+    for (const seed of seeds) {
+      const ranks = (oaths?: string) => {
+        const report = simulate(SAGA, seed, 3600, oaths === undefined ? {} : { oaths });
+        expect(report.arcDoneAt.arc_a).not.toBeNull();
+        expect(pendingOaths(SAGA, report.finalState)).toEqual([]);
+        expect(checkInvariants(SAGA, report.finalState)).toEqual([]);
+        return pathRanks(SAGA, report.finalState, "h_a");
+      };
+      expect(ranks("roc")).toEqual({ roc: 3, ciel: 0, lien: 0 });
+      expect(ranks("lien")).toEqual({ roc: 0, ciel: 0, lien: 3 });
+      expect(ranks("partage")).toEqual({ roc: 1, ciel: 1, lien: 1 });
+      expect(ranks()).toEqual(ranks("partage"));
+      expect(ranks("inconnue")).toEqual({ roc: 3, ciel: 0, lien: 0 }); // à défaut, le premier choix
+    }
+  });
+
+  it("mesure l'attente due aux blessures ; les potions la réduisent, et leur or est compté", () => {
+    const total = (heals: boolean) =>
+      seeds.map((seed) => simulate(HARD_SAGA, seed, 20_000, { heals })).reduce(
+        (sum, r) => {
+          expect(r.stoppedSeconds).toBeLessThanOrEqual(r.woundedSeconds + 1e-6);
+          expect(checkInvariants(HARD_SAGA, r.finalState)).toEqual([]);
+          return { wounded: sum.wounded + r.woundedSeconds, stopped: sum.stopped + r.stoppedSeconds, drunk: sum.drunk + r.potionsDrunk, gold: sum.gold + r.potionGold, end: sum.end + r.arcDoneAt.arc_a! };
+        },
+        { wounded: 0, stopped: 0, drunk: 0, gold: 0, end: 0 }
+      );
+    const rest = total(false);
+    const healed = total(true);
+    expect([rest.drunk, rest.gold]).toEqual([0, 0]);
+    expect(rest.wounded).toBeGreaterThan(0);
+    expect(healed.drunk).toBeGreaterThan(5);
+    expect(healed.gold).toBeGreaterThanOrEqual(3 * healed.drunk); // la moins chère coûte 3
+    expect(healed.stopped).toBeLessThan(rest.stopped);
+    expect(healed.end).toBeLessThan(rest.end);
+  });
+
+  it("une partie sans blessure n'attend personne", () => {
+    const soft = withRules({ heroMinHpToStart: 0, heroHpLossOnFailure: 0 });
+    for (const seed of seeds) expect(simulate(soft, seed, 3600)).toMatchObject({ woundedSeconds: 0, stoppedSeconds: 0, potionsDrunk: 0, potionGold: 0 });
+  });
+
+  it("fait des héros de ses bataillons expérimentés, et note l'instant du premier", () => {
+    // Des bataillons qui durent, sur une seule mission qui apprend beaucoup : ils ont le temps de monter.
+    const c_equipe = { ...C.missions.c_equipe, xpReward: 120 };
+    const tough = withRules({ troopLossOnSuccess: 0, troopLossOnFailure: 0.1 }, { ...SIDE_ONLY, missions: { c_equipe } });
+    let promoted = 0;
+    for (const seed of seeds.slice(0, 6)) {
+      const report = simulate(tough, seed, 1800);
+      const joined = Object.keys(report.finalState.heroes).filter((id) => C.heroes[id].role === "veteran");
+      expect(joined).toHaveLength(report.promotions);
+      expect(report.firstPromotionAt === null).toBe(report.promotions === 0);
+      if (report.firstPromotionAt !== null) expect(report.firstPromotionAt).toBeLessThanOrEqual(report.seconds);
+      promoted += report.promotions;
+      expect(simulate(tough, seed, 1800, { promotes: false })).toMatchObject({ promotions: 0, firstPromotionAt: null });
+    }
+    expect(promoted).toBeGreaterThan(3);
+  });
+
+  it("le joueur prudent suit les mêmes règles, et tient un compte exact de ses arrêts, de ses promotions et de son or", () => {
+    for (const seed of seeds) {
+      const report = simulate(HARD_SAGA, seed, 20_000, { careful: true });
+      expect(simulate(HARD_SAGA, seed, 20_000, { careful: true })).toEqual(report);
+      expect(checkInvariants(HARD_SAGA, report.finalState)).toEqual([]);
+      expect(report.arcDoneAt.arc_a).not.toBeNull();
+      expect(report.stops.reduce((sum, stop) => sum + stop.seconds, 0)).toBeCloseTo(report.stoppedSeconds, 6);
+      for (const [i, stop] of report.stops.entries()) if (i > 0) expect(stop.at).toBeGreaterThan(report.stops[i - 1].at + report.stops[i - 1].seconds);
+      expect(report.promotedAt).toHaveLength(report.promotions);
+      expect(report.promotedAt[0] ?? null).toBe(report.firstPromotionAt);
+      // Tout l'or restant vient du départ ou des gains.
+      expect(report.finalState.gold).toBeLessThanOrEqual(HARD_SAGA.rules.startingGold + report.goldEarned);
+    }
+  });
+});
+
 describe("robustesse : 300 parties d'actions aléatoires", () => {
   it("toute suite d'actions laisse un état valide, qui se sauvegarde et se recharge à l'identique, sans héros bloqué", () => {
     const missionIds = Object.keys(C.missions);
@@ -139,18 +224,19 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
     const troopTypeIds = Object.keys(C.troopTypes);
     const consumableIds = Object.keys(C.consumables);
     const played = (m: MissionDef): MissionDef[] => [m, ...launchOptions(m).map((o) => effectiveMission(m, o.id))];
-    const longest = Math.max(...Object.values(C.missions).flatMap(played).map(missionDurationMs));
-    /** Repos le plus long possible : de 0 PV au seuil de départ, pour le héros le plus lent à récupérer. */
+    const longest = Math.max(...Object.values(SAGA.missions).flatMap(played).map(missionDurationMs));
+    const longestPotion = Math.max(...potions(C).map((p) => (p.effect.type === "heal" ? potionMs(p.effect.seconds) : 0)));
+    /** Repos le plus long possible : une potion entière, ou de 0 PV au seuil de départ pour le héros le plus lent à récupérer. */
     const restOf = (content: typeof C): number => {
-      const fresh = addHero(content, newTeam(content), "h_d", 0);
-      return Math.max(...heroIds.map((id) => heroReadyAt(content, { ...fresh, heroes: { ...fresh.heroes, [id]: { ...fresh.heroes[id], hp: 0, hpAt: 0 } } }, id)));
+      const fresh = heroIds.reduce((s, id) => addHero(content, s, id, 0), newTeam(content));
+      return Math.max(longestPotion, ...heroIds.map((id) => heroReadyAt(content, { ...fresh, heroes: { ...fresh.heroes, [id]: { ...fresh.heroes[id], hp: 0, hpAt: 0 } } }, id)));
     };
-    const counts = { launched: 0, teams: 0, refused: 0, declined: 0, collected: 0, jumpsBack: 0, reloads: 0, storyDone: 0, parallel: 0, recruited: 0, merged: 0, capsRaised: 0, bought: 0, disbanded: 0, wounded: 0, joined: 0, lost: 0, cheated: 0, replayed: 0 };
+    const counts = { launched: 0, teams: 0, refused: 0, declined: 0, collected: 0, jumpsBack: 0, reloads: 0, storyDone: 0, parallel: 0, recruited: 0, merged: 0, capsRaised: 0, bought: 0, disbanded: 0, wounded: 0, joined: 0, lost: 0, cheated: 0, replayed: 0, drunk: 0, promoted: 0, sworn: 0 };
 
     for (let seed = 1; seed <= 300; seed++) {
       // Une partie sur trois se joue avec des règles dures (échecs coûteux, repos lent) : blessures et
-      // bataillons dissous y sont fréquents.
-      const G = seed % 3 === 0 ? HARSH : C;
+      // bataillons dissous y sont fréquents. Une sur sept suit la saga, avec ses voies et ses serments.
+      const G = seed % 7 === 0 ? HARD_SAGA : seed % 3 === 0 ? HARSH : C;
       const longestRest = restOf(G);
       const rng = seededRng(seed);
       const pick = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)];
@@ -186,6 +272,32 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
           if (decided.ok) {
             state = decided.state;
             counts[decided.recruited ? "joined" : "lost"] += 1;
+          }
+        }
+        // Un serment ouvert se prononce tôt ou tard ; parfois avec un id faux.
+        if (G === HARD_SAGA && rng() < 0.2) {
+          const oath = pendingOaths(G, state)[0]?.oath;
+          const decided = swearOath(G, state, oath?.id ?? "s_un", oath ? pickId(oath.options.map((o) => o.id), "zzz") : "o_roc", now);
+          if (oath === undefined) expect(decided.ok).toBe(false);
+          if (decided.ok) {
+            state = decided.state;
+            counts.sworn += 1;
+          }
+        }
+        // Les bataillons d'essai montent trop lentement pour ce test : de temps en temps, l'un d'eux a fait la guerre.
+        if (rng() < 0.03) {
+          state = { ...state, troops: state.troops.map((t) => (isTroopBusy(state, t.id) || rng() < 0.5 ? t : { ...t, level: G.rules.troopMaxLevel, xp: 0 })) };
+          const promoted = promoteTroop(G, state, pickId(state.troops.map((t) => t.id).concat("t0"), "t999"), now, rng);
+          if (promoted.ok) {
+            state = promoted.state;
+            counts.promoted += 1;
+          }
+        }
+        if (rng() < 0.1) {
+          const drunk = drinkPotion(G, state, pickId(Object.keys(state.heroes), "personne"), pickId(["po_petite", "po_grande"], "co_force"), now);
+          if (drunk.ok) {
+            state = drunk.state;
+            counts.drunk += 1;
           }
         }
         const roll = rng();
@@ -357,11 +469,15 @@ describe("robustesse : 300 parties d'actions aléatoires", () => {
     expect(counts.lost).toBeGreaterThan(MIN.lost);
     expect(counts.cheated).toBe(60);
     expect(counts.replayed).toBeGreaterThan(MIN.replayed);
+    expect(counts.drunk).toBeGreaterThan(MIN.drunk);
+    expect(counts.promoted).toBeGreaterThan(MIN.promoted);
+    expect(counts.sworn).toBeGreaterThan(MIN.sworn);
   });
 });
 
 /** Seuils planchers (environ la moitié des valeurs observées) : ils échouent si une branche n'est plus exercée. */
 const MIN = {
   launched: 1300, refused: 5000, declined: 39, collected: 1100, jumpsBack: 1500, reloads: 1500, storyDone: 70, parallel: 280,
-  teams: 450, recruited: 230, merged: 4, capsRaised: 32, bought: 270, disbanded: 9, wounded: 95, joined: 12, lost: 8, replayed: 27,
+  teams: 450, recruited: 230, merged: 4, capsRaised: 32, bought: 270, disbanded: 9, wounded: 95, joined: 11, lost: 3, replayed: 27,
+  drunk: 36, promoted: 60, sworn: 12,
 };

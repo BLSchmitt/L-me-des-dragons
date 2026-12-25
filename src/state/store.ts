@@ -6,6 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 
+import type { PackId } from "../art/catalog";
 import { content } from "../data";
 import type { LoadResult } from "../game/save";
 import type {
@@ -16,6 +17,7 @@ import type {
   ItemId,
   MissionId,
   MissionResult,
+  OathId,
   OptionId,
   PartyInput,
   TroopTypeId,
@@ -27,10 +29,13 @@ import type {
   BuyOutcome,
   CapUpgradeOutcome,
   GameEvent,
+  HealOutcome,
   Hydration,
   LaunchResult,
   MergeOutcome,
   EncounterOutcome,
+  OathOutcome,
+  PromoteOutcome,
   RecruitOutcome,
 } from "./createGameStore";
 import type { Prefs } from "./prefs";
@@ -44,10 +49,13 @@ export type {
   CapUpgradeOutcome,
   EncounterOutcome,
   GameEvent,
+  HealOutcome,
   Hydration,
   LaunchResult,
   MergeOutcome,
   NotHydrated,
+  OathOutcome,
+  PromoteOutcome,
   RecruitOutcome,
 } from "./createGameStore";
 export type { Prefs } from "./prefs";
@@ -223,6 +231,21 @@ export function buyConsumable(consumableId: ConsumableId): BuyOutcome {
   return runtime.buyConsumable(consumableId);
 }
 
+/** Fait boire à un héros une potion du stock (refus : `checkHeal` ; s'il ne manque que la potion : `buyConsumable` d'abord). */
+export function drinkPotion(heroId: HeroId, consumableId: ConsumableId): HealOutcome {
+  return runtime.drinkPotion(heroId, consumableId);
+}
+
+/** Un bataillon expérimenté devient un héros (refus : `checkPromote`). */
+export function promoteTroop(troopId: string): PromoteOutcome {
+  return runtime.promoteTroop(troopId);
+}
+
+/** Prononce un serment ouvert (`pendingOaths`), définitivement. */
+export function swearOath(oathId: OathId, optionId: OptionId): OathOutcome {
+  return runtime.swearOath(oathId, optionId);
+}
+
 /** Choisit le personnage de départ. */
 export function chooseStart(heroId: HeroId): boolean {
   return runtime.chooseStart(heroId);
@@ -288,6 +311,16 @@ export function setSound(on: boolean): void {
 /** Réglage de développement : missions dix fois plus courtes. */
 export function setFastMissions(on: boolean): void {
   prefs.update({ fastMissions: on });
+}
+
+/** Paquet d'illustrations, pour tout (les choix particuliers sont effacés). Lecture : `useArt()` (src/art/art.ts). */
+export function setArtPack(pack: PackId): void {
+  prefs.setArtPack(pack);
+}
+
+/** Paquet d'un seul sujet (`heroKey("pierre")`, `"frame"`… : src/art/catalog.ts) ; `null` le rend au paquet général. */
+export function setArtPick(key: string, pack: PackId | null): void {
+  prefs.setArtPick(key, pack);
 }
 
 /** Préférences courantes, HORS d'un composant (dans un composant : `usePrefs`). */

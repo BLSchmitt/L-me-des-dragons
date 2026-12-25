@@ -3,9 +3,12 @@ import type { ReactNode } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import type { ImageSourcePropType, StyleProp, ViewStyle } from "react-native";
 
+import { useArt } from "../art/art";
+import type { PackId } from "../art/catalog";
 import { color, size as sizes, space } from "../theme";
 
-// PNG générés par scripts/make_scenes.py : 960 × 540, opaques, le bas fondu vers `ink900`.
+// Décors de repli, quand le paquet d'illustrations choisi n'a pas le sien (src/art) : PNG générés par
+// scripts/make_scenes.py, 960 × 540, opaques.
 // require() statiques : Metro doit pouvoir les résoudre à la compilation.
 const CONTRACT_SCENES = {
   ravin: require("../../assets/scenes/ravin.png"),
@@ -50,6 +53,8 @@ export interface SceneBannerProps {
   scene: SceneName | StorySceneName;
   /** Hauteur du bandeau en dp (défaut : 184). */
   height?: number;
+  /** Force un paquet d'illustrations (galerie) ; défaut : celui des préférences. */
+  pack?: PackId;
   /** Description du décor pour le lecteur d'écran ; sans elle, l'image est décorative. */
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
@@ -65,21 +70,23 @@ const VEIL_STEPS = Array.from({ length: VEIL_BANDS }, (_, band) => VEIL_MAX * ((
 const VEIL_SHARE = 0.5;
 
 /**
- * Bandeau de décor : l'image remplit le bandeau (recadrée, jamais déformée), un voile sombre
+ * Bandeau de décor, dans le paquet d'illustrations choisi : l'image remplit le bandeau (recadrée, jamais déformée), un voile sombre
  * monte du bas pour la lisibilité, les enfants se posent dessus, alignés en bas.
  */
 export function SceneBanner({
   scene,
   height = sizes.sceneBanner,
+  pack,
   accessibilityLabel,
   style,
   children,
 }: SceneBannerProps): React.JSX.Element {
   const described = accessibilityLabel !== undefined;
+  const drawn = useArt(pack).scene(scene);
   return (
     <View style={[styles.root, { height }, style]}>
       <Image
-        source={SCENE_SOURCES[scene]}
+        source={drawn ?? SCENE_SOURCES[scene]}
         resizeMode="cover"
         fadeDuration={0}
         accessible={described}

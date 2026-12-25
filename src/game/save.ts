@@ -9,8 +9,9 @@ import { capJournal, missionDurationMs, tickMissions } from "./missions";
 import { encounterMission, newHero, startingHeroes, startingInventory, writableFlags } from "./companions";
 import { CHEAT_FLAG, START_FLAG, encounterFlag } from "./conditions";
 import { addXp, canHeroUse, heroMaxHp } from "./progression";
+import { isPotion, potionMs } from "./remedies";
 import { effectiveMission, findOption, isRepeatable } from "./story";
-import { addTroopXp } from "./troops";
+import { addTroopXp, troopLegacy, veteranUnit } from "./troops";
 import {
   EQUIPMENT_SLOTS,
   EquipmentSlot,
@@ -21,7 +22,10 @@ import {
   JournalEntry,
   MissionInstance,
   MissionStats,
+  Remedy,
+  STATS,
   SaveFile,
+  Stat,
   TroopState,
 } from "./types";
 
@@ -149,11 +153,14 @@ export function sanitizeState(
   }
   const srcHeroes: Dict = isDict(src.heroes) ? src.heroes : {};
   // Un compagnon accueilli l'est pour toujours : si sa fiche manque ou est illisible, il est recréé (la
-  // réparation notée ci-dessous déclenche la copie de secours de la sauvegarde).
+  // réparation notée ci-dessous déclenche la copie de secours de la sauvegarde). Un vétéran n'a pas de
+  // rencontre : sa fiche, même illisible, est la seule trace de son arrivée, et suffit.
   const srcFlags: Dict = isDict(src.flags) ? src.flags : {};
   const welcomed = (id: string) =>
     encounterMission(content, id)?.encounter.options.some((o) => o.recruits && o.id === lookup(srcFlags, encounterFlag(id))) ?? false;
-  let heroIds = Object.keys(content.heroes).filter((id) => isDict(lookup(srcHeroes, id)) || welcomed(id));
+  let heroIds = Object.keys(content.heroes).filter(
+    (id) => isDict(lookup(srcHeroes, id)) || welcomed(id) || (lookup(srcHeroes, id) !== undefined && veteranUnit(content, id) !== undefined)
+  );
   if (heroIds.length === 0) {
     heroIds = startingHeroes(content).slice(0, 1).map((h) => h.id);
     if (readable) repairs.push("équipe vide : héros de départ rendu");
@@ -177,8 +184,10 @@ export function sanitizeState(
     const h = lookup(srcHeroes, heroId);
     if (!isDict(h)) {
       // Héros recréé comme dans une partie neuve (jamais blessé : heure de référence 0) ; son équipement
-      // de départ passe par les mêmes contrôles que celui des autres.
-      const fresh = newHero(content, heroId, 0, encounterMission(content, heroId)?.encounter.level ?? 1);
+      // de départ passe par les mêmes contrôles que celui des autres. Un vétéran retrouve l'héritage de son unité.
+      const unit = veteranUnit(content, heroId);
+      const level = unit ? content.rules.veteranMinLevel : (encounterMission(content, heroId)?.encounter.level ?? 1);
+      const fresh: HeroState = { ...newHero(content, heroId, 0, level), ...(unit && { legacy: troopLegacy(content, unit) }) };
       if (readable) repairs.push(`héros ${heroId} : fiche illisible, recréé`);
       heroes[heroId] = sanitizeHero(content, heroId, { ...fresh }, inventory, worn, now, []);
       continue;
@@ -187,6 +196,7 @@ export function sanitizeState(
   }
   for (const heroId of Object.keys(srcHeroes)) {
     if (!known(content.heroes, heroId)) repairs.push(`héros inconnu ${heroId} retiré`);
+    else if (!lookup(heroes, heroId)) repairs.push(`héros ${heroId} : fiche illisible, retiré`);
   }
 
   // --- Consommables : ids connus, stock ≥ 1
@@ -244,9 +254,11 @@ export function sanitizeState(
       continue;
     }
     const base: TroopState = { id: t.id, typeId: type.id, count, level: Math.min(troopMaxLevel, toCount(t.level, 1)), xp: toCount(t.xp) };
-    const troop = addTroopXp(content, base, 0);
-    if (troop.count !== t.count || troop.level !== t.level || troop.xp !== t.xp) repairs.push(`bataillon ${t.id} : effectif/niveau/xp corrigés`);
-    troops.push(troop);
+    const deeds = sanitizeDeeds(t.deeds);
+    if (t.deeds !== undefined && !sameDeeds(t.deeds, deeds)) repairs.push(`bataillon ${t.id} : vécu corrigé`);
+    if (base.count !== t.count || base.level !== t.level || base.xp !== t.xp) repairs.push(`bataillon ${t.id} : effectif/niveau/xp corrigés`);
+    // Des paliers plus bas qu'à l'écriture (mise à jour du jeu) : l'XP devient des niveaux. Rien n'est abîmé, rien n'est noté.
+    troops.push(addTroopXp(content, deeds ? { ...base, deeds } : base, 0));
     troopIds.add(t.id);
     perType.set(type.id, ofType + 1);
     // Plus de bataillons que la limite sauvegardée (mais pas plus que le maximum) : c'est la limite qu'on relève.
@@ -375,7 +387,14 @@ export function sanitizeState(
     missions.push(instance);
     if (instanceSeq(m.id) > MAX_SANE_NUMBER) oversized.add(instance);
     seenIds.add(m.id);
-    for (const id of heroIds) busyHeroes.add(id);
+    for (const id of heroIds) {
+      busyHeroes.add(id);
+      // Un héros en route ne boit pas : ses points de vie sont figés jusqu'au retour.
+      if (heroes[id].remedy === undefined) continue;
+      const { remedy: _potion, ...resting } = heroes[id];
+      heroes[id] = resting;
+      repairs.push(`${id} : potion retirée (héros en mission)`);
+    }
     for (const id of instanceTroops) busyTroops.add(id);
   }
 
@@ -488,6 +507,35 @@ function troopSeq(id: string): number {
   return match ? Number(match[1]) : -1;
 }
 
+const isStat = (x: unknown): x is Stat => STATS.includes(x as Stat);
+
+/** Vécu d'un bataillon : caractéristiques connues, compteurs ≥ 1. undefined s'il n'y a rien à garder. */
+function sanitizeDeeds(value: unknown): TroopState["deeds"] {
+  const deeds: Partial<Record<Stat, number>> = {};
+  if (isDict(value)) {
+    for (const stat of STATS) if (toCount(value[stat]) > 0) deeds[stat] = toCount(value[stat]);
+  }
+  return Object.keys(deeds).length > 0 ? deeds : undefined;
+}
+
+function sameDeeds(saved: unknown, clean: TroopState["deeds"]): boolean {
+  const entries = isDict(saved) ? Object.entries(saved) : [];
+  return isDict(saved) && entries.length === Object.keys(clean ?? {}).length && entries.every(([key, n]) => isStat(key) && clean?.[key] === n);
+}
+
+/**
+ * Potion en cours : une potion du contenu, une dose de 1 point au maximum du héros, des heures lisibles, et
+ * jamais plus longue que ce que cette potion met à agir (l'attente ne peut donc pas dépasser la durée prévue).
+ */
+function sanitizeRemedy(content: GameContent, heroId: string, value: unknown): Remedy | undefined {
+  if (!isDict(value) || typeof value.consumableId !== "string") return undefined;
+  const def = lookup(content.consumables, value.consumableId);
+  if (!def || !isPotion(def) || def.effect.type !== "heal" || !isTimestamp(value.from) || !isTimestamp(value.to)) return undefined;
+  const hp = Math.min(heroMaxHp(content, heroId), toCount(value.hp));
+  if (hp < 1 || value.to <= value.from) return undefined;
+  return { consumableId: def.id, hp, from: value.from, to: Math.min(value.to, value.from + potionMs(def.effect.seconds)) };
+}
+
 /**
  * Assainit un héros. `inventory` : inventaire commun déjà assaini ; `worn` : exemplaires déjà portés
  * par les héros précédents (mis à jour ici), pour ne jamais porter plus que ce que l'équipe possède.
@@ -524,7 +572,23 @@ function sanitizeHero(
   // Niveau / XP : entiers bornés (niveau ≤ maxLevel), puis XP excédentaire convertie en niveaux
   const maxLevel = Math.max(1, Math.floor(content.rules.maxLevel));
   const base: HeroState = { level: Math.min(maxLevel, toCount(h.level, 1)), xp: toCount(h.xp), equipped, hp, hpAt };
-  const hero = addXp(content, base, 0).hero;
-  if (hero.level !== h.level || hero.xp !== h.xp) repairs.push(`${heroId} : niveau/xp corrigés`);
-  return hero;
+  // Champs ajoutés après la version 4 : absents d'une partie plus ancienne, sans que ce soit une réparation.
+  if (h.remedy !== undefined) {
+    const remedy = sanitizeRemedy(content, heroId, h.remedy);
+    if (remedy) base.remedy = remedy;
+    const saved: Dict = isDict(h.remedy) ? h.remedy : {};
+    if (!remedy) repairs.push(`${heroId} : potion illisible retirée`);
+    else if (remedy.hp !== saved.hp || remedy.to !== saved.to) repairs.push(`${heroId} : potion corrigée`);
+  }
+  if (h.legacy !== undefined) {
+    const saved: Dict = isDict(h.legacy) ? h.legacy : {};
+    if (isStat(saved.stat) && lookup(content.heroes, heroId)?.role === "veteran") {
+      base.legacy = { stat: saved.stat, points: toCount(saved.points) };
+      if (base.legacy.points !== saved.points) repairs.push(`${heroId} : héritage corrigé`);
+    } else {
+      repairs.push(`${heroId} : héritage illisible retiré`);
+    }
+  }
+  if (base.level !== h.level || base.xp !== h.xp) repairs.push(`${heroId} : niveau/xp corrigés`);
+  return addXp(content, base, 0).hero;
 }

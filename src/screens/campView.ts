@@ -10,7 +10,9 @@ import {
   capUpgradePrice,
   checkBuyConsumable,
   checkEquip,
+  checkHeal,
   checkMerge,
+  checkPromote,
   checkRecruit,
   checkUpgradeCap,
   consumableStock,
@@ -18,10 +20,12 @@ import {
   findTroop,
   formatCountdown,
   freeCopies,
-  giftStats,
+  healingUntil,
+  heroGrowth,
   heroHp,
   heroMaxHp,
   heroNameInSentence,
+  heroPath,
   heroReadyAt,
   heroStats,
   heroStatsAtLevel,
@@ -31,12 +35,21 @@ import {
   isTroopUnlocked,
   lookup,
   mergePreview,
+  oathSteps,
   ownedCopies,
+  pendingOaths,
+  potions,
+  remedyFor,
   spokenDuration,
+  sworn,
   troopCap,
+  troopLegacy,
   troopPower,
   troopStat,
+  troopXpForLevel,
   troopsOfType,
+  veteranLevel,
+  veteransLeft,
   xpForLevel,
 } from "../game/engine";
 import type {
@@ -50,11 +63,16 @@ import type {
   EquipmentSlot,
   GameContent,
   GameState,
+  HealError,
+  HeroAbility,
   HeroId,
   ItemDef,
   ItemId,
   MergeError,
   MissionInstance,
+  OathId,
+  PathId,
+  PromoteError,
   Rarity,
   RecruitError,
   Stat,
@@ -67,7 +85,7 @@ import type { NotHydrated } from "../state/createGameStore";
 import { SLOT_LABELS, countLabel, heroReserve, instanceRemainingMs, piecesLabel } from "./shared";
 import { STAT_LOOK, statGains, statRows } from "./statView";
 import type { StatRowView } from "./statView";
-import { consumableEffectText, partyLabel, unitsLabel } from "./teamView";
+import { consumableEffectText, ofStat, partyLabel, unitsLabel } from "./teamView";
 
 const NBSP = "\u00A0";
 const MINUS = "\u2212";
@@ -120,7 +138,8 @@ export function crewBackLine(content: GameContent, instance: MissionInstance): s
 // Héros : état et points de vie
 // ---------------------------------------------------------------------------------------------------
 
-export type HeroCondition = "available" | "wounded" | "in_mission" | "returned";
+/** `healing` : une potion agit, il reste au camp jusqu'à ce qu'elle ait fini. */
+export type HeroCondition = "available" | "healing" | "wounded" | "in_mission" | "returned";
 
 export interface HeroConditionView {
   condition: HeroCondition;
@@ -132,11 +151,13 @@ export interface HeroConditionView {
   spoken: string;
   hp: number;
   maxHp: number;
-  /** Phrase sous la barre de points de vie ; null si le héros est en pleine forme ou en route. */
+  /** Phrase près de la barre de points de vie ; null si le héros est en pleine forme ou en route. */
   hpNote: string | null;
+  /** Potion en cours : son début et sa fin (la montre à gousset). */
+  remedy?: { from: number; to: number };
 }
 
-/** Ce que le joueur doit savoir d'un héros à l'instant `now`. Une mission passe avant une blessure. */
+/** Ce que le joueur doit savoir d'un héros à l'instant `now`. Une mission passe avant une potion, une potion avant une blessure. */
 export function heroConditionView(content: GameContent, state: GameState, heroId: HeroId, now: number): HeroConditionView {
   const hp = heroHp(content, state, heroId, now);
   const maxHp = heroMaxHp(content, heroId);
@@ -157,9 +178,23 @@ export function heroConditionView(content: GameContent, state: GameState, heroId
       hpNote: null,
     };
   }
+  const healed = healingUntil(state, heroId, now);
+  if (healed !== null) {
+    const left = healed - now;
+    return {
+      condition: "healing",
+      short: formatCountdown(left),
+      badge: `Soins${NBSP}: ${formatCountdown(left)}`,
+      spoken: `en soin, encore ${spokenDuration(Math.ceil(left / 1000))}`,
+      hp,
+      maxHp,
+      hpNote: `Soins${NBSP}: ${formatCountdown(left)}`,
+      remedy: { from: state.heroes[heroId].remedy?.from ?? now, to: healed },
+    };
+  }
   if (isHeroWounded(content, state, heroId, now)) {
     const wait = heroReadyAt(content, state, heroId) - now;
-    // Formule neutre en genre : rien dans le contenu ne dit si « Ysaline » est blessé ou blessée.
+    // Formules neutres en genre : rien dans le contenu ne dit si « Ysaline » est blessé ou blessée.
     const word = "Au repos";
     // Récupération interdite par les règles : aucun délai à promettre.
     const known = Number.isFinite(wait);
@@ -172,7 +207,7 @@ export function heroConditionView(content: GameContent, state: GameState, heroId
         : "au repos",
       hp,
       maxHp,
-      hpNote: known ? `${word} · ${formatCountdown(wait)}` : word,
+      hpNote: known ? `Repos${NBSP}: ${formatCountdown(wait)}` : word,
     };
   }
   return {
@@ -186,6 +221,117 @@ export function heroConditionView(content: GameContent, state: GameState, heroId
   };
 }
 
+export interface RestingTeam {
+  /** Le premier qui pourra repartir. */
+  heroId: HeroId;
+  /** « Pierre · Repos : 2:13 » */
+  line: string;
+  /** Ce qu'on peut faire pour lui : « Soigner Pierre », ou « Voir Pierre » si une potion agit déjà. */
+  action: string;
+}
+
+/** Toute l'équipe est au repos ou en soin : qui sera prêt le premier. null si quelqu'un peut partir, est en route ou revient. */
+export function restingTeam(content: GameContent, state: GameState, now: number): RestingTeam | null {
+  const team = Object.keys(content.heroes).filter((id) => lookup(state.heroes, id) !== undefined);
+  const views = team.map((id) => ({ id, view: heroConditionView(content, state, id, now), readyAt: heroReadyAt(content, state, id) }));
+  if (views.length === 0 || views.some(({ view }) => view.condition !== "wounded" && view.condition !== "healing")) return null;
+  const first = views.reduce((best, next) => (next.readyAt < best.readyAt ? next : best));
+  const { name } = content.heroes[first.id];
+  return {
+    heroId: first.id,
+    line: `${name} · ${first.view.hpNote ?? first.view.short}`,
+    action: `${first.view.condition === "healing" ? "Voir" : "Soigner"} ${heroNameInSentence(name)}`,
+  };
+}
+
+const CONDITION_ORDER: Record<HeroCondition, number> = { returned: 0, available: 1, healing: 2, wounded: 3, in_mission: 4 };
+
+/**
+ * L'équipe, dans l'ordre de la colonne : ceux qui reviennent (un coffre attend), ceux qui peuvent partir, ceux qu'on
+ * soigne, les blessés, les absents. Le personnage principal reste en tête de son groupe (ordre des données).
+ */
+export function teamOrder(content: GameContent, state: GameState, now: number): HeroId[] {
+  return Object.keys(content.heroes)
+    .filter((id) => lookup(state.heroes, id) !== undefined)
+    .map((id) => ({ id, rank: CONDITION_ORDER[heroConditionView(content, state, id, now).condition] }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ id }) => id);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Potions, bues depuis la fiche d'un héros
+// ---------------------------------------------------------------------------------------------------
+
+/** Pourquoi ce héros ne boit pas cette potion, en clair. */
+export function healErrorText(
+  content: GameContent,
+  state: GameState,
+  consumableId: ConsumableId,
+  error: HealError | BuyError | NotHydrated,
+): string {
+  switch (error) {
+    case "unknown_hero":
+      return "Ce héros n'est pas dans l'équipe.";
+    case "unknown_potion":
+      return "Cette potion n'existe plus.";
+    case "hero_busy":
+      return "En mission. Les potions se boivent au camp.";
+    case "already_healing":
+      return "Une potion agit déjà.";
+    case "full_health":
+      return "En pleine forme.";
+    case "potion_missing":
+      return "Plus une goutte en stock.";
+    case "unknown_consumable":
+    case "not_enough_gold":
+    case "not_hydrated":
+      return buyErrorText(content, state, consumableId, error);
+    default: {
+      const unreachable: never = error;
+      return unreachable;
+    }
+  }
+}
+
+export interface PotionView {
+  id: ConsumableId;
+  name: string;
+  stock: number;
+  price: number;
+  /** Plus de stock : le même geste achète et boit. */
+  buys: boolean;
+  /** Points de vie rendus à CE héros. */
+  hp: number;
+  /** null : le geste est permis. */
+  reason: string | null;
+  /** Il ne manque que l'or : le geste reste ouvert, il dit combien. */
+  tooDear: boolean;
+  spoken: string;
+}
+
+/** Les potions de soin, telles que ce héros peut les boire maintenant. */
+export function potionViews(content: GameContent, state: GameState, heroId: HeroId, now: number): PotionView[] {
+  return potions(content).flatMap((def) => {
+    if (def.effect.type !== "heal") return [];
+    const stock = consumableStock(state, def.id);
+    const heal = checkHeal(content, state, heroId, def.id, now);
+    // `potion_missing` : tout le reste est permis. Il ne manque que d'acheter.
+    const error = heal === "potion_missing" ? checkBuyConsumable(content, state, def.id) : heal;
+    // L'effet réel sur CE héros : une potion s'arrête dès que la vie est pleine.
+    const remedy = remedyFor(content, state, heroId, def.id, now);
+    const hp = remedy?.hp ?? Math.max(1, Math.round(def.effect.share * heroMaxHp(content, heroId)));
+    const seconds = Math.ceil(remedy === null ? def.effect.seconds : (remedy.to - remedy.from) / 1000);
+    const buys = stock === 0;
+    const reason = error === null ? null : healErrorText(content, state, def.id, error);
+    const spoken = [
+      `${def.name}, ${hp}${NBSP}points de vie en ${spokenDuration(seconds)}`,
+      buys ? `Aucune en stock, ${piecesLabel(def.cost)} pour l'acheter et la boire` : `${stock} en stock`,
+      ...(reason === null ? [] : [reason.replace(/\.$/, "")]),
+    ];
+    return [{ id: def.id, name: def.name, stock, price: def.cost, buys, hp, reason, tooDear: error === "not_enough_gold", spoken: `${spoken.join(". ")}.` }];
+  });
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Capacités
 // ---------------------------------------------------------------------------------------------------
@@ -195,7 +341,7 @@ function abilityEffectLine(content: GameContent, effect: AbilityEffect): string 
     case "vsTrait":
       return `+${effect.power} de puissance · mission «${NBSP}${lookup(content.traits, effect.trait)?.name ?? effect.trait}${NBSP}»`;
     case "onStat":
-      return `+${effect.power} de puissance · mission de ${STAT_LOOK[effect.stat].label}`;
+      return `+${effect.power} de puissance · mission ${ofStat(effect.stat)}`;
     case "always":
       return `+${effect.power} de puissance, toujours`;
     case "perTroop":
@@ -270,10 +416,22 @@ export function gainsText(gains: readonly Gain[]): string {
 }
 
 export interface HeroStatBar extends StatRowView {
-  /** Part de la barre venant du héros lui-même (départ, niveaux, don), puis de son équipement (0 à 1). */
+  /** Part de la barre venant du héros lui-même (départ, niveaux, don, serments), puis de son équipement (0 à 1). */
   ownShare: number;
   gearShare: number;
   spoken: string;
+}
+
+/**
+ * Ses caractéristiques à un niveau donné, sans équipement : il grandit comme sa voie le veut, et garde ce que la
+ * rencontre, son ancien bataillon ou ses serments lui ont donné.
+ */
+function ownStatsAt(content: GameContent, state: GameState, heroId: HeroId, level: number): Stats {
+  const def = content.heroes[heroId];
+  const own = heroStatsAtLevel(def, level, heroGrowth(content, state, heroId));
+  const { gift, path } = heroStats(content, state, heroId);
+  const at = (stat: Stat): number => own[stat] + gift[stat] + path[stat];
+  return { force: at("force"), agilite: at("agilite"), magie: at("magie"), meneur: at("meneur") };
 }
 
 /**
@@ -284,7 +442,7 @@ export function heroStatBars(content: GameContent, state: GameState, heroId: Her
   const def = lookup(content.heroes, heroId);
   if (def === undefined || lookup(state.heroes, heroId) === undefined) return [];
   const rows = statRows(content, state, heroId);
-  const peak = heroStatsAtLevel(def, content.rules.maxLevel);
+  const peak = ownStatsAt(content, state, heroId, content.rules.maxLevel);
   const scale = Math.max(1, ...STATS.map((stat) => peak[stat]), ...rows.map((row) => row.total));
   const share = (points: number): number => Math.min(1, Math.max(0, points / scale));
   return rows.map((row) => ({
@@ -296,20 +454,25 @@ export function heroStatBars(content: GameContent, state: GameState, heroId: Her
 }
 
 export interface StatSourceRow extends StatRowView {
-  /** « Départ 5 · Niveau +2 · Don +1 · Équipement +3 » (les parts nulles ne sont pas écrites). */
+  /** « Départ 5 · Niveau +2 · Voie +3 · Don +1 · Équipement +3 » (les parts nulles ne sont pas écrites). */
   detail: string;
 }
 
 /** D'où viennent les points de chaque caractéristique (feuille de détail). */
 export function statSources(content: GameContent, state: GameState, heroId: HeroId): StatSourceRow[] {
   const stats = heroStats(content, state, heroId);
+  const legacy = lookup(state.heroes, heroId)?.legacy;
   return statRows(content, state, heroId).map((row) => {
     const parts = [`Départ${NBSP}${stats.base[row.stat]}`];
     const add = (name: string, points: number): void => {
       if (points !== 0) parts.push(`${name}${NBSP}${signed(points)}`);
     };
     add("Niveau", stats.level[row.stat]);
-    add("Don", stats.gift[row.stat]);
+    add("Voie", stats.path[row.stat]);
+    // Le moteur range le vécu d'un vétéran avec les dons : ici, on dit d'où il vient.
+    const inherited = legacy?.stat === row.stat ? Math.min(legacy.points, stats.gift[row.stat]) : 0;
+    add("Don", stats.gift[row.stat] - inherited);
+    add("Héritage", inherited);
     add("Équipement", stats.equipment[row.stat]);
     return { ...row, detail: parts.join(" · ") };
   });
@@ -332,28 +495,34 @@ export interface LevelStep {
   gains: Gain[];
   /** Capacités acquises à ce niveau. */
   abilities: AbilityRow[];
-  /** Ses caractéristiques à ce niveau, sans équipement (le don reçu à la rencontre est compris). */
+  /** Ses caractéristiques à ce niveau, sans équipement (don, héritage et points des serments compris). */
   totals: Gain[];
   /** XP qu'il reste à gagner pour l'atteindre (0 si atteint). */
   xpLeft: number;
   spoken: string;
 }
 
-/** L'échelle des niveaux, de 1 au niveau maximal : ce que chacun apporte à ce héros. */
+/** Les capacités qui viennent avec les niveaux : celles de sa voie si elle en a. Celles des rangs sont dans `pathView`. */
+function levelAbilities(content: GameContent, state: GameState, heroId: HeroId): readonly HeroAbility[] {
+  return heroPath(content, state, heroId)?.def.abilities ?? content.heroes[heroId].abilities;
+}
+
+/** L'échelle des niveaux, de 1 au niveau maximal : ce que chacun apporte à ce héros, sur la voie qu'il suit. */
 export function levelLadder(content: GameContent, state: GameState, heroId: HeroId): LevelStep[] {
   const def = lookup(content.heroes, heroId);
   const hero = lookup(state.heroes, heroId);
   if (def === undefined || hero === undefined) return [];
-  const gift = giftStats(content, state, heroId);
+  const growth = heroGrowth(content, state, heroId);
+  const learned = levelAbilities(content, state, heroId);
   const steps: LevelStep[] = [];
   let xpLeft = -hero.xp;
   for (let level = 1; level <= content.rules.maxLevel; level += 1) {
     if (level > hero.level) xpLeft += xpForLevel(content, level - 1);
     const reached = level <= hero.level;
-    const own = heroStatsAtLevel(def, level);
-    const before = level === 1 ? undefined : heroStatsAtLevel(def, level - 1);
-    const gains = statGains(statDelta(own, before));
-    const abilities = abilityRows(content, def.abilities.filter((ability) => ability.level === level).map((ability) => ability.abilityId));
+    const before = level === 1 ? undefined : heroStatsAtLevel(def, level - 1, growth);
+    const gains = statGains(statDelta(heroStatsAtLevel(def, level, growth), before));
+    const totals = ownStatsAt(content, state, heroId, level);
+    const abilities = abilityRows(content, learned.filter((ability) => ability.level === level).map((ability) => ability.abilityId));
     const missing = reached ? 0 : Math.max(0, xpLeft);
     const spoken = [
       `Niveau${NBSP}${level}`,
@@ -368,7 +537,7 @@ export function levelLadder(content: GameContent, state: GameState, heroId: Hero
       next: level === hero.level + 1,
       gains,
       abilities,
-      totals: STATS.map((stat) => ({ stat, amount: own[stat] + gift[stat] })),
+      totals: STATS.map((stat) => ({ stat, amount: totals[stat] })),
       xpLeft: missing,
       spoken: spoken.join(", "),
     });
@@ -380,6 +549,93 @@ export function levelLadder(content: GameContent, state: GameState, heroId: Hero
 function statDelta(after: Partial<Stats>, before: Partial<Stats> | undefined): Stats {
   const delta = (stat: Stat): number => (after[stat] ?? 0) - (before?.[stat] ?? 0);
   return { force: delta("force"), agilite: delta("agilite"), magie: delta("magie"), meneur: delta("meneur") };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Voies et serments
+// ---------------------------------------------------------------------------------------------------
+
+/** Une voie, comme on la montre : la couleur et l'icône de sa caractéristique. */
+export interface PathLook {
+  id: PathId;
+  name: string;
+  stat: Stat;
+}
+
+/** Un cran de la marque : un serment, dans l'ordre du récit. */
+export interface PathNotch {
+  oathId: OathId;
+  /** `pending` : le chapitre est réussi, le serment attend. `ahead` : plus loin dans l'histoire. */
+  state: "sworn" | "pending" | "ahead";
+  title: string;
+  /** La voie choisie, et les mots du choix (serment prononcé). */
+  path: PathLook | null;
+  choice: string | null;
+  description: string | null;
+}
+
+export interface PathRankRow {
+  rank: number;
+  reached: boolean;
+  gains: Gain[];
+  ability: AbilityRow | null;
+}
+
+export interface PathView {
+  notches: PathNotch[];
+  /** La voie dominante ; null tant que rien n'est juré. */
+  dominant: (PathLook & { title: string; description: string; rank: number; ranks: PathRankRow[] }) | null;
+  /** Le premier serment qui attend. */
+  pendingOathId: OathId | null;
+  spoken: string;
+}
+
+/** La marque de voie d'un héros ; null s'il n'a pas de voie (compagnons, vétérans). */
+export function pathView(content: GameContent, state: GameState, heroId: HeroId): PathView | null {
+  const paths = lookup(content.heroes, heroId)?.paths ?? [];
+  const oaths = oathSteps(content).filter(({ oath }) => oath.heroId === heroId);
+  if (paths.length === 0 || oaths.length === 0 || lookup(state.heroes, heroId) === undefined) return null;
+  const look = (id: PathId | undefined): PathLook | null => {
+    const def = paths.find((path) => path.id === id);
+    return def === undefined ? null : { id: def.id, name: def.name, stat: def.stat };
+  };
+  const waiting = pendingOaths(content, state).map(({ oath }) => oath.id);
+  const notches = oaths.map(({ oath }): PathNotch => {
+    const option = sworn(state, oath);
+    return {
+      oathId: oath.id,
+      state: option !== undefined ? "sworn" : waiting.includes(oath.id) ? "pending" : "ahead",
+      title: oath.title,
+      path: look(option?.pathId),
+      choice: option?.label ?? null,
+      description: option?.description ?? null,
+    };
+  });
+  const current = heroPath(content, state, heroId);
+  const dominant =
+    current === null
+      ? null
+      : {
+          id: current.def.id,
+          name: current.def.name,
+          stat: current.def.stat,
+          title: current.def.title,
+          description: current.def.description,
+          rank: current.rank,
+          ranks: current.def.ranks.map((rank, index) => ({
+            rank: index + 1,
+            reached: index < current.rank,
+            gains: statGains(rank.bonus),
+            ability: rank.abilityId === undefined ? null : (abilityRows(content, [rank.abilityId])[0] ?? null),
+          })),
+        };
+  const pendingOathId = notches.find((notch) => notch.state === "pending")?.oathId ?? null;
+  const spoken = [
+    dominant === null ? "Aucun serment prononcé" : `Voie${NBSP}: ${dominant.name}, rang${NBSP}${dominant.rank} sur ${dominant.ranks.length}`,
+    ...notches.flatMap((notch) => (notch.path === null ? [] : [`${notch.title}${NBSP}: ${notch.path.name}`])),
+    ...(pendingOathId === null ? [] : ["Un serment t'attend"]),
+  ];
+  return { notches, dominant, pendingOathId, spoken: `${spoken.join(". ")}.` };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -509,11 +765,11 @@ export function heroItemRows(content: GameContent, state: GameState, heroId: Her
 // ---------------------------------------------------------------------------------------------------
 
 /** Première condition non remplie (null si tout est rempli). */
-function firstUnmet(condition: Condition, state: GameState): Condition | null {
-  if (evalCondition(condition, state)) return null;
+function firstUnmet(content: GameContent, condition: Condition, state: GameState): Condition | null {
+  if (evalCondition(content, condition, state)) return null;
   if (condition.type !== "all" && condition.type !== "any") return condition;
   for (const child of condition.of) {
-    const unmet = firstUnmet(child, state);
+    const unmet = firstUnmet(content, child, state);
     if (unmet !== null) return unmet;
   }
   return condition;
@@ -523,7 +779,7 @@ function firstUnmet(condition: Condition, state: GameState): Condition | null {
 export function troopLockLine(content: GameContent, state: GameState, typeId: TroopTypeId): string | null {
   const type = lookup(content.troopTypes, typeId);
   if (type === undefined || isTroopUnlocked(content, state, typeId)) return null;
-  const unmet = type.requires === undefined ? null : firstUnmet(type.requires, state);
+  const unmet = type.requires === undefined ? null : firstUnmet(content, type.requires, state);
   if (unmet?.type === "missionSucceeded") {
     const mission = lookup(content.missions, unmet.missionId);
     if (mission !== undefined) return `Réussis «${NBSP}${mission.name}${NBSP}»`;
@@ -609,6 +865,7 @@ export interface PaidAction {
 
 export interface TroopRow {
   id: string;
+  typeId: TroopTypeId;
   /** « Bataillon nº 3 » : le numéro ne change jamais, même après une fusion. */
   title: string;
   level: number;
@@ -618,6 +875,12 @@ export interface TroopRow {
   stats: string;
   /** « En mission » / « De retour » ; null au camp. */
   away: string | null;
+  /** Un héros peut en sortir, là, maintenant. */
+  promotable: boolean;
+  /** Chemin vers le niveau suivant (0 à 1), et ce qu'il y a au bout : l'étoile d'un héros, un niveau, ou rien de plus. */
+  xp: { ratio: number; next: "star" | number | null };
+  /** La mécanique, en une ligne, là où on la cherche : la feuille du bataillon. null quand le bouton la dit déjà. */
+  starLine: string | null;
   spoken: string;
 }
 
@@ -648,7 +911,7 @@ export function troopTitle(troopId: string): string {
 function troopStats(content: GameContent, troop: TroopState): string {
   const xp = isTroopMaxLevel(content, troop.level)
     ? "niveau maximum"
-    : `${troop.xp}${NBSP}/${NBSP}${xpForLevel(content, troop.level)}${NBSP}XP`;
+    : `${troop.xp}${NBSP}/${NBSP}${troopXpForLevel(content, troop.level)}${NBSP}XP`;
   return [`Niveau${NBSP}${troop.level}`, xp, gainsText(troopGains(content, troop))].filter((part) => part !== "").join(" · ");
 }
 
@@ -661,20 +924,42 @@ function troopGains(content: GameContent, troop: TroopState): Gain[] {
     .map(({ stat }) => ({ stat, amount: troopPower(content, troop, stat) }));
 }
 
+/** « Au niveau 6, l'un d'eux devient un héros. » */
+function troopStarLine(content: GameContent, state: GameState, troop: TroopState): string | null {
+  if (veteransLeft(content, state, troop.typeId).length === 0) return "Leurs héros sont déjà tous à tes côtés.";
+  if (troop.level < content.rules.troopHeroLevel) return `Au niveau${NBSP}${content.rules.troopHeroLevel}, l'un d'eux devient un héros.`;
+  return checkPromote(content, state, troop.id) === "troop_busy" ? "À leur retour, l'un d'eux peut devenir un héros." : null;
+}
+
+/** Où mène la barre d'expérience d'un bataillon. */
+function troopXp(content: GameContent, state: GameState, troop: TroopState): TroopRow["xp"] {
+  if (isTroopMaxLevel(content, troop.level)) return { ratio: 1, next: null };
+  const next = troop.level + 1;
+  const star = next === content.rules.troopHeroLevel && veteransLeft(content, state, troop.typeId).length > 0;
+  return { ratio: Math.min(1, Math.max(0, troop.xp / Math.max(1, troopXpForLevel(content, troop.level)))), next: star ? "star" : next };
+}
+
 function troopRow(content: GameContent, state: GameState, type: TroopTypeDef, troop: TroopState): TroopRow {
   const instance = activeInstanceOfTroop(state, troop.id);
   const away = instance === undefined ? null : instance.status === "ready" ? "De retour" : "En mission";
   const title = troopTitle(troop.id);
   const stats = troopStats(content, troop);
+  const promotable = checkPromote(content, state, troop.id) === null;
+  const xp = troopXp(content, state, troop);
+  const extra = promotable ? " Un héros peut en sortir." : xp.next === "star" ? " Bientôt un héros." : "";
   return {
     id: troop.id,
+    typeId: type.id,
     title,
     level: troop.level,
     count: troop.count,
     size: type.size,
     stats,
     away,
-    spoken: `${title}, ${menLabel(type, troop.count)} sur ${type.size}. ${stats}.${away !== null ? ` ${away}.` : ""}`,
+    promotable,
+    xp,
+    starLine: troopStarLine(content, state, troop),
+    spoken: `${title}, ${menLabel(type, troop.count)} sur ${type.size}. ${stats}.${away !== null ? ` ${away}.` : ""}${extra}`,
   };
 }
 
@@ -797,6 +1082,99 @@ export function mergedToast(content: GameContent, troop: TroopState): string {
   const type = lookup(content.troopTypes, troop.typeId);
   const title = `Fusion faite${NBSP}: ${troopTitle(troop.id)}`;
   return type === undefined ? `${title}.` : `${title}, ${menLabel(type, troop.count)}.`;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Un bataillon devient un héros
+// ---------------------------------------------------------------------------------------------------
+
+/** Raison d'un refus (table exhaustive : une erreur ajoutée ne compile pas). */
+export const PROMOTE_ERROR_TEXT: Record<PromoteError | NotHydrated, string> = {
+  unknown_troop: "Ce bataillon n'est plus là.",
+  troop_busy: "En mission. Attends leur retour.",
+  level_too_low: "Pas encore assez aguerri.",
+  no_veteran_left: "Leurs héros sont déjà tous à tes côtés.",
+  not_hydrated: NOT_HYDRATED_TEXT,
+};
+
+export interface PromotionView {
+  troopId: string;
+  typeId: TroopTypeId;
+  title: string;
+  /** « 8 fantassins » : ceux qui rentrent chez eux. */
+  leaving: string;
+  count: number;
+  /** Ce que le héros garde de l'unité, quel qu'il soit. */
+  bonus: AbilityRow[];
+  /** Ce que l'unité a vécu : des points, pour toujours. */
+  legacy: Gain;
+  /** Niveau auquel il arrivera. */
+  level: number;
+  spoken: string;
+}
+
+/** Ce qui va se passer si l'on nomme un héros ; null si ce bataillon ne peut pas (ou plus) en donner. */
+export function promotionView(content: GameContent, state: GameState, troopId: string): PromotionView | null {
+  const troop = findTroop(state, troopId);
+  const type = lookup(content.troopTypes, troop?.typeId);
+  if (troop === undefined || type === undefined || checkPromote(content, state, troopId) !== null) return null;
+  const level = veteranLevel(content, state);
+  const kept = type.abilities.filter((id) =>
+    veteransLeft(content, state, type.id).every((def) => def.abilities.some((ability) => ability.abilityId === id && ability.level <= level)),
+  );
+  const { stat, points } = troopLegacy(content, type, troop.deeds);
+  const bonus = abilityRows(content, kept);
+  const leaving = menLabel(type, troop.count);
+  return {
+    troopId,
+    typeId: type.id,
+    title: type.name,
+    leaving,
+    count: troop.count,
+    bonus,
+    legacy: { stat, amount: points },
+    level,
+    spoken: [
+      ...bonus.map((ability) => `Il garde ${ability.name}, ${ability.effect}`),
+      `Il hérite de ${gainsText([{ stat, amount: points }])}`,
+      `Tu perds ${leaving}`,
+    ].join(". "),
+  };
+}
+
+export interface RevealView {
+  heroId: HeroId;
+  name: string;
+  title: string;
+  description: string;
+  level: number;
+  legacy: Gain;
+  /** L'unité d'où il sort. */
+  typeId: TroopTypeId;
+  /** Médaillons qui se rejoignent : un par soldat, entre 3 et 10. */
+  soldiers: number;
+  spoken: string;
+}
+
+/** Le héros qui vient d'apparaître, d'après ce que le moteur a répondu. */
+export function revealView(
+  content: GameContent,
+  outcome: { heroId: HeroId; level: number; legacy: { stat: Stat; points: number }; troop: TroopState },
+): RevealView | null {
+  const def = lookup(content.heroes, outcome.heroId);
+  if (def === undefined) return null;
+  const legacy: Gain = { stat: outcome.legacy.stat, amount: outcome.legacy.points };
+  return {
+    heroId: def.id,
+    name: def.name,
+    title: def.title,
+    description: def.description,
+    level: outcome.level,
+    legacy,
+    typeId: outcome.troop.typeId,
+    soldiers: Math.min(10, Math.max(3, outcome.troop.count)),
+    spoken: `${def.name}, ${def.title}, niveau${NBSP}${outcome.level}. Héritage${NBSP}: ${gainsText([legacy])}. ${def.description}`,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------

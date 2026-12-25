@@ -303,6 +303,13 @@ describe("écrans gardés montés", () => {
     expect(shown(at("heroes", heroPierre, missionGnolls))).toEqual([["2:missionDetail:bandits_ravin", true]]);
   });
 
+  test("soigner un héros depuis la fiche de mission : l'équipe en préparation attend dessous", () => {
+    expect(shown(at("missions", missionGnolls, heroPierre))).toEqual([
+      ["1:missionDetail:bandits_ravin", false],
+      ["2:heroDetail:pierre", true],
+    ]);
+  });
+
   test("une rencontre décidée reste montée sous la mission qu'elle vient d'ouvrir", () => {
     const over = push(at("home", encounter), missionGnolls);
     expect(shown(over)).toEqual([

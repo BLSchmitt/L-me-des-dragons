@@ -68,7 +68,7 @@ export function StatRow({
       <AppText variant="small" color={color.verd300} align="right" numberOfLines={1} style={styles.gearValue}>
         {gear !== 0 ? (gear > 0 ? `+${gear}` : `\u2212${-gear}`) : ""}
       </AppText>
-      <AppText variant="bodyStrong" color={best ? tint : color.parch100} align="right" numberOfLines={1} style={styles.value}>
+      <AppText variant="bodyStrong" color={color.parch100} align="right" numberOfLines={1} style={styles.value}>
         {value}
       </AppText>
     </View>

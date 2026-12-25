@@ -1,11 +1,13 @@
 import { content } from "../data";
-import { addHero, encounterFlag, lookup, newGame, resolveEncounter, xpForLevel } from "../game/engine";
+import { addHero, encounterFlag, heroGrowth, heroTitle, lookup, newGame, oathFlag, resolveEncounter, troopXpForLevel, xpForLevel } from "../game/engine";
 import type { GameContent, GameState, MissionResult } from "../game/engine";
 import {
+  arcEnding,
   discoveries,
   encounterPrompt,
   extraPagesLine,
   missionRewards,
+  oathPrompt,
   resultRewards,
   returnViews,
   someoneLeveled,
@@ -14,6 +16,7 @@ import {
   xpSteps,
 } from "./chestView";
 import { statGains } from "./statView";
+import { altarsLine } from "./storyView";
 
 const NBSP = "\u00A0";
 
@@ -42,6 +45,7 @@ function resultOf(patch: Partial<MissionResult> = {}): MissionResult {
     text: null,
     unlocked: { missionIds: [], chronicleIds: [], troopTypeIds: [] },
     encounterHeroId: null,
+    oathId: null,
     ...patch,
   };
 }
@@ -203,6 +207,39 @@ describe("retour de l'équipe", () => {
     const [view] = returnViews(content, resultOf({ heroes: [hero({ levelBefore: max, levelAfter: max, xpAfter: 0 })] }));
     expect(view).toMatchObject({ gain: null, steps: [{ level: max, from: 1, to: 1 }] });
   });
+
+  test("la barre d'un bataillon suit son expérience à lui, pas celle d'un héros", () => {
+    const [view] = returnViews(content, resultOf({ troops: [troop({ levelBefore: 2, levelAfter: 2, xpBefore: 0, xpAfter: 10 })] }));
+    expect(view.steps).toEqual([{ level: 2, from: 0, to: 10 / troopXpForLevel(content, 2) }]);
+  });
+
+  test("un héros qui suit une voie gagne les points de sa voie", () => {
+    const mission = Object.values(content.missions).find(({ oath }) => oath?.heroId === "pierre");
+    const option = mission?.oath?.options.find(({ pathId }) => content.heroes.pierre.paths?.find(({ id }) => id === pathId)?.growth !== undefined);
+    if (mission?.oath === undefined || option === undefined) throw new Error("aucun serment de Pierre");
+    const sworn = fresh({ flags: { [oathFlag(mission.oath.id)]: option.id } });
+    const max = content.rules.maxLevel;
+    const climb = resultOf({ heroes: [hero({ leveledUp: true, levelBefore: 1, levelAfter: max, xpAfter: 0 })] });
+    const [view] = returnViews(content, climb, sworn);
+    const growth = heroGrowth(content, sworn, "pierre");
+    for (const { stat, amount } of view.gains) expect(Math.abs(amount - (growth?.[stat] ?? 0) * (max - 1))).toBeLessThan(1);
+    expect(view.gains).not.toEqual(returnViews(content, climb)[0].gains);
+  });
+});
+
+describe("serment", () => {
+  const mission = Object.values(content.missions).find(({ oath }) => oath !== undefined);
+  const oath = mission?.oath;
+  if (mission === undefined || oath === undefined) throw new Error("aucun serment dans le jeu");
+
+  test("proposé tant qu'il n'est pas prononcé, et seulement par le chapitre qui l'ouvre", () => {
+    const won = resultOf({ missionId: mission.id, oathId: oath.id });
+    expect(oathPrompt(content, fresh(), won)).toEqual({ oathId: oath.id, label: "Prêter serment" });
+    expect(oathPrompt(content, fresh({ flags: { [oathFlag(oath.id)]: oath.options[0].id } }), won)).toBeNull();
+    expect(oathPrompt(content, fresh(), resultOf({ missionId: mission.id, success: false }))).toBeNull();
+    expect(oathPrompt(content, fresh(), resultOf({ oathId: oath.id }))).toBeNull();
+    expect(oathPrompt(content, fresh(), resultOf({ missionId: "inconnue", oathId: oath.id }))).toBeNull();
+  });
 });
 
 describe("rencontre", () => {
@@ -218,6 +255,23 @@ describe("rencontre", () => {
   test("sans rencontre, ou avec un héros inconnu : rien", () => {
     expect(encounterPrompt(content, fresh(), resultOf())).toBeNull();
     expect(encounterPrompt(content, fresh(), resultOf({ encounterHeroId: "inconnu" }))).toBeNull();
+  });
+});
+
+describe("fin d'un récit", () => {
+  const arc = content.arcs[0];
+  const last = arc.missionIds[arc.missionIds.length - 1];
+
+  test("au retour du dernier chapitre réussi : qui il est devenu, ses autels, et la suite", () => {
+    const told = fresh({ stats: Object.fromEntries(arc.missionIds.map((id) => [id, { successes: 1, failures: 0, declines: 0 }])) });
+    const ending = arcEnding(content, told, resultOf({ missionId: last }));
+    expect(ending).toMatchObject({ heroId: arc.heroId, heading: "Fin du récit de Pierre", title: heroTitle(content, told, arc.heroId) });
+    expect(ending?.lines).toEqual([altarsLine(told), "À venir\u00A0: la Chamane et le Prince"]);
+  });
+
+  test("ni après un échec, ni après un autre chapitre, ni après un contrat ou une mission inconnue", () => {
+    const others = [resultOf({ missionId: last, success: false }), resultOf({ missionId: arc.missionIds[0] }), resultOf(), resultOf({ missionId: "inconnue" })];
+    for (const result of others) expect(arcEnding(content, fresh(), result)).toBeNull();
   });
 });
 
@@ -255,5 +309,17 @@ describe("découvertes", () => {
     expect(extraPagesLine(content, won)).toBe(`+1${NBSP}page dans les Chroniques`);
     expect(discoveries(content, fresh(), resultOf({ missionId: "pierre_01_serment", success: false }))).toEqual([]);
     expect(extraPagesLine(content, resultOf({ unlocked }))).toBeNull();
+  });
+
+  test("un bataillon qui vient d'atteindre le niveau d'un héros se signale une fois, en tête", () => {
+    const level = content.rules.troopHeroLevel;
+    const at = (now: number): GameState => fresh({ troops: [{ id: "t1", typeId: "fantassins", count: 10, level: now, xp: 0 }] });
+    const back = (levelBefore: number, levelAfter: number): MissionResult => resultOf({ troops: [troop({ levelBefore, levelAfter })] });
+    const ready = { key: "promotion-t1", kind: "promotion", troopId: "t1", title: `${content.troopTypes.fantassins.name} à promouvoir` };
+    expect(discoveries(content, at(level), back(level - 1, level))).toEqual([ready]);
+    // Déjà prêt avant de partir, pas encore prêt, ou dissous : rien de neuf à dire.
+    expect(discoveries(content, at(level), back(level, level))).toEqual([]);
+    expect(discoveries(content, at(level - 1), back(level - 2, level - 1))).toEqual([]);
+    expect(discoveries(content, fresh({ troops: [] }), back(level - 1, level))).toEqual([]);
   });
 });

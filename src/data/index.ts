@@ -5,6 +5,7 @@ import { ARCS, STORY_MISSIONS } from "./arcs";
 import { RULES } from "./balance";
 import { CHRONICLES } from "./chronicles";
 import { CONSUMABLES } from "./consumables";
+import { FOES } from "./foes";
 import { HEROES } from "./heroes";
 import { ITEMS } from "./items";
 import { CONTRACTS, SCENES } from "./missions";
@@ -29,6 +30,7 @@ export const content: GameContent = {
   troopTypes: byId(TROOP_TYPES),
   consumables: byId(CONSUMABLES),
   scenes: byId(SCENES),
+  foes: byId(FOES),
 };
 
 export { ABILITIES, TRAITS } from "./abilities";
@@ -36,9 +38,11 @@ export { ARCS, STORY_MISSIONS } from "./arcs";
 export { RULES } from "./balance";
 export { CHRONICLES } from "./chronicles";
 export { CONSUMABLES } from "./consumables";
+export { FOES } from "./foes";
 export { HEROES } from "./heroes";
 export { ITEMS } from "./items";
 export { CONTRACTS, SCENES } from "./missions";
+export { OATHS } from "./oaths";
 export { TROOP_TYPES } from "./troops";
 export { INVENTED } from "./invented";
 export type { InventedEntry } from "./invented";

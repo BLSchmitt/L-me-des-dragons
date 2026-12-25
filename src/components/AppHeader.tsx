@@ -1,11 +1,12 @@
 import React from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { playSound } from "../services/gameSound";
-import { color, size, space } from "../theme";
+import { border, color, size, space } from "../theme";
 import { AppText } from "./AppText";
+import { DECOR } from "./decor";
 import { IconButton } from "./IconButton";
 
 export interface AppHeaderProps {
@@ -29,6 +30,23 @@ export interface AppHeaderProps {
   style?: StyleProp<ViewStyle>;
 }
 
+/** Filet de laiton sous l'en-tête : une vis à chaque bout, et une roue à demi cachée derrière, au milieu. */
+function Rule(): React.JSX.Element {
+  return (
+    <View style={styles.rule}>
+      <View style={styles.line} />
+      <View style={[styles.end, { left: 0 }]} />
+      <View style={[styles.end, { right: 0 }]} />
+      <View style={styles.halfWheel}>
+        <Image source={DECOR.pinion} fadeDuration={0} accessible={false} style={styles.wheel} />
+      </View>
+    </View>
+  );
+}
+
+const WHEEL = 22;
+const END = 5;
+
 /**
  * En-tête fixe d'un écran empilé : 56 dp. La marge haute du système est posée par `ScreenFrame`
  * (prop `header`), pas ici.
@@ -46,7 +64,7 @@ export function AppHeader({
   if (large) {
     const hasRight = right !== undefined && right !== null;
     return (
-      <View style={[styles.bar, styles.barLarge, !hasRight && styles.barLargePlain, style]}>
+      <View style={[styles.bar, styles.barLarge, !hasRight && styles.barLargePlain, subtitle !== undefined && styles.barSubtitle, style]}>
         <View style={styles.largeTitles}>
           <AppText variant="h1" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} accessibilityRole="header">
             {title ?? ""}
@@ -58,6 +76,7 @@ export function AppHeader({
           )}
         </View>
         {hasRight && <View style={styles.right}>{right}</View>}
+        <Rule />
       </View>
     );
   }
@@ -93,6 +112,7 @@ export function AppHeader({
       ) : (
         <View style={centered ? styles.side : styles.trail} />
       )}
+      <Rule />
     </View>
   );
 }
@@ -103,10 +123,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.s4,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: color.ink900,
   },
   barLarge: { paddingLeft: size.screenMargin, paddingRight: space.s4, paddingVertical: space.s8, gap: space.s8 },
   barLargePlain: { paddingRight: size.screenMargin },
+  // La dernière ligne du sous-titre ne touche pas le filet.
+  barSubtitle: { paddingBottom: space.s12 },
   largeTitles: { flex: 1 },
   title: { flex: 1, includeFontPadding: false },
   // Sans retour : le titre s'aligne sur la marge d'écran (16 dp).
@@ -114,5 +135,18 @@ const styles = StyleSheet.create({
   trail: { width: space.s12 },
   // Sur-titre centré : même largeur des deux côtés pour un centrage exact.
   side: { width: size.iconButton },
+  rule: {
+    position: "absolute",
+    left: size.screenMargin,
+    right: size.screenMargin,
+    bottom: 0,
+    height: WHEEL / 2,
+    alignItems: "center",
+    pointerEvents: "none",
+  },
+  line: { alignSelf: "stretch", height: border.thin, backgroundColor: color.brass700, opacity: 0.8 },
+  end: { position: "absolute", top: -(END - 1) / 2, width: END, height: END, borderRadius: END / 2, backgroundColor: color.brass700 },
+  halfWheel: { width: WHEEL, height: WHEEL / 2, overflow: "hidden" },
+  wheel: { width: WHEEL, height: WHEEL, marginTop: -WHEEL / 2 },
   right: { minWidth: size.iconButton, minHeight: size.iconButton, alignItems: "center", justifyContent: "center" },
 });

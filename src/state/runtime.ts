@@ -11,6 +11,7 @@ import {
   ItemId,
   MissionId,
   MissionResult,
+  OathId,
   OptionId,
   PartyInput,
   TroopTypeId,
@@ -31,9 +32,12 @@ import {
   FAST_MISSIONS_SCALE,
   GameEvent,
   GameStore,
+  HealOutcome,
   KeyValueStorage,
   LaunchResult,
   MergeOutcome,
+  OathOutcome,
+  PromoteOutcome,
   RecruitOutcome,
   createGameStore,
 } from "./createGameStore";
@@ -84,6 +88,9 @@ export interface GameRuntime {
   mergeTroops(aId: string, bId: string): MergeOutcome;
   upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome;
   buyConsumable(consumableId: ConsumableId): BuyOutcome;
+  drinkPotion(heroId: HeroId, consumableId: ConsumableId): HealOutcome;
+  promoteTroop(troopId: string): PromoteOutcome;
+  swearOath(oathId: OathId, optionId: OptionId): OathOutcome;
   chooseStart(heroId: HeroId): boolean;
   resolveEncounter(heroId: HeroId, optionId: OptionId): EncounterOutcome;
   /** Outil de développement (Réglages) : tout au maximum. */
@@ -310,6 +317,9 @@ export function createGameRuntime<TDate, TImportance>(deps: RuntimeDeps<TDate, T
     mergeTroops: (aId, bId) => store.mergeTroops(aId, bId),
     upgradeTroopCap: (typeId) => store.upgradeTroopCap(typeId),
     buyConsumable: (consumableId) => store.buyConsumable(consumableId),
+    drinkPotion: (heroId, consumableId) => store.drinkPotion(heroId, consumableId),
+    promoteTroop: (troopId) => store.promoteTroop(troopId),
+    swearOath: (oathId, optionId) => store.swearOath(oathId, optionId),
     chooseStart: (heroId) => store.chooseStart(heroId),
     resolveEncounter: (heroId, optionId) => store.resolveEncounter(heroId, optionId),
     cheatMax: () => store.cheatMax(),

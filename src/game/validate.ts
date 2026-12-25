@@ -3,10 +3,12 @@
 import { addHero, startingHeroes, startingInventory, writableFlags } from "./companions";
 import { START_FLAG, applyEffects, encounterFlag, evalCondition, isCheating } from "./conditions";
 import { lookup } from "./lookup";
+import { oathFlag, sworn } from "./paths";
 import { canHeroUse, heroMaxHp, isMaxLevel, ownedCopies, xpForLevel } from "./progression";
+import { isPotion } from "./remedies";
 import { newGame } from "./save";
-import { effectiveMission, findOption, instanceHeroIds, isRepeatable, missionStatus } from "./story";
-import { isTroopMaxLevel } from "./troops";
+import { effectiveMission, findOption, instanceHeroIds, isRepeatable, launchOptions, missionStatus, optionsFor } from "./story";
+import { isTroopMaxLevel, troopXpForLevel } from "./troops";
 import {
   AbilityId,
   CHRONICLE_CATEGORIES,
@@ -15,11 +17,17 @@ import {
   Effect,
   GameContent,
   GameState,
+  HeroAbility,
+  HeroDef,
   MissionDef,
   MissionId,
+  OathDef,
+  OathOptionDef,
   Origin,
   RARITIES,
   STATS,
+  SecondStat,
+  Stat,
   Stats,
 } from "./types";
 
@@ -30,6 +38,11 @@ export const MAX_MISSION_DURATION_SEC = 7200;
 export const MAX_HERO_SLOTS = 3;
 export const MAX_TROOP_SLOTS = 3;
 export const MAX_CONSUMABLE_SLOTS = 2;
+/** Part de la seconde caractéristique d'une mission : assez pour compter, jamais plus que la principale. */
+export const MIN_SECOND_SHARE = 0.2;
+export const MAX_SECOND_SHARE = 0.5;
+/** Une voie compte trois rangs : un par serment. */
+export const PATH_RANKS = 3;
 
 function walkCondition(cond: Condition | undefined, visit: (c: Condition) => void): void {
   if (!cond) return;
@@ -38,17 +51,31 @@ function walkCondition(cond: Condition | undefined, visit: (c: Condition) => voi
   if (cond.type === "not") walkCondition(cond.of, visit);
 }
 
-/** Toutes les conditions du contenu, avec le nom de ce qui les porte. */
-function allConditions(content: GameContent): [string, Condition | undefined][] {
+/** Conditions qui OUVRENT quelque chose (mission, approche, chronique, bataillon), avec le nom de ce qui les porte. */
+function gatingConditions(content: GameContent): [string, Condition | undefined][] {
   return [
     ...Object.values(content.chronicles).map((c): [string, Condition | undefined] => [`chronique ${c.id}`, c.revealedWhen]),
     ...Object.values(content.missions).map((m): [string, Condition | undefined] => [`mission ${m.id}`, m.requires]),
+    ...Object.values(content.missions).flatMap((m) =>
+      (m.choice?.options ?? []).map((o): [string, Condition | undefined] => [`mission ${m.id} / ${o.id}`, o.when])
+    ),
     ...Object.values(content.troopTypes).map((t): [string, Condition | undefined] => [`troupe ${t.id}`, t.requires]),
   ];
 }
 
+/** Toutes les conditions du contenu : celles qui ouvrent quelque chose, et celles qui changent un récit. */
+function allConditions(content: GameContent): [string, Condition | undefined][] {
+  return [
+    ...gatingConditions(content),
+    ...Object.values(content.missions).flatMap((m) => (m.variants ?? []).map((v, i): [string, Condition | undefined] => [`mission ${m.id} / variante ${i + 1}`, v.when])),
+  ];
+}
+
 function missionEffects(mission: MissionDef): Effect[] {
-  return [...(mission.onSuccess ?? []), ...(mission.choice?.options ?? []).flatMap((o) => o.effects ?? []), ...(mission.encounter?.options ?? []).flatMap((o) => o.effects ?? [])];
+  return [
+    ...(mission.onSuccess ?? []),
+    ...[...(mission.choice?.options ?? []), ...(mission.encounter?.options ?? []), ...(mission.oath?.options ?? [])].flatMap((o) => o.effects ?? []),
+  ];
 }
 
 function originProblem(origin: Origin | undefined): string | null {
@@ -80,6 +107,8 @@ export function validateContent(content: GameContent): string[] {
   const isRate = (x: number) => Number.isFinite(x) && x >= 0 && x <= 1;
   check(Number.isInteger(rules.startingGold) && rules.startingGold >= 0, "règles : startingGold doit être un entier ≥ 0");
   check(isRate(rules.heroHpLossOnFailure), "règles : heroHpLossOnFailure doit être entre 0 et 1");
+  check(isRate(rules.heroHpLossOnSuccess), "règles : heroHpLossOnSuccess doit être entre 0 et 1");
+  check(rules.heroHpLossOnSuccess <= rules.heroHpLossOnFailure, "règles : un héros ne perd pas plus de vie à une réussite qu'à un échec");
   check(Number.isFinite(rules.heroHpRegenPerMinute) && rules.heroHpRegenPerMinute > 0, "règles : heroHpRegenPerMinute doit être > 0 (sinon un héros blessé le reste)");
   check(isRate(rules.heroMinHpToStart), "règles : heroMinHpToStart doit être entre 0 et 1");
   check(Number.isFinite(rules.troopPowerPerLevel) && rules.troopPowerPerLevel >= 0, "règles : troopPowerPerLevel doit être ≥ 0");
@@ -87,6 +116,14 @@ export function validateContent(content: GameContent): string[] {
   check(Number.isInteger(rules.capUpgradeCost) && rules.capUpgradeCost >= 0, "règles : capUpgradeCost doit être un entier ≥ 0");
   check(Number.isFinite(rules.troopXpShare) && rules.troopXpShare >= 0, "règles : troopXpShare doit être ≥ 0");
   check(Number.isInteger(rules.troopMaxLevel) && rules.troopMaxLevel >= 1, "règles : troopMaxLevel doit être un entier ≥ 1");
+  check(Number.isInteger(rules.troopXpPerLevel) && rules.troopXpPerLevel >= 1, "règles : troopXpPerLevel doit être un entier ≥ 1");
+  check(Number.isInteger(rules.troopXpRise) && rules.troopXpRise >= 0, "règles : troopXpRise doit être un entier ≥ 0");
+  check(
+    Number.isInteger(rules.troopHeroLevel) && rules.troopHeroLevel >= 1 && rules.troopHeroLevel <= rules.troopMaxLevel,
+    "règles : troopHeroLevel doit être un entier de 1 à troopMaxLevel (sinon aucun bataillon ne devient un héros)"
+  );
+  check(Number.isInteger(rules.veteranMinLevel) && rules.veteranMinLevel >= 1 && rules.veteranMinLevel <= rules.maxLevel, "règles : veteranMinLevel doit être un entier de 1 à maxLevel");
+  check(Number.isInteger(rules.veteranLegacy) && rules.veteranLegacy >= 0, "règles : veteranLegacy doit être un entier ≥ 0");
   check(isRate(rules.troopLossOnSuccess) && isRate(rules.troopLossOnFailure), "règles : les pertes des bataillons doivent être entre 0 et 1");
   check(rules.troopLossOnSuccess <= rules.troopLossOnFailure, "règles : un bataillon ne perd pas plus à une réussite qu'à un échec");
   check(isRate(rules.troopLossReductionPerLevel) && isRate(rules.troopLossMinFactor), "règles : troopLossReductionPerLevel et troopLossMinFactor doivent être entre 0 et 1");
@@ -105,6 +142,7 @@ export function validateContent(content: GameContent): string[] {
     ["troupe", content.troopTypes],
     ["consommable", content.consumables],
     ["décor", content.scenes],
+    ["adversaire", content.foes],
   ];
   for (const [label, table] of tables) {
     for (const [key, def] of Object.entries(table)) {
@@ -130,22 +168,54 @@ export function validateContent(content: GameContent): string[] {
     for (const abilityId of abilityIds) check(!!lookup(content.abilities, abilityId), `${owner} : capacité inconnue ${abilityId}`);
   };
 
+  /** Capacités acquises par niveau : connues, à un niveau possible, dans l'ordre. */
+  const checkLevelAbilities = (owner: string, list: HeroAbility[]) => {
+    check(Array.isArray(list), `${owner} : liste de capacités absente`);
+    const abilities = Array.isArray(list) ? list : [];
+    checkAbilities(owner, abilities.map((a) => a.abilityId));
+    for (const { abilityId, level } of abilities) {
+      check(Number.isInteger(level) && level >= 1 && level <= rules.maxLevel, `${owner} : niveau de ${abilityId} invalide`);
+    }
+    check(abilities.every((a, i) => i === 0 || a.level >= abilities[i - 1].level), `${owner} : capacités à ranger par niveau`);
+  };
+  /** Voies d'un héros : trois rangs chacune, qui apportent tous quelque chose. */
+  const checkPaths = (hero: HeroDef) => {
+    const paths = hero.paths ?? [];
+    check(new Set(paths.map((p) => p.id)).size === paths.length, `héros ${hero.id} : ids de voies en double`);
+    for (const path of paths) {
+      const owner = `héros ${hero.id} / voie ${path.id}`;
+      check(ID_FORMAT.test(path.id), `${owner} : id hors format a-z0-9_`);
+      check([path.name, path.title, path.description, path.skin].every((t) => typeof t === "string" && t.trim() !== ""), `${owner} : nom, titre, description et apparence obligatoires`);
+      check(STATS.includes(path.stat), `${owner} : caractéristique inconnue`);
+      checkStats(`${owner} (croissance)`, path.growth, true);
+      if (path.abilities !== undefined) checkLevelAbilities(owner, path.abilities);
+      check(Array.isArray(path.ranks) && path.ranks.length === PATH_RANKS, `${owner} : il faut ${PATH_RANKS} rangs`);
+      for (const [i, rank] of (Array.isArray(path.ranks) ? path.ranks : []).entries()) {
+        const points = STATS.map((stat) => rank.bonus?.[stat] ?? 0);
+        check(points.every((n) => Number.isInteger(n)), `${owner} / rang ${i + 1} : bonus illisible (entiers seulement)`);
+        check(points.some((n) => n > 0) || rank.abilityId !== undefined, `${owner} / rang ${i + 1} : ce rang n'apporte rien`);
+        if (rank.abilityId !== undefined) check(!!lookup(content.abilities, rank.abilityId), `${owner} / rang ${i + 1} : capacité inconnue ${rank.abilityId}`);
+      }
+      const origin = originProblem(path.origin);
+      if (origin) problems.push(`${owner} : ${origin}`);
+      const oaths = Object.values(content.missions).flatMap((m) => (m.oath && m.oath.heroId === hero.id ? [m.oath] : []));
+      check(oaths.some((o) => o.options.some((option) => option.pathId === path.id)), `${owner} : aucun serment n'y mène`);
+    }
+  };
+
   for (const hero of Object.values(content.heroes)) {
     check(hero.name.trim() !== "", `héros ${hero.id} : nom vide`);
     check(hero.description.trim() !== "", `héros ${hero.id} : description vide`);
-    check(["depart", "bientot", "compagnon"].includes(hero.role), `héros ${hero.id} : rôle inconnu`);
+    check(["depart", "bientot", "compagnon", "veteran"].includes(hero.role), `héros ${hero.id} : rôle inconnu`);
+    const units = Object.values(content.troopTypes).flatMap((t) => (Array.isArray(t.veterans) ? t.veterans.filter((id) => id === hero.id) : [])).length;
+    check(units === (hero.role === "veteran" ? 1 : 0), `héros ${hero.id} : un vétéran naît d'exactement un type de bataillon (et lui seul)`);
+    checkPaths(hero);
     checkStats(`héros ${hero.id}`, hero.stats, true);
     checkStats(`héros ${hero.id} (croissance)`, hero.growth, true);
     const met = Object.values(content.missions).filter((m) => m.encounter?.heroId === hero.id).length;
     check(met === (hero.role === "compagnon" ? 1 : 0), `héros ${hero.id} : un compagnon se rencontre dans exactement une mission (et lui seul)`);
     check(Number.isInteger(hero.maxHp) && hero.maxHp > 0, `héros ${hero.id} : maxHp doit être un entier > 0`);
-    const abilities = Array.isArray(hero.abilities) ? hero.abilities : [];
-    check(Array.isArray(hero.abilities), `héros ${hero.id} : liste de capacités absente`);
-    checkAbilities(`héros ${hero.id}`, abilities.map((a) => a.abilityId));
-    for (const { abilityId, level } of abilities) {
-      check(Number.isInteger(level) && level >= 1 && level <= rules.maxLevel, `héros ${hero.id} : niveau de ${abilityId} invalide`);
-    }
-    check(abilities.every((a, i) => i === 0 || a.level >= abilities[i - 1].level), `héros ${hero.id} : capacités à ranger par niveau`);
+    checkLevelAbilities(`héros ${hero.id}`, hero.abilities);
     for (const slot of EQUIPMENT_SLOTS) {
       const itemId = hero.startingEquipment[slot];
       if (itemId === undefined) continue;
@@ -206,6 +276,10 @@ export function validateContent(content: GameContent): string[] {
     check(Number.isInteger(type.startCap) && type.startCap >= 0, `${owner} : la limite de départ doit être un entier ≥ 0`);
     check(Number.isInteger(type.maxCap) && type.maxCap >= type.startCap, `${owner} : la limite maximale doit être un entier ≥ la limite de départ`);
     checkAbilities(owner, type.abilities);
+    check(Array.isArray(type.veterans) && type.veterans.length > 0, `${owner} : aucun vétéran`);
+    for (const heroId of Array.isArray(type.veterans) ? type.veterans : []) {
+      check(lookup(content.heroes, heroId)?.role === "veteran", `${owner} : ${heroId} n'est pas un vétéran`);
+    }
   }
   for (const consumable of Object.values(content.consumables)) {
     const owner = `consommable ${consumable.id}`;
@@ -227,6 +301,13 @@ export function validateContent(content: GameContent): string[] {
       case "troopLosses":
         check(Number.isFinite(effect.factor) && effect.factor >= 0 && effect.factor <= 1, `${owner} : le facteur de pertes doit être entre 0 et 1`);
         break;
+      case "heroLosses":
+        check(Number.isFinite(effect.factor) && effect.factor >= 0 && effect.factor <= 1, `${owner} : le facteur de blessures doit être entre 0 et 1`);
+        break;
+      case "heal":
+        check(Number.isFinite(effect.share) && effect.share > 0 && effect.share <= 1, `${owner} : la part de vie rendue doit être dans ]0 ; 1]`);
+        check(Number.isFinite(effect.seconds) && effect.seconds > 0, `${owner} : le temps que met la potion à agir doit être > 0`);
+        break;
       default: {
         const exhaustive: never = effect;
         void exhaustive;
@@ -235,6 +316,10 @@ export function validateContent(content: GameContent): string[] {
     }
   }
   for (const scene of Object.values(content.scenes)) check(scene.name.trim() !== "", `décor ${scene.id} : nom vide`);
+  for (const foe of Object.values(content.foes)) {
+    check(foe.name.trim() !== "", `adversaire ${foe.id} : nom vide`);
+    check(["creature", "groupe", "epreuve"].includes(foe.kind), `adversaire ${foe.id} : genre inconnu`);
+  }
   for (const chronicle of Object.values(content.chronicles)) {
     check(CHRONICLE_CATEGORIES.includes(chronicle.category), `chronique ${chronicle.id} : catégorie inconnue`);
     check(chronicle.title.trim() !== "", `chronique ${chronicle.id} : titre vide`);
@@ -243,7 +328,7 @@ export function validateContent(content: GameContent): string[] {
   }
 
   // --- Drapeaux : qui écrit quoi. Règle : une clé à plusieurs valeurs n'est écrite que par les options
-  //     d'UNE mission d'histoire (issues exclusives) -> un drapeau posé ne change plus jamais de valeur.
+  //     (ou le serment) d'UNE mission d'histoire (issues exclusives) -> un drapeau posé ne change plus jamais de valeur.
   const known = writableFlags(content);
   const writers = new Map<string, { value: string; missionId: MissionId; fromOption: boolean }[]>();
   for (const mission of Object.values(content.missions)) {
@@ -256,6 +341,7 @@ export function validateContent(content: GameContent): string[] {
     };
     record(mission.onSuccess, false);
     for (const option of mission.choice?.options ?? []) record(option.effects, true);
+    for (const option of mission.oath?.options ?? []) record(option.effects, true);
   }
   for (const [key, list] of writers) {
     if (new Set(list.map((w) => w.value)).size <= 1) continue;
@@ -281,6 +367,11 @@ export function validateContent(content: GameContent): string[] {
         check(Number.isInteger(c.atLeast) && c.atLeast >= 1, `${owner} : niveau requis invalide`);
         check(c.atLeast <= rules.maxLevel, `${owner} : niveau requis au-dessus du niveau maximum`);
       }
+      if (c.type === "heroPath") {
+        const path = lookup(content.heroes, c.heroId)?.paths?.find((p) => p.id === c.pathId);
+        check(!!path, `${owner} : condition sur une voie inconnue ${c.heroId}/${c.pathId}`);
+        check(c.rank === undefined || (Number.isInteger(c.rank) && c.rank >= 1 && c.rank <= PATH_RANKS), `${owner} : rang requis invalide`);
+      }
       if (c.type === "heroOwned") check(!!lookup(content.heroes, c.heroId), `${owner} : condition sur héros inconnu ${c.heroId}`);
       if (c.type === "flag") {
         const values = known.get(c.key);
@@ -293,6 +384,17 @@ export function validateContent(content: GameContent): string[] {
     });
   }
 
+  /** Seconde caractéristique : connue, différente de la principale, pour une part raisonnable. */
+  const checkSecond = (owner: string, stat: Stat, second: SecondStat | undefined) => {
+    if (second === undefined) return;
+    check(STATS.includes(second.stat), `${owner} : seconde caractéristique inconnue`);
+    check(second.stat !== stat, `${owner} : la seconde caractéristique est la même que la principale`);
+    check(
+      Number.isFinite(second.share) && second.share >= MIN_SECOND_SHARE && second.share <= MAX_SECOND_SHARE,
+      `${owner} : la part de la seconde caractéristique doit être entre ${MIN_SECOND_SHARE} et ${MAX_SECOND_SHARE}`
+    );
+  };
+
   const stepsOfArcs = content.arcs.flatMap((arc) => arc.missionIds);
   for (const mission of Object.values(content.missions)) {
     const owner = `mission ${mission.id}`;
@@ -301,6 +403,7 @@ export function validateContent(content: GameContent): string[] {
     check(!(mission.kind === "histoire" && mission.repeatable), `${owner} : un chapitre ne se refait pas`);
     check(Number.isInteger(mission.level) && mission.level >= 1 && mission.level <= rules.maxLevel, `${owner} : le niveau doit être un entier de 1 à ${rules.maxLevel}`);
     check(STATS.includes(mission.stat), `${owner} : caractéristique demandée inconnue`);
+    checkSecond(owner, mission.stat, mission.second);
     if (mission.locationId !== undefined) {
       const place = content.chronicles[mission.locationId];
       check(!!place, `${owner} : lieu inconnu ${mission.locationId}`);
@@ -325,6 +428,11 @@ export function validateContent(content: GameContent): string[] {
       for (const traitId of mission.traits) check(!!lookup(content.traits, traitId), `${owner} : caractéristique inconnue ${traitId}`);
     }
     check(!!lookup(content.scenes, mission.scene), `${owner} : décor inconnu ${String(mission.scene)}`);
+    check(!!lookup(content.foes, mission.foe), `${owner} : adversaire inconnu ${String(mission.foe)}`);
+    for (const [i, variant] of (mission.variants ?? []).entries()) {
+      const texts = [variant.intro, variant.successText, variant.failureText].filter((t) => t !== undefined);
+      check(!!variant.when && texts.length > 0 && texts.every((t) => t.trim() !== ""), `${owner} / variante ${i + 1} : il faut une condition et au moins un texte`);
+    }
     walkCondition(mission.requires, (c) => {
       if (c.type === "missionSucceeded" && c.missionId === mission.id) problems.push(`${owner} : se requiert elle-même`);
     });
@@ -337,6 +445,7 @@ export function validateContent(content: GameContent): string[] {
       check(mission.choice.prompt.trim() !== "", `${owner} : question du choix vide`);
       check(new Set(ids).size === ids.length, `${owner} : ids d'options en double`);
       check(mission.choice.options.some((o) => !o.decline), `${owner} : aucune option ne lance la mission`);
+      check(mission.choice.options.every((o) => o.decline) || launchOptions(mission).some((o) => o.when === undefined), `${owner} : il faut une approche toujours proposée (sans condition)`);
       check(mission.choice.options.filter((o) => o.decline).length <= 1, `${owner} : plusieurs options de refus`);
       for (const option of mission.choice.options) {
         check(ID_FORMAT.test(option.id), `${owner} / ${option.id} : id hors format`);
@@ -348,14 +457,17 @@ export function validateContent(content: GameContent): string[] {
         if (option.decline) {
           check((option.effects ?? []).length === 0, `${owner} / ${option.id} : un refus n'a aucun effet`);
           check(
-            option.difficultyModifier === undefined && option.stat === undefined && option.durationFactor === undefined && option.rewards === undefined,
-            `${owner} / ${option.id} : un refus n'a ni difficulté, ni durée, ni récompense`
+            [option.difficultyModifier, option.stat, option.second, option.hpFactor, option.durationFactor, option.rewards, option.when, option.tally].every((x) => x === undefined),
+            `${owner} / ${option.id} : un refus n'a ni condition, ni difficulté, ni durée, ni récompense`
           );
         } else {
           const played = effectiveMission(mission, option.id);
           check(played.difficulty > 0, `${owner} / ${option.id} : difficulté ≤ 0`);
           check(STATS.includes(played.stat), `${owner} / ${option.id} : caractéristique demandée inconnue`);
+          checkSecond(`${owner} / ${option.id}`, played.stat, played.second);
+          check(option.hpFactor === undefined || (Number.isFinite(option.hpFactor) && option.hpFactor >= 0), `${owner} / ${option.id} : facteur de blessures invalide`);
           check(option.durationFactor === undefined || (Number.isFinite(option.durationFactor) && option.durationFactor > 0), `${owner} / ${option.id} : facteur de durée invalide`);
+          check(option.tally === undefined || (Number.isInteger(option.tally) && option.tally >= 1), `${owner} / ${option.id} : nombre de réussites invalide`);
           check(played.durationSec <= MAX_MISSION_DURATION_SEC, `${owner} / ${option.id} : durée au-dessus de ${MAX_MISSION_DURATION_SEC} s`);
           check([played.xpReward, played.goldReward].every((n) => Number.isInteger(n) && n >= 0), `${owner} / ${option.id} : récompense invalide`);
           if (played.itemReward !== undefined) check(!!lookup(content.items, played.itemReward), `${owner} / ${option.id} : objet inconnu ${played.itemReward}`);
@@ -384,6 +496,24 @@ export function validateContent(content: GameContent): string[] {
         check(option.recruits || option.bonus === undefined, `${who} / ${option.id} : don sans compagnon`);
       }
     }
+    if (mission.oath) {
+      const { oath } = mission;
+      const swearer = lookup(content.heroes, oath.heroId);
+      const who = `${owner} / serment ${oath.id}`;
+      check(mission.kind === "histoire", `${who} : un serment ne se prononce qu'après un chapitre`);
+      check(ID_FORMAT.test(oath.id), `${who} : id hors format a-z0-9_`);
+      check(!!swearer, `${who} : héros inconnu ${oath.heroId}`);
+      check(oath.title.trim() !== "" && oath.text.trim() !== "", `${who} : titre et récit obligatoires`);
+      const origin = originProblem(oath.origin);
+      if (origin) problems.push(`${who} : ${origin}`);
+      check(oath.options.length >= 2, `${who} : il faut au moins deux choix`);
+      check(new Set(oath.options.map((o) => o.id)).size === oath.options.length, `${who} : ids d'options en double`);
+      for (const option of oath.options) {
+        check(ID_FORMAT.test(option.id), `${who} / ${option.id} : id hors format`);
+        check([option.label, option.description, option.resultText].every((t) => t.trim() !== ""), `${who} / ${option.id} : texte vide`);
+        check(!!swearer?.paths?.some((p) => p.id === option.pathId), `${who} / ${option.id} : voie inconnue ${option.pathId}`);
+      }
+    }
     const inArcs = stepsOfArcs.filter((id) => id === mission.id).length;
     if (mission.kind === "histoire") {
       check(inArcs === 1, `${owner} : une mission d'histoire appartient à exactement un arc`);
@@ -392,6 +522,9 @@ export function validateContent(content: GameContent): string[] {
       check(inArcs === 0, `${owner} : un contrat n'appartient à aucun arc`);
     }
   }
+
+  const oathIds = Object.values(content.missions).flatMap((m) => m.oath?.id ?? []);
+  check(new Set(oathIds).size === oathIds.length, "ids de serments en double");
 
   const arcIds = content.arcs.map((arc) => arc.id);
   check(new Set(arcIds).size === arcIds.length, "ids d'arcs en double");
@@ -433,6 +566,17 @@ export function checkInvariants(content: GameContent, state: GameState): string[
     check(Number.isInteger(hero.xp) && hero.xp >= 0 && xpOk, `I4 : xp de ${heroId}`);
     check(Number.isInteger(hero.hp) && hero.hp >= 0 && hero.hp <= heroMaxHp(content, heroId), `I11 : points de vie de ${heroId}`);
     check(Number.isFinite(hero.hpAt), `I11 : heure des points de vie de ${heroId}`);
+    const { remedy, legacy } = hero;
+    if (remedy) {
+      check(isPotion(lookup(content.consumables, remedy.consumableId)), `I15 : potion inconnue bue par ${heroId}`);
+      check(Number.isInteger(remedy.hp) && remedy.hp >= 1 && remedy.hp <= heroMaxHp(content, heroId), `I15 : dose de la potion de ${heroId}`);
+      check(Number.isFinite(remedy.from) && Number.isFinite(remedy.to) && remedy.to > remedy.from, `I15 : horaires de la potion de ${heroId}`);
+      check(!state.missions.some((m) => instanceHeroIds(m).includes(heroId)), `I15 : ${heroId} est en mission avec une potion en cours`);
+    }
+    if (legacy) {
+      check(lookup(content.heroes, heroId)?.role === "veteran", `I16 : ${heroId} a un héritage sans être un vétéran`);
+      check(STATS.includes(legacy.stat) && Number.isInteger(legacy.points) && legacy.points >= 0, `I16 : héritage de ${heroId}`);
+    }
   }
   check(Number.isInteger(state.gold) && state.gold >= 0, "I4 : or commun");
   for (const [itemId, count] of Object.entries(state.inventory)) {
@@ -458,8 +602,9 @@ export function checkInvariants(content: GameContent, state: GameState): string[
     if (!type) continue;
     check(Number.isInteger(troop.count) && troop.count >= 1 && troop.count <= type.size, `I13 : effectif de ${troop.id}`);
     check(Number.isInteger(troop.level) && troop.level >= 1 && troop.level <= content.rules.troopMaxLevel, `I13 : niveau de ${troop.id}`);
-    const troopXpOk = isTroopMaxLevel(content, troop.level) ? troop.xp === 0 : troop.xp < xpForLevel(content, troop.level);
+    const troopXpOk = isTroopMaxLevel(content, troop.level) ? troop.xp === 0 : troop.xp < troopXpForLevel(content, troop.level);
     check(Number.isInteger(troop.xp) && troop.xp >= 0 && troopXpOk, `I13 : xp de ${troop.id}`);
+    check(Object.entries(troop.deeds ?? {}).every(([stat, n]) => STATS.includes(stat as Stat) && Number.isInteger(n) && n >= 1), `I13 : vécu de ${troop.id}`);
   }
   for (const type of Object.values(content.troopTypes)) {
     const cap = lookup(state.troopCaps, type.id);
@@ -503,36 +648,96 @@ export function checkInvariants(content: GameContent, state: GameState): string[
     check([s.successes, s.failures, s.declines].every((n) => Number.isInteger(n) && n >= 0), `I9 : compteur de ${missionId}`);
   }
   check(Object.values(state.flags).every((v) => typeof v === "string"), "I10 : drapeaux = texte");
+  for (const mission of Object.values(content.missions)) {
+    if (!mission.oath || state.flags[oathFlag(mission.oath.id)] === undefined) continue;
+    check(!!sworn(state, mission.oath), `I17 : serment ${mission.oath.id} sur un choix inconnu`);
+  }
   return problems;
+}
+
+/** Vrai si cette condition en contient une de ce genre. */
+function mentions(cond: Condition | undefined, type: Condition["type"]): boolean {
+  let found = false;
+  walkCondition(cond, (c) => {
+    if (c.type === type) found = true;
+  });
+  return found;
 }
 
 /**
  * Explore TOUS les parcours possibles (réussite avec chaque option qui lance la mission, chaque compagnon
- * accueilli ou refusé) en supposant
- * que les niveaux requis finissent par être atteints. Un refus ne change rien : il n'est pas exploré.
- * Détecte : mission ou chronique jamais débloquée, culs-de-sac (états d'où un arc ne peut plus être terminé).
- * Seules les missions qui PÈSENT sur les conditions sont déroulées (histoire, contrats cités par une
- * condition ou posant un drapeau lu) : l'exploration reste petite même avec beaucoup de contrats.
+ * accueilli ou refusé, chaque serment qui ouvre ou ferme une mission) en supposant que les niveaux requis
+ * finissent par être atteints. Un refus ne change rien : il n'est pas exploré.
+ * Détecte : mission, approche ou chronique jamais débloquée, culs-de-sac (états d'où un arc ne peut plus être
+ * terminé).
+ * Seul ce qui PÈSE sur la suite est déroulé : l'histoire, les rencontres, les contrats et les drapeaux dont
+ * dépend une mission ou un bataillon, et les serments si une mission ou un bataillon attend une voie.
+ * Les approches et les fiches n'ouvrent rien d'autre : elles sont jugées à part, dans chaque état atteint, en
+ * essayant les contrats qu'on pourrait y faire et toutes les façons d'y avoir prononcé les serments. Sans cela,
+ * chaque contrat cité par une fiche doublerait le nombre d'états, et trois serments le multiplieraient par 27.
  */
 export function exploreStory(content: GameContent, levelAssumed: number = content.rules.maxLevel): string[] {
   const problems = new Set<string>();
   const seenMissions = new Set<string>();
   const seenChronicles = new Set<string>();
+  const seenOptions = new Set<string>();
+  const missions = Object.values(content.missions);
 
-  // Ce que les conditions lisent : nombre de réussites utile par mission, drapeaux lus.
+  // Ce que lisent les conditions : réussites utiles par mission, drapeaux, héros dont la voie compte.
   const successCap = new Map<MissionId, number>();
   const flagsRead = new Set<string>();
-  for (const [, cond] of allConditions(content)) {
+  const heroesOnPath = new Set<string>();
+  const raise = (caps: Map<MissionId, number>, id: MissionId, n = 1) => void caps.set(id, Math.max(caps.get(id) ?? 1, n));
+  for (const cond of [...missions, ...Object.values(content.troopTypes)].map((def) => def.requires)) {
     walkCondition(cond, (c) => {
-      if (c.type === "missionSucceeded") successCap.set(c.missionId, Math.max(successCap.get(c.missionId) ?? 1, c.atLeast ?? 1));
-      if (c.type === "flag") flagsRead.add(c.key);
+      if (c.type === "missionSucceeded") raise(successCap, c.missionId, c.atLeast);
+      if (c.type === "heroPath") heroesOnPath.add(c.heroId);
     });
   }
+  /** Contrats que seules des approches ou des fiches attendent : jugés à part. */
+  const sideCap = new Map<MissionId, number>();
+  const options = missions.flatMap((m) => (m.choice?.options ?? []));
+  for (const cond of [...options.map((o) => o.when), ...Object.values(content.chronicles).map((c) => c.revealedWhen)]) {
+    walkCondition(cond, (c) => {
+      if (c.type === "missionSucceeded") raise(sideCap, c.missionId, c.atLeast);
+      // « Tant que cette mission n'est pas faite » : l'ordre compte, il faut la dérouler.
+      if (c.type === "not") walkCondition(c.of, (inner) => void (inner.type === "missionSucceeded" && raise(successCap, inner.missionId, inner.atLeast)));
+    });
+  }
+  for (const [, cond] of gatingConditions(content)) walkCondition(cond, (c) => void (c.type === "flag" && flagsRead.add(c.key)));
+  const setsReadFlag = (effects: readonly Effect[] | undefined) => (effects ?? []).some((e) => e.type === "setFlag" && flagsRead.has(e.key));
+  for (const option of options) {
+    if (setsReadFlag(option.effects)) walkCondition(option.when, (c) => void (c.type === "heroPath" && heroesOnPath.add(c.heroId)));
+  }
+
+  /** Les choix d'un serment à dérouler : tous si la suite en dépend, sinon le premier. */
+  const unrolled = (oath: OathDef): OathOptionDef[] =>
+    heroesOnPath.has(oath.heroId) || flagsRead.has(oathFlag(oath.id)) || oath.options.some((o) => setsReadFlag(o.effects)) ? oath.options : oath.options.slice(0, 1);
+  const swear = (state: GameState, oath: OathDef, option: OathOptionDef): GameState =>
+    applyEffects(state, [{ type: "setFlag", key: oathFlag(oath.id), value: option.id }, ...(option.effects ?? [])]);
+  const afterOath = (state: GameState, { oath }: MissionDef): GameState[] =>
+    !oath || state.flags[oathFlag(oath.id)] !== undefined ? [state] : unrolled(oath).map((option) => swear(state, oath, option));
   const matters = (mission: MissionDef) =>
-    mission.kind === "histoire" ||
-    mission.encounter !== undefined ||
-    successCap.has(mission.id) ||
-    missionEffects(mission).some((e) => e.type === "setFlag" && flagsRead.has(e.key));
+    mission.kind === "histoire" || mission.encounter !== undefined || successCap.has(mission.id) || mentions(mission.requires, "not") || setsReadFlag(missionEffects(mission));
+
+  /** Le même état, une fois faits les contrats ouverts que seules des approches ou des fiches attendent. */
+  const withSides = (state: GameState): GameState => {
+    const stats = { ...state.stats };
+    for (const [id, wanted] of sideCap) {
+      const mission = lookup(content.missions, id);
+      const done = stats[id]?.successes ?? 0;
+      if (!mission || done >= wanted || missionStatus(content, state, id) !== "available") continue;
+      // Un contrat déroulé se fait d'abord pour de bon ; seules ses reprises sont supposées.
+      if (!matters(mission) || (isRepeatable(mission) && done > 0)) stats[id] = { successes: isRepeatable(mission) ? wanted : 1, failures: 0, declines: 0 };
+    }
+    return { ...state, stats };
+  };
+  /** Toutes les façons d'avoir prononcé les serments de cet état (ceux qui sont déroulés gardent leur choix). */
+  const oathMixes = (state: GameState): GameState[] =>
+    missions.reduce<GameState[]>((mixes, { oath }) => {
+      if (!oath || state.flags[oathFlag(oath.id)] === undefined || unrolled(oath).length === oath.options.length) return mixes;
+      return mixes.flatMap((mix) => oath.options.map((o) => ({ ...mix, flags: { ...mix.flags, [oathFlag(oath.id)]: o.id } })));
+    }, [state]);
 
   const start = newGame(content);
   for (const heroId of Object.keys(start.heroes)) start.heroes[heroId] = { ...start.heroes[heroId], level: levelAssumed };
@@ -569,16 +774,24 @@ export function exploreStory(content: GameContent, levelAssumed: number = conten
   while (queue.length > 0) {
     const key = queue.shift()!;
     const state = states.get(key)!;
-    for (const c of Object.values(content.chronicles)) if (evalCondition(c.revealedWhen, state)) seenChronicles.add(c.id);
-    for (const mission of Object.values(content.missions)) {
+    const sides = withSides(state);
+    let mixes: GameState[] | undefined;
+    /** Cette approche ou cette fiche peut-elle s'ouvrir ici ? */
+    const reachable = (cond: Condition | undefined): boolean =>
+      evalCondition(content, cond, sides) || (mentions(cond, "heroPath") && (mixes ??= oathMixes(sides)).some((mix) => evalCondition(content, cond, mix)));
+    for (const c of Object.values(content.chronicles)) if (!seenChronicles.has(c.id) && reachable(c.revealedWhen)) seenChronicles.add(c.id);
+    for (const mission of missions) {
       if (missionStatus(content, state, mission.id) !== "available") continue;
       seenMissions.add(mission.id);
+      for (const option of launchOptions(mission)) {
+        const name = `${mission.id} / ${option.id}`;
+        if (!seenOptions.has(name) && reachable(option.when)) seenOptions.add(name);
+      }
       if (!matters(mission)) continue;
-      const launches = mission.choice ? mission.choice.options.filter((o) => !o.decline) : [undefined];
-      for (const option of launches) {
+      for (const option of mission.choice ? optionsFor(content, state, mission) : [undefined]) {
         let next = applyEffects(state, mission.onSuccess);
         next = applyEffects(next, option?.effects);
-        for (const reached of afterEncounter(markSuccess(next, mission.id), mission)) {
+        for (const reached of afterEncounter(markSuccess(next, mission.id), mission).flatMap((s) => afterOath(s, mission))) {
           const nextKey = keyOf(reached);
           if (nextKey === key) continue;
           if (!parents.has(nextKey)) parents.set(nextKey, new Set());
@@ -609,6 +822,10 @@ export function exploreStory(content: GameContent, levelAssumed: number = conten
     problems.add(`cul-de-sac : histoire bloquée avant ${stuck.join(", ")} (drapeaux ${JSON.stringify(state.flags)})`);
   }
   for (const id of Object.keys(content.missions)) if (!seenMissions.has(id)) problems.add(`mission ${id} jamais disponible`);
+  for (const mission of Object.values(content.missions)) {
+    if (!seenMissions.has(mission.id)) continue;
+    for (const { id } of launchOptions(mission)) if (!seenOptions.has(`${mission.id} / ${id}`)) problems.add(`approche ${mission.id} / ${id} jamais proposée`);
+  }
   for (const id of Object.keys(content.chronicles)) if (!seenChronicles.has(id)) problems.add(`chronique ${id} jamais révélée`);
   return [...problems];
 }
@@ -617,7 +834,8 @@ export function exploreStory(content: GameContent, levelAssumed: number = conten
 export interface ContentElement {
   /**
    * heros:<id> | objet:<id> | chronique:<id> | mission:<id> | option:<missionId>/<optionId> | arc:<id>
-   * | rencontre:<heroId> | caracteristique:<id> | capacite:<id> | troupe:<id> | consommable:<id> | decor:<id> | regle:<nom>
+   * | rencontre:<heroId> | serment:<oathId> | voie:<heroId>/<pathId> | caracteristique:<id> | capacite:<id>
+   * | troupe:<id> | consommable:<id> | decor:<id> | adversaire:<id> | regle:<nom>
    */
   ref: string;
   label: string;
@@ -628,7 +846,12 @@ export interface ContentElement {
 /** Tous les éléments du contenu qui portent (ou peuvent porter) une origine, dans l'ordre des données, puis les règles. */
 export function contentElements(content: GameContent): ContentElement[] {
   const elements: ContentElement[] = [];
-  for (const hero of Object.values(content.heroes)) elements.push({ ref: `heros:${hero.id}`, label: `héros ${hero.id} « ${hero.name} »`, origin: hero.origin });
+  for (const hero of Object.values(content.heroes)) {
+    elements.push({ ref: `heros:${hero.id}`, label: `héros ${hero.id} « ${hero.name} »`, origin: hero.origin });
+    for (const path of hero.paths ?? []) {
+      elements.push({ ref: `voie:${hero.id}/${path.id}`, label: `héros ${hero.id} / voie ${path.id} « ${path.name} »`, origin: path.origin });
+    }
+  }
   for (const item of Object.values(content.items)) elements.push({ ref: `objet:${item.id}`, label: `objet ${item.id} « ${item.name} »`, origin: item.origin });
   for (const chronicle of Object.values(content.chronicles)) {
     elements.push({ ref: `chronique:${chronicle.id}`, label: `chronique ${chronicle.id} « ${chronicle.title} »`, origin: chronicle.origin });
@@ -644,6 +867,8 @@ export function contentElements(content: GameContent): ContentElement[] {
     }
     const met = mission.encounter;
     if (met) elements.push({ ref: `rencontre:${met.heroId}`, label: `mission ${mission.id} / rencontre de ${met.heroId}`, origin: met.origin });
+    const { oath } = mission;
+    if (oath) elements.push({ ref: `serment:${oath.id}`, label: `mission ${mission.id} / serment ${oath.id} « ${oath.title} »`, origin: oath.origin });
   }
   for (const arc of content.arcs) elements.push({ ref: `arc:${arc.id}`, label: `arc ${arc.id} « ${arc.title} »`, origin: arc.origin });
   for (const trait of Object.values(content.traits)) {
@@ -657,6 +882,7 @@ export function contentElements(content: GameContent): ContentElement[] {
     elements.push({ ref: `consommable:${consumable.id}`, label: `consommable ${consumable.id} « ${consumable.name} »`, origin: consumable.origin });
   }
   for (const scene of Object.values(content.scenes)) elements.push({ ref: `decor:${scene.id}`, label: `décor ${scene.id} « ${scene.name} »`, origin: scene.origin });
+  for (const foe of Object.values(content.foes)) elements.push({ ref: `adversaire:${foe.id}`, label: `adversaire ${foe.id} « ${foe.name} »`, origin: foe.origin });
   // Les règles chiffrées n'ont pas d'origine : elles ne figurent ici que pour être citées par le registre.
   for (const name of Object.keys(content.rules)) elements.push({ ref: `regle:${name}`, label: `règle ${name}`, origin: undefined });
   return elements;

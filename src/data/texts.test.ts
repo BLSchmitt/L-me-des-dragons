@@ -1,6 +1,6 @@
 // Les textes affichés du contenu réel : typographie, longueurs, noms propres, et ce qui ne doit pas être éventé.
-import { resultText, splitParagraphs } from "../game/engine";
-import { CHRONICLES, CONTRACTS, INVENTED, ITEMS, STORY_MISSIONS, content } from "./index";
+import { splitParagraphs } from "../game/engine";
+import { CHRONICLES, CONSUMABLES, CONTRACTS, INVENTED, ITEMS, OATHS, STORY_MISSIONS, content } from "./index";
 
 // Module de node, typé à la main : le projet ne charge pas les types de node.
 declare const require: (name: string) => unknown;
@@ -52,7 +52,7 @@ describe("typographie", () => {
 
   it("aucune faute dans les textes affichés, rencontres et approches comprises", () => {
     const paths = SHOWN.map(([path]) => path);
-    expect(paths).toEqual(expect.arrayContaining(["heroes.gnoll.description", "missions.pont_peage.encounter.text", "missions.pont_peage.encounter.options[2].resultText", "missions.bandits_ravin.choice.options[2].label", "abilities.fleche_unique.description"]));
+    expect(paths).toEqual(expect.arrayContaining(["heroes.gnoll.description", "missions.pont_peage.encounter.text", "missions.pont_peage.encounter.options[2].resultText", "missions.bandits_ravin.choice.options[2].label", "abilities.fleche_unique.description", "missions.pierre_04_rustakuchek.oath.options[1].resultText", "missions.pierre_07_eleniusos.variants[2].successText", "heroes.pierre.paths[1].title"]));
     expect(SHOWN.flatMap(([path, text]) => faults(text).map((fault) => `${path} : ${fault}`))).toEqual([]);
   });
 });
@@ -82,7 +82,7 @@ describe("longueurs et voix", () => {
   });
 
   it("noms : courts, sans point final, tous différents", () => {
-    const names = [...Object.values(content.missions).map((m) => m.name), ...ITEMS.map((i) => i.name), ...CHRONICLES.map((c) => c.title)];
+    const names = [...Object.values(content.missions).map((m) => m.name), ...ITEMS.map((i) => i.name), ...CHRONICLES.map((c) => c.title), ...CONSUMABLES.map((c) => c.name), ...Object.values(OATHS).map((o) => o.title)];
     for (const name of names) {
       check(name, name.length, 3, 32);
       expect(/[.!?]$/.test(name)).toBe(false);
@@ -92,18 +92,65 @@ describe("longueurs et voix", () => {
     expect(new Set(abilities).size).toBe(abilities.length);
   });
 
+  it("ce qui s'affiche dans un bouton ou un rond tient en 32 signes", () => {
+    const labels = Object.values(content.missions).flatMap((m) => [...(m.choice?.options ?? []), ...(m.encounter?.options ?? []), ...(m.oath?.options ?? [])].map((o) => o.label));
+    const names = [...Object.values(content.abilities), ...Object.values(content.foes), ...CONSUMABLES, ...Object.values(content.troopTypes)].map((d) => d.name);
+    const titles = Object.values(content.heroes).flatMap((h) => [h.name, h.title, ...(h.paths ?? []).flatMap((p) => [p.name, p.title])]);
+    expect(labels.length).toBeGreaterThan(80);
+    expect([...labels, ...names, ...titles].filter((text) => text.length > 32)).toEqual([]);
+    for (const m of Object.values(content.missions)) if (m.choice) check(`${m.id}, question`, m.choice.prompt.length, 5, 60);
+  });
+
+  it("serments : un récit de 90 à 160 mots en petits paragraphes, sans un chiffre ; trois réponses qu'on devine", () => {
+    for (const oath of Object.values(OATHS)) {
+      check(`${oath.id}, récit`, words(oath.text), 90, 160);
+      check(`${oath.id}, titre`, oath.title.length, 3, 32);
+      for (const paragraph of splitParagraphs(oath.text)) check(`${oath.id}, paragraphe`, words(paragraph), 3, 50);
+      for (const option of oath.options) {
+        const who = `${oath.id}/${option.id}`;
+        check(`${who}, libellé`, words(option.label), 1, 5);
+        check(`${who}, réponse`, words(option.description), 5, 18);
+        check(`${who}, suite`, words(option.resultText), 30, 60);
+        // La réponse est dite par Pierre ; la suite est racontée.
+        expect([who, /^«\u00A0[^«»]+\u00A0»$/.test(option.description)]).toEqual([who, true]);
+      }
+      const told = [oath.text, ...oath.options.flatMap((o) => [o.label, o.description, o.resultText])].join(" ");
+      expect([oath.id, told.match(/\d|[%+]|\b(force|agilité|magie|meneur)\b/gi)]).toEqual([oath.id, null]);
+    }
+  });
+
+  it("voies, vétérans et potions : des descriptions courtes", () => {
+    for (const p of content.heroes.pierre.paths!) check(p.id, words(p.description), 15, 40);
+    for (const c of CONSUMABLES) check(c.id, words(c.description), 8, 25);
+  });
+
   it("chapitres : introduction de 2 à 4 phrases, réussite de 1 à 3 petits paragraphes, échec de 1 ou 2 phrases ; « je » au premier seulement", () => {
     const FIRST = /(^|[\s\u00A0'])(je|j|moi|mon|ma|mes)([\s\u00A0']|$)/i;
     for (const m of STORY_MISSIONS) {
-      check(`${m.id}, introduction`, sentences(m.intro!), 2, 4);
-      check(`${m.id}, introduction (mots)`, words(m.intro!), 20, 80);
       check(`${m.id}, échec`, sentences(m.failureText!), 1, 2);
-      for (const text of [resultText(m, null, "success")!, ...(m.choice?.options ?? []).flatMap((o) => o.resultText ?? [])]) {
-        check(`${m.id}, réussite`, splitParagraphs(text).length, 1, 3);
-        for (const paragraph of splitParagraphs(text)) check(`${m.id}, paragraphe`, words(paragraph), 3, 60);
+      // Le texte de base, puis chaque variante (selon la voie de Pierre) : mêmes règles.
+      for (const { intro, successText } of [m, ...(m.variants ?? [])]) {
+        check(`${m.id}, introduction « ${intro!.slice(0, 30)} »`, sentences(intro!), 2, 4);
+        check(`${m.id}, introduction (mots)`, words(intro!), 20, 80);
+        check(`${m.id}, réussite`, splitParagraphs(successText!).length, 1, 3);
+        for (const paragraph of splitParagraphs(successText!)) check(`${m.id}, paragraphe`, words(paragraph), 3, 60);
+        expect([m.id, FIRST.test(intro! + " " + successText!)]).toEqual([m.id, m.id === "pierre_01_serment"]);
       }
-      expect([m.id, FIRST.test(m.intro! + " " + m.successText!)]).toEqual([m.id, m.id === "pierre_01_serment"]);
     }
+  });
+
+  it("missions secondaires : une phrase ou deux à chaque échec, et une fin à chaque mission unique", () => {
+    const endings = CONTRACTS.flatMap((m) => [m.failureText, m.successText].flatMap((text) => (text === undefined ? [] : [{ id: m.id, text }])));
+    for (const { id, text } of endings) {
+      check(`${id}, fin`, words(text), 8, 35);
+      check(`${id}, fin`, sentences(text), 1, 3);
+    }
+    expect(new Set(endings.map((e) => e.text)).size).toBe(endings.length);
+    // L'échec se lit d'un coup d'œil sur le retour de mission : trois lignes au plus sur un petit téléphone.
+    for (const m of CONTRACTS) check(`${m.id}, échec (signes)`, (m.failureText ?? "").length, 40, 110);
+    expect(CONTRACTS.filter((m) => !m.repeatable && !m.successText && !m.encounter).map((m) => m.id)).toEqual([]);
+    // Une mission ouverte à tous se rate aussi sans Pierre : seule la sienne le nomme.
+    expect(CONTRACTS.filter((m) => /Pierre/.test(`${m.failureText} ${m.successText}`)).map((m) => m.requiredHeroId)).toEqual(["pierre"]);
   });
 
   it("rencontres : un texte de 30 à 80 mots, des choix d'un coup d'œil", () => {
@@ -137,6 +184,13 @@ describe("rien n'est éventé, rien n'est mal nommé", () => {
     expect([...seen].filter((word) => digest(word) === RESERVED)).toEqual([]);
   });
 
+  it("la foudre de Pierre vient après le vent, et l'inconnue y reconnaît la sienne, sans être nommée", () => {
+    const { variants } = content.missions.pierre_07_eleniusos;
+    const storm = variants![1].successText!;
+    expect(storm.indexOf("vent")).toBeLessThan(storm.indexOf("lumière"));
+    for (const v of variants!) expect(/chamane/i.test(v.intro! + v.successText!)).toBe(false);
+  });
+
   it("l'inconnue reste une inconnue ; la sœur de la Chamane n'est dite que dans sa fiche ; le culte n'a pas de chef connu", () => {
     expect(EVERYTHING.filter((text) => /druid|survol|planait|au-dessus des nuages|lancebo/i.test(text))).toEqual([]);
     expect(EVERYTHING.filter((text) => /esprit de (la|sa) sœur|(chef|maître|tête) du culte/i.test(text))).toEqual([]);
@@ -164,6 +218,7 @@ describe("rien n'est éventé, rien n'est mal nommé", () => {
     const PROPER = [
       "Aldric", "Bleues", "Bâtisseur", "Chamane", "Champion", "Charpentier", "Dieu", "Eleniusos", "Faustine", "Fioles", "Gnoll", "Grands", "Lothaire", "Lunasplendida",
       "Messagers", "Obscuraluna", "Pierre", "Prince", "RustaKuchek", "Tempête", "Ulbear", "Yeux", "Ysaline", "Zékrom", "Épée",
+      "Braconnier", "Dernier", "Enfant", "Horlogère", "Isaure", "Marteau", "Rempart", // vétérans et voies
       "Force", "Agilité", "Magie", "Meneur", "Bénédiction", // les mots du jeu
     ];
     const strangers = new Set<string>();

@@ -2,6 +2,8 @@
 // « + » pour recruter, un cadenas pour agrandir la limite. Dessous, les consommables. Le reste s'ouvre d'un
 // appui, dans une feuille. Un type pas encore débloqué est montré grisé, avec un cadenas et ce qui l'ouvre.
 // Fusionner : glisser un bataillon sur un autre du même type, ou passer par sa feuille.
+// Un bataillon assez aguerri rayonne : un rouage tourne autour de lui, et un appui propose d'en faire un héros
+// (voir ../components/Reveal, la scène où il apparaît).
 // Prix, refus et aperçus viennent du moteur ; leurs phrases de ./campView.
 import React, { useState } from "react";
 import type { Ref } from "react";
@@ -18,21 +20,29 @@ import {
   DropZone,
   HpBar,
   Icon,
+  ProgressBar,
   ScreenFrame,
   Sheet,
   Slot,
+  TextButton,
   Token,
+  TroopPortrait,
+  useReduceMotion,
 } from "../components";
 import type { ScreenScrollRef } from "../components";
+import { BrassGear } from "../components/BrassGear";
+import { Loop } from "../components/Loop";
+import { Reveal } from "../components/Reveal";
 import { StatMarks } from "../components/StatRow";
 import { content } from "../data";
 import type { TroopTypeId } from "../game/engine";
-import { useToast } from "../nav";
+import { useNavActions, useToast } from "../nav";
 import { playSound, soundForTroop } from "../services/gameSound";
-import { buyConsumable, mergeTroops, recruitTroop, upgradeTroopCap, useGame } from "../state/store";
+import { buyConsumable, mergeTroops, promoteTroop, recruitTroop, upgradeTroopCap, useGame } from "../state/store";
 import { border, color, radius, size, space } from "../theme";
 import {
   MERGE_ERROR_TEXT,
+  PROMOTE_ERROR_TEXT,
   boughtToast,
   buyErrorText,
   capUpgradeErrorText,
@@ -41,21 +51,27 @@ import {
   mergePreviewView,
   mergeTargets,
   mergedToast,
+  promotionView,
   recruitErrorText,
   recruitedToast,
+  revealView,
   troopGroups,
   upgradedToast,
 } from "./campView";
-import type { ConsumableRow, TroopGroup, TroopRow } from "./campView";
+import type { ConsumableRow, PromotionView, RevealView, TroopGroup, TroopRow } from "./campView";
 import { gainMarks } from "./HeroPanel";
 import { piecesLabel, spokenGold } from "./shared";
+import { STAT_LOOK } from "./statView";
 import { emblemOf } from "./teamView";
 
-const TYPE_TOKEN = 72;
-const LOCKED_TOKEN = 56;
-const TROOP_SLOT = 46;
-const TROOP_TOKEN = 42;
-const ITEM_TOKEN = 56;
+const TYPE_TOKEN = 60;
+const LOCKED_TOKEN = 52;
+const TROOP_SLOT = 48;
+const TROOP_TOKEN = size.touch;
+const ITEM_TOKEN = 44;
+/** Le rouage d'un bataillon prêt à donner un héros, autour de son médaillon ; et celui de sa feuille. */
+const TROOP_GEAR = 76;
+const SHEET_GEAR = 132;
 
 /** Un bataillon en cours de glissement. */
 interface TroopPayload {
@@ -70,6 +86,7 @@ function draggedTroop(payload: unknown): string | null {
 /** La feuille ouverte : une seule à la fois. */
 type Panel =
   | { kind: "troop"; troopId: string }
+  | { kind: "promote"; troopId: string }
   | { kind: "merge"; aId: string; bId: string }
   | { kind: "type"; typeId: TroopTypeId }
   | { kind: "consumable"; consumableId: string };
@@ -101,6 +118,16 @@ function TroopCircle({ row, onOpen, onMerge }: { row: TroopRow; onOpen: () => vo
     >
       {({ active, over }) => (
         <View style={styles.troop}>
+          {row.promotable && (
+            <View style={styles.gear}>
+              <Loop kind="glow">
+                <View style={styles.gearGlow} />
+              </Loop>
+              <Loop kind="turn" style={StyleSheet.absoluteFill}>
+                <BrassGear size={TROOP_GEAR} />
+              </Loop>
+            </View>
+          )}
           <Slot size={TROOP_SLOT} state={over ? "over" : active ? "active" : "filled"} label={row.title} hideLabel>
             <Draggable
               id={`troop-${row.id}`}
@@ -108,33 +135,53 @@ function TroopCircle({ row, onOpen, onMerge }: { row: TroopRow; onOpen: () => vo
               locked={row.away !== null}
               onTap={onOpen}
               accessibilityLabel={row.spoken}
-              accessibilityHint={row.away !== null ? "Appuie pour les détails" : "Appuie pour les détails, ou glisse-le sur un autre pour fusionner"}
+              accessibilityHint={
+                row.promotable
+                  ? "Appuie pour nommer un héros"
+                  : row.away !== null
+                    ? "Appuie pour les détails"
+                    : "Appuie pour les détails, ou glisse-le sur un autre pour fusionner"
+              }
               testID={`troop-${row.id}`}
             >
               {({ dragging }) => (
                 <Token
-                  emblem={emblemOf({ family: "troop", id: troopType(game, row.id) })}
-                  tone={color.copper300}
+                  portrait={{ typeId: row.typeId }}
+                  tone={row.promotable ? color.brass300 : color.copper300}
                   size={TROOP_TOKEN}
-                  badge={String(row.level)}
+                  badge={row.promotable ? undefined : String(row.level)}
                   dimmed={row.away !== null}
                   lifted={dragging}
                 />
               )}
             </Draggable>
           </Slot>
-          <HpBar value={row.count} max={row.size} style={styles.troopHp} />
+          {row.promotable && (
+            <View style={styles.star}>
+              <Icon name="xp" size={16} color={color.ink900} />
+            </View>
+          )}
+          {row.promotable ? <View style={styles.troopHp} /> : <HpBar value={row.count} max={row.size} accessibilityLabel="Effectif" style={styles.troopHp} />}
           <AppText variant="small" color={row.away !== null ? color.brass300 : color.parch300} style={styles.tabular} numberOfLines={1}>
             {row.away !== null ? "Parti" : `${row.count}/${row.size}`}
           </AppText>
+          {row.xp.next === "star" && <StarGauge ratio={row.xp.ratio} />}
         </View>
       )}
     </DropZone>
   );
 }
 
-function troopType(game: ReturnType<typeof useGame>, troopId: string): TroopTypeId {
-  return game.troops.find((troop) => troop.id === troopId)?.typeId ?? "";
+/** Son prochain niveau en fera un héros : la jauge d'expérience se remplit vers une étoile. */
+function StarGauge({ ratio, wide = false }: { ratio: number; wide?: boolean }): React.JSX.Element {
+  return (
+    <View style={[styles.starGauge, wide && styles.starGaugeWide]}>
+      <View style={styles.fill}>
+        <ProgressBar tone="xp" color={color.brass500} value={ratio} accessibilityLabel="Expérience, avant un héros" />
+      </View>
+      <Icon name="xp" size={wide ? 22 : 14} color={color.brass300} />
+    </View>
+  );
 }
 
 /** Un type pas encore débloqué : son emblème éteint, un cadenas, ce qui l'ouvre. */
@@ -142,7 +189,7 @@ function LockedGroup({ group, onOpen }: { group: TroopGroup; onOpen: () => void 
   return (
     <Card variant="locked" onPress={onOpen} accessibilityLabel={group.spokenHeading} accessibilityHint="Montre ses capacités" style={styles.group} testID={`type-${group.typeId}`}>
       <View style={styles.type}>
-        <Token emblem={emblemOf({ family: "troop", id: group.typeId })} tone={color.disabled} size={LOCKED_TOKEN} dimmed />
+        <TroopPortrait typeId={group.typeId} tone={color.disabled} size={LOCKED_TOKEN} style={styles.locked} />
       </View>
       <View style={styles.lockText}>
         <AppText variant="smallStrong" color={color.parch300}>
@@ -179,7 +226,7 @@ function GroupCard({ group, gold, onPanel, onRecruit }: GroupCardProps): React.J
         style={styles.type}
         testID={`type-${group.typeId}`}
       >
-        <Token emblem={emblemOf({ family: "troop", id: group.typeId })} tone={color.copper300} size={TYPE_TOKEN} />
+        <TroopPortrait typeId={group.typeId} size={TYPE_TOKEN} />
         <AppText variant="smallStrong" align="center" numberOfLines={2}>
           {group.name}
         </AppText>
@@ -195,7 +242,7 @@ function GroupCard({ group, gold, onPanel, onRecruit }: GroupCardProps): React.J
           <TroopCircle
             key={row.id}
             row={row}
-            onOpen={() => onPanel({ kind: "troop", troopId: row.id })}
+            onOpen={() => onPanel({ kind: row.promotable ? "promote" : "troop", troopId: row.id })}
             onMerge={(otherId) => onPanel({ kind: "merge", aId: row.id, bId: otherId })}
           />
         ))}
@@ -229,6 +276,60 @@ function GroupCard({ group, gold, onPanel, onRecruit }: GroupCardProps): React.J
   );
 }
 
+/** Un rond de la feuille de promotion : ce qu'on garde, ce qu'on hérite, ce qu'on perd. */
+function Outcome({ tone, label, children }: { tone: string; label: string; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <View style={styles.outcome}>
+      <View style={[styles.outcomeDisc, { borderColor: tone }]}>{children}</View>
+      <AppText variant="small" color={color.parch300} align="center">
+        {label}
+      </AppText>
+    </View>
+  );
+}
+
+/** Avant de nommer un héros : l'unité qui s'en va, le cadre vide qui l'attend, et le compte exact. */
+function PromotionBody({ view }: { view: PromotionView }): React.JSX.Element {
+  const stat = STAT_LOOK[view.legacy.stat];
+  return (
+    <>
+      <View aria-hidden style={styles.passage}>
+        <TroopPortrait typeId={view.typeId} size={72} />
+        <Icon name="back" flip size={size.icon} color={color.brass300} />
+        <View style={styles.frame}>
+          <Loop kind="turn" style={StyleSheet.absoluteFill}>
+            <BrassGear size={SHEET_GEAR} />
+          </Loop>
+          <Icon name="xp" size={48} color={color.brass300} />
+        </View>
+      </View>
+      <AppText variant="bodyStrong" align="center">
+        L'unité disparaît. Un nom reste.
+      </AppText>
+      <View accessible accessibilityLabel={`${view.spoken}.`} style={styles.outcomes}>
+        <Outcome tone={stat.color} label="Héritage">
+          <Icon name={stat.icon} size={18} color={stat.color} />
+          <AppText variant="bodyStrong">{`+${view.legacy.amount}`}</AppText>
+        </Outcome>
+        <Outcome tone={color.brass500} label="Niveau">
+          <AppText variant="bodyStrong">{view.level}</AppText>
+        </Outcome>
+        <Outcome tone={color.rust500} label="Effectif">
+          <AppText variant="bodyStrong" color={color.rust300}>{`−${view.count}`}</AppText>
+        </Outcome>
+      </View>
+      {view.bonus.map((ability) => (
+        <View key={ability.id} importantForAccessibility="no-hide-descendants" aria-hidden style={styles.kept}>
+          <Icon name="check" size={size.iconSmall} color={color.verd300} />
+          <AppText variant="small" color={color.verd300} style={styles.lockReason}>
+            {`${ability.name}\u00A0: ${ability.effect}`}
+          </AppText>
+        </View>
+      ))}
+    </>
+  );
+}
+
 export interface CampScreenProps {
   /** Accès au défilement (l'application le remonte quand l'onglet actif est rechoisi). */
   scrollRef?: Ref<ScreenScrollRef>;
@@ -237,7 +338,10 @@ export interface CampScreenProps {
 export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
   const game = useGame();
   const toast = useToast();
+  const { push } = useNavActions();
+  const reduceMotion = useReduceMotion();
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [reveal, setReveal] = useState<RevealView | null>(null);
   const openPanel = (next: Panel): void => {
     playSound("sheet_open");
     setPanel(next);
@@ -270,11 +374,23 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
     toast.show(outcome.ok ? mergedToast(content, outcome.troop) : MERGE_ERROR_TEXT[outcome.error]);
   };
 
+  const promote = (troopId: string): void => {
+    const outcome = promoteTroop(troopId);
+    close();
+    if (!outcome.ok) {
+      playSound("deny");
+      toast.show(PROMOTE_ERROR_TEXT[outcome.error]);
+      return;
+    }
+    setReveal(revealView(content, outcome));
+  };
+
   // Chaque feuille relit l'état : un bataillon parti ou fondu la referme toute seule.
   const rows = groups.flatMap((group) => group.troops);
   const troop = panel?.kind === "troop" ? rows.find((row) => row.id === panel.troopId) : undefined;
   const type = panel?.kind === "type" ? groups.find((group) => group.typeId === panel.typeId) : undefined;
   const item = panel?.kind === "consumable" ? consumables.find((row) => row.id === panel.consumableId) : undefined;
+  const promotion = panel?.kind === "promote" ? promotionView(content, game, panel.troopId) : null;
   const preview = panel?.kind === "merge" ? mergePreviewView(content, game, panel.aId, panel.bId) : null;
   const partners = troop === undefined ? [] : mergeTargets(content, game, troop.id).flatMap((id) => rows.find((row) => row.id === id) ?? []);
 
@@ -326,9 +442,6 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
                   dimmed={row.stock === 0}
                   badge={row.stock > 0 ? `×${row.stock}` : undefined}
                 />
-                <AppText variant="small" align="center" numberOfLines={2}>
-                  {row.name}
-                </AppText>
                 <Price amount={row.price} short={row.reason !== null} />
               </Pressable>
             ))}
@@ -356,7 +469,16 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
           {troop !== undefined && (
             <>
               <HpBar value={troop.count} max={troop.size} showValue accessibilityLabel="Effectif" />
+              {troop.xp.next === "star" && <StarGauge ratio={troop.xp.ratio} wide />}
               <AppText variant="body">{troop.stats}</AppText>
+              {troop.starLine !== null && (
+                <View style={[styles.kept, styles.left]}>
+                  <Icon name="xp" size={size.iconSmall} color={color.brass300} />
+                  <AppText variant="body" color={color.brass300} style={styles.lockReason}>
+                    {troop.starLine}
+                  </AppText>
+                </View>
+              )}
               {groups
                 .find((group) => group.troops.includes(troop))
                 ?.abilities.map((ability) => (
@@ -366,6 +488,32 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
                 ))}
             </>
           )}
+        </Sheet>
+
+        <Sheet
+          visible={promotion !== null}
+          onClose={close}
+          title="Un héros parmi eux"
+          subtitle={promotion?.title}
+          testID="sheet-promote"
+          footer={
+            promotion !== null && (
+              <>
+                <Button size="lg" label="Nommer un héros" icon="xp" onPress={() => promote(promotion.troopId)} testID="promote-confirm" />
+                {mergeTargets(content, game, promotion.troopId).length > 0 && (
+                  <TextButton
+                    label="Fusionner plutôt"
+                    tone="neutral"
+                    onPress={() => openPanel({ kind: "troop", troopId: promotion.troopId })}
+                    style={styles.centered}
+                    testID="promote-merge"
+                  />
+                )}
+              </>
+            )
+          }
+        >
+          {promotion !== null && <PromotionBody view={promotion} />}
         </Sheet>
 
         <Sheet
@@ -385,7 +533,7 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
         >
           {preview !== null && (
             <View accessible accessibilityLabel={preview.spoken} style={styles.preview}>
-              <HpBar value={preview.count} max={preview.size} showValue />
+              <HpBar value={preview.count} max={preview.size} showValue accessibilityLabel="Effectif" />
               <AppText variant="body">{preview.stats}</AppText>
               {preview.warning !== null && (
                 <AppText variant="body" color={color.rust300}>
@@ -464,6 +612,28 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
             </AppText>
           )}
         </Sheet>
+
+        {reveal !== null && (
+          <Reveal
+            heroId={reveal.heroId}
+            name={reveal.name}
+            title={reveal.title}
+            description={reveal.description}
+            level={reveal.level}
+            legacy={{ icon: STAT_LOOK[reveal.legacy.stat].icon, tone: STAT_LOOK[reveal.legacy.stat].color, text: `+${reveal.legacy.amount}` }}
+            typeId={reveal.typeId}
+            soldiers={reveal.soldiers}
+            spoken={reveal.spoken}
+            still={reduceMotion}
+            onWelcome={() => {
+              playSound("tap");
+              setReveal(null);
+              push({ name: "heroDetail", heroId: reveal.heroId });
+            }}
+            onClose={() => setReveal(null)}
+            testID="reveal"
+          />
+        )}
       </ScreenFrame>
     </DragBoard>
   );
@@ -471,6 +641,8 @@ export function CampScreen({ scrollRef }: CampScreenProps): React.JSX.Element {
 
 const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
+  fill: { flex: 1 },
+  centered: { alignSelf: "center" },
   gold: { marginRight: space.s4 },
   groups: { gap: space.s8, paddingBottom: space.s12 },
   group: { flexDirection: "row", alignItems: "center", gap: space.s8, padding: space.s8 },
@@ -481,7 +653,43 @@ const styles = StyleSheet.create({
   lockReason: { flexShrink: 1 },
   troops: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" },
   troop: { width: 64, alignItems: "center", paddingBottom: space.s4 },
-  troopHp: { width: 44, alignSelf: "center" },
+  troopHp: { width: 44, minHeight: 6, alignSelf: "center" },
+  // Le rouage déborde du médaillon sans en changer la place (boîte du `Slot` : TROOP_SLOT + 16).
+  gear: { position: "absolute", top: (TROOP_SLOT + 16 - TROOP_GEAR) / 2, left: (64 - TROOP_GEAR) / 2, width: TROOP_GEAR, height: TROOP_GEAR, pointerEvents: "none" },
+  gearGlow: { width: TROOP_GEAR, height: TROOP_GEAR, borderRadius: TROOP_GEAR / 2, backgroundColor: color.brass500, opacity: 0.4 },
+  star: {
+    position: "absolute",
+    top: -2,
+    right: 2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: border.medium,
+    borderColor: color.ink900,
+    backgroundColor: color.brass300,
+    pointerEvents: "none",
+  },
+  starGauge: { width: 56, flexDirection: "row", alignItems: "center", gap: 2 },
+  starGaugeWide: { width: "100%", gap: space.s8 },
+  locked: { opacity: 0.6 },
+  passage: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s16 },
+  frame: { width: SHEET_GEAR, height: SHEET_GEAR, alignItems: "center", justifyContent: "center" },
+  outcomes: { flexDirection: "row", justifyContent: "center", gap: space.s24 },
+  outcome: { minWidth: 72, alignItems: "center", gap: space.s4 },
+  outcomeDisc: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    flexDirection: "row",
+    gap: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: border.thick,
+    backgroundColor: color.ink900,
+  },
+  kept: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s8 },
   price: {
     flexDirection: "row",
     alignItems: "center",
