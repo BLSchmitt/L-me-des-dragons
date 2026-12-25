@@ -1,13 +1,28 @@
 // Missions : les quatre actions du jeu (lancer, refuser, tick, collecter). Fonctions pures et totales :
 // (contenu, état, paramètres, horloge, hasard) -> nouvel état. Aucune lecture de Date.now()/Math.random(),
 // aucune exception : un lancement ou un refus interdit renvoie { ok: false, error }.
-import { applyEffects, encounterFlag, isCheating } from "./conditions";
-import { consumableStock, spendConsumables, troopLossFactor } from "./consumables";
+import { applyEffects, encounterFlag, evalCondition, isCheating } from "./conditions";
+import { consumableStock, heroLossFactor, spendConsumables, troopLossFactor } from "./consumables";
 import { lookup } from "./lookup";
-import { addXp, failureHpLoss, heroHp, isHeroWounded, ownedCopies, successChance } from "./progression";
-import { diffUnlocks, effectiveMission, findOption, isHeroBusy, isRepeatable, isTroopBusy, missionStatus, resultText, statsOf, unlockSnapshot } from "./story";
+import { sworn } from "./paths";
+import { addXp, healingUntil, heroHp, heroHpLoss, isHeroWounded, ownedCopies, settleHp, successChance } from "./progression";
+import { isPotion } from "./remedies";
+import {
+  approachHpFactor,
+  diffUnlocks,
+  effectiveMission,
+  findOption,
+  isHeroBusy,
+  isRepeatable,
+  isTroopBusy,
+  missionStatus,
+  missionTexts,
+  resultText,
+  statsOf,
+  unlockSnapshot,
+} from "./story";
 import { TeamPower, normalizeParty, partyDurationMs, partyOfInstance, teamPower } from "./team";
-import { addTroopXp, findTroop, troopLosses, troopXpShare } from "./troops";
+import { addTroopXp, findTroop, troopLosses, troopXpShare, withDeed } from "./troops";
 import {
   GameContent,
   GameState,
@@ -66,6 +81,18 @@ export function missionDurationMs(mission: MissionDef): number {
   return Math.max(1, sec) * 1000;
 }
 
+/** Points de vie qu'un héros perdrait à son retour, selon l'issue. */
+export interface HpRisk {
+  heroId: HeroId;
+  onSuccess: number;
+  onFailure: number;
+}
+
+/** Ce que l'approche et les consommables font aux blessures des héros (1 = rien). */
+function hpFactor(content: GameContent, mission: MissionDef, optionId: OptionId | null, consumableIds: readonly string[]): number {
+  return approachHpFactor(mission, optionId) * heroLossFactor(content, [...new Set(consumableIds)]);
+}
+
 /** Détail complet d'un lancement envisagé : puissance ligne par ligne, difficulté, chance, durée, et ce qui l'empêche. */
 export interface TeamBreakdown extends TeamPower {
   /** Puissance totale de l'équipe (= `total`). */
@@ -78,6 +105,8 @@ export interface TeamBreakdown extends TeamPower {
   durationMs: number;
   /** Facteur appliqué aux pertes des bataillons par les consommables de l'équipe (1 = aucun effet). */
   troopLossFactor: number;
+  /** Ce que chaque héros de l'équipe perdra, selon l'issue (jamais plus que ce qui lui reste au départ). */
+  hpRisk: HpRisk[];
   /** Raison qui interdit le lancement (`checkStart`), ou null s'il est permis. */
   error: StartError | null;
 }
@@ -99,11 +128,19 @@ export function teamBreakdown(
 ): TeamBreakdown {
   const base = lookup(content.missions, missionId);
   const error = checkStart(content, state, missionId, party, optionId, now);
-  if (!base) return { ...EMPTY_TEAM, power: 0, difficulty: 0, chance: 0, durationMs: 0, troopLossFactor: 1, error };
+  if (!base) return { ...EMPTY_TEAM, power: 0, difficulty: 0, chance: 0, durationMs: 0, troopLossFactor: 1, hpRisk: [], error };
   const mission = effectiveMission(base, optionId);
   const team = teamPower(content, state, mission, party);
   const difficulty = mission.difficulty;
-  const consumableIds = normalizeParty(party).consumableIds;
+  const { heroIds, consumableIds } = normalizeParty(party);
+  const factor = hpFactor(content, base, optionId, consumableIds);
+  const hpRisk = [...new Set(heroIds)]
+    .filter((id) => lookup(content.heroes, id) && lookup(state.heroes, id))
+    .map((heroId): HpRisk => {
+      const hp = heroHp(content, state, heroId, now);
+      const loss = (success: boolean) => Math.min(hp, heroHpLoss(content, heroId, success, factor));
+      return { heroId, onSuccess: loss(true), onFailure: loss(false) };
+    });
   return {
     ...team,
     power: team.total,
@@ -111,6 +148,7 @@ export function teamBreakdown(
     chance: successChance(content, team.total, difficulty),
     durationMs: partyDurationMs(content, mission, consumableIds),
     troopLossFactor: troopLossFactor(content, [...new Set(consumableIds)]),
+    hpRisk,
     error,
   };
 }
@@ -133,15 +171,15 @@ export function estimateChance(
 }
 
 /**
- * Héros qu'on peut envoyer sur cette mission à l'instant `now` : présents, libres, pas blessés, dans
- * l'ordre du contenu. Mission à héros imposé : liste vide si ce héros n'est pas disponible ; lui seul
+ * Héros qu'on peut envoyer sur cette mission à l'instant `now` : présents, libres, ni blessés ni en train de
+ * se soigner, dans l'ordre du contenu. Mission à héros imposé : liste vide si ce héros n'est pas disponible ; lui seul
  * si la mission n'a qu'un emplacement de héros.
  */
 export function eligibleHeroes(content: GameContent, state: GameState, missionId: MissionId, now: number): HeroId[] {
   const mission = lookup(content.missions, missionId);
   if (!mission) return [];
   const free = Object.keys(content.heroes).filter(
-    (id) => lookup(state.heroes, id) !== undefined && !isHeroBusy(state, id) && !isHeroWounded(content, state, id, now)
+    (id) => lookup(state.heroes, id) !== undefined && !isHeroBusy(state, id) && healingUntil(state, id, now) === null && !isHeroWounded(content, state, id, now)
   );
   if (mission.requiredHeroId === undefined) return free;
   if (!free.includes(mission.requiredHeroId)) return [];
@@ -154,7 +192,8 @@ const hasDuplicate = (ids: readonly string[]): boolean => new Set(ids).size !== 
  * null si le lancement est permis, sinon la raison. Utilisé par `startMission` ET par les écrans
  * (bouton désactivé + raison affichée). `party` : un id de héros (seul) ou une équipe.
  * Ordre des contrôles : mission, composition de l'équipe (vide, doublons, emplacements), héros
- * (inconnu, héros imposé absent, occupé, blessé), bataillons, consommables, puis l'option.
+ * (inconnu, héros imposé absent, occupé, en cours de soin, blessé), bataillons, consommables, puis l'option
+ * (une approche dont la condition `when` est fausse est inconnue du joueur).
  */
 export function checkStart(
   content: GameContent,
@@ -183,6 +222,7 @@ export function checkStart(
   }
   if (mission.requiredHeroId !== undefined && !heroIds.includes(mission.requiredHeroId)) return "wrong_hero";
   for (const heroId of heroIds) if (isHeroBusy(state, heroId)) return "hero_busy";
+  for (const heroId of heroIds) if (healingUntil(state, heroId, now) !== null) return "hero_healing";
   for (const heroId of heroIds) if (isHeroWounded(content, state, heroId, now)) return "hero_wounded";
 
   for (const troopId of troopIds) {
@@ -192,12 +232,13 @@ export function checkStart(
   for (const troopId of troopIds) if (isTroopBusy(state, troopId)) return "troop_busy";
 
   for (const consumableId of consumableIds) if (!lookup(content.consumables, consumableId)) return "unknown_consumable";
+  for (const consumableId of consumableIds) if (isPotion(lookup(content.consumables, consumableId))) return "not_for_mission";
   for (const consumableId of consumableIds) if (consumableStock(state, consumableId) < 1) return "consumable_missing";
 
   if (mission.choice) {
     if (optionId === null) return "choice_required";
     const option = findOption(mission, optionId);
-    if (!option) return "unknown_option";
+    if (!option || !evalCondition(content, option.when, state)) return "unknown_option";
     if (option.decline) return "option_declines";
   } else if (optionId !== null) {
     return "unknown_option";
@@ -247,7 +288,7 @@ export function startMission(
     willSucceed: rng() < chance,
   };
   const heroes: Record<HeroId, HeroState> = { ...state.heroes };
-  for (const heroId of heroIds) heroes[heroId] = { ...heroes[heroId], hp: heroHp(content, state, heroId, now), hpAt: endTime };
+  for (const heroId of heroIds) heroes[heroId] = settleHp(content, state, heroId, now, endTime);
   const next = spendConsumables({ ...state, heroes }, consumableIds);
   return {
     ok: true,
@@ -310,8 +351,10 @@ export function tickMissions(state: GameState, now: number): GameState {
  * Collecte une instance prête : récompenses, effets, compteurs, journal ; l'instance est retirée.
  *  - XP de la mission (divisée en cas d'échec) PARTAGÉE à parts égales entre les héros présents (floor) ;
  *  - or au pot commun ; objet de récompense donné si l'équipe n'en possède aucun exemplaire ;
- *  - échec : chaque héros perd des points de vie (jamais sous 0), puis la récupération reprend à `now` ;
- *  - chaque bataillon gagne sa part d'XP et subit ses pertes DÉFINITIVES ; à 0 il est retiré de l'état.
+ *  - chaque héros perd des points de vie (peu à une réussite, beaucoup à un échec, jamais sous 0) à l'heure de son
+ *    RETOUR, pas à celle du coffre : exactement ce qu'annonçait `hpRisk`, et le repos pris depuis compte ;
+ *  - chaque bataillon gagne sa part d'XP et subit ses pertes DÉFINITIVES ; à 0 il est retiré de l'état ; à une
+ *    réussite, il note dans son vécu la caractéristique principale demandée.
  * Instance inconnue ou pas prête : état inchangé et résultat null (double appui sans danger).
  * Instance orpheline (mission disparue du contenu, ou plus aucun héros connu) : retirée, résultat null.
  */
@@ -339,15 +382,17 @@ export function collectMission(
   const missionXp = success ? mission.xpReward : Math.floor(mission.xpReward / divisor);
 
   // 1. Héros : part d'XP, points de vie
+  const wounds = hpFactor(content, base, instance.optionId, party.consumableIds);
   const heroShare = Math.floor(missionXp / heroIds.length);
   const heroes: Record<HeroId, HeroState> = { ...withoutInstance.heroes };
   const heroResults: HeroMissionResult[] = [];
   for (const heroId of heroIds) {
     const heroBefore = state.heroes[heroId];
-    const hpNow = heroHp(content, state, heroId, now);
-    const hpLost = success ? 0 : Math.min(hpNow, failureHpLoss(content, heroId));
-    const { hero: afterXp, leveledUp } = addXp(content, heroBefore, heroShare);
-    const heroAfter: HeroState = { ...afterXp, hp: hpNow - hpLost, hpAt: now };
+    // `hpAt` est l'heure de son retour (recalée avec l'horloge) : jusque-là, ses points de vie sont ceux du départ.
+    const back = settleHp(content, state, heroId, Math.min(now, heroBefore.hpAt));
+    const hpLost = Math.min(back.hp, heroHpLoss(content, heroId, success, wounds));
+    const { hero: afterXp, leveledUp } = addXp(content, back, heroShare);
+    const heroAfter: HeroState = { ...afterXp, hp: back.hp - hpLost };
     heroes[heroId] = heroAfter;
     heroResults.push({
       heroId,
@@ -373,7 +418,8 @@ export function collectMission(
     const losses = troopLosses(content, troopBefore, success, lossFactor);
     const grown = addTroopXp(content, troopBefore, troopXp);
     const countAfter = troopBefore.count - losses;
-    troopsAfter.set(troopId, countAfter > 0 ? { ...grown, count: countAfter } : null);
+    const veteran = success ? withDeed(grown, mission.stat) : grown;
+    troopsAfter.set(troopId, countAfter > 0 ? { ...veteran, count: countAfter } : null);
     troopResults.push({
       troopId,
       typeId: troopBefore.typeId,
@@ -411,7 +457,7 @@ export function collectMission(
   }
 
   // 4. Faits : compteur + journal (le journal nomme le chef)
-  next = bumpStats(next, mission.id, success ? "successes" : "failures");
+  next = bumpStats(next, mission.id, success ? "successes" : "failures", success ? (option?.tally ?? 1) : 1);
   next = pushJournal(content, next, {
     at: now,
     missionId: mission.id,
@@ -436,9 +482,10 @@ export function collectMission(
     xpBefore: chief.xpBefore,
     levelAfter: chief.levelAfter,
     xpAfter: chief.xpAfter,
-    text: resultText(mission, instance.optionId, success ? "success" : "failure"),
+    text: resultText({ ...mission, ...missionTexts(content, state, mission) }, instance.optionId, success ? "success" : "failure"),
     unlocked: diffUnlocks(before, unlockSnapshot(content, next)),
     encounterHeroId: success ? metHero(next, mission) : null,
+    oathId: success && mission.oath && !sworn(next, mission.oath) ? mission.oath.id : null,
     heroes: heroResults,
     troops: troopResults,
     consumableIds: party.consumableIds,
@@ -453,9 +500,9 @@ function metHero(state: GameState, mission: MissionDef): HeroId | null {
   return heroId;
 }
 
-function bumpStats(state: GameState, missionId: MissionId, field: keyof MissionStats): GameState {
+function bumpStats(state: GameState, missionId: MissionId, field: keyof MissionStats, by = 1): GameState {
   const current = statsOf(state, missionId);
-  return { ...state, stats: { ...state.stats, [missionId]: { ...current, [field]: current[field] + 1 } } };
+  return { ...state, stats: { ...state.stats, [missionId]: { ...current, [field]: current[field] + by } } };
 }
 
 function pushJournal(content: GameContent, state: GameState, entry: JournalEntry): GameState {

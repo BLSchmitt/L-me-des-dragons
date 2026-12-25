@@ -7,9 +7,9 @@ import {
   checkEquip,
   equipItem,
   equippedCopies,
-  failureHpLoss,
   freeCopies,
   heroHp,
+  heroHpLoss,
   heroMaxHp,
   heroReadyAt,
   isHeroWounded,
@@ -220,9 +220,9 @@ describe("points de vie des héros (règles du contenu : −25 % à l'échec, +5
   });
 
   it("perte à l'échec : ceil(heroHpLossOnFailure × maxHp)", () => {
-    expect([failureHpLoss(C, "h_a"), failureHpLoss(C, "h_b"), failureHpLoss(C, "h_c")]).toEqual([5, 3, 4]); // 2,5 arrondi à 3
-    expect(failureHpLoss(withRules({ heroHpLossOnFailure: 0.4 }), "h_a")).toBe(8);
-    expect(failureHpLoss(withRules({ heroHpLossOnFailure: 0 }), "h_a")).toBe(0);
+    expect([heroHpLoss(C, "h_a", false), heroHpLoss(C, "h_b", false), heroHpLoss(C, "h_c", false)]).toEqual([5, 3, 4]); // 2,5 arrondi à 3
+    expect(heroHpLoss(withRules({ heroHpLossOnFailure: 0.4 }), "h_a", false)).toBe(8);
+    expect(heroHpLoss(withRules({ heroHpLossOnFailure: 0 }), "h_a", false)).toBe(1); // un échec laisse toujours une trace
   });
 
   it("données illisibles ou héros inconnu : jamais d'exception, jamais NaN", () => {

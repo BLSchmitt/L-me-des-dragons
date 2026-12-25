@@ -1,13 +1,16 @@
 // Tests du CÂBLAGE de l'application (store + préférences + battement + notifications), sous node :
 // stockage en mémoire, horloge, hasard et minuteur simulés, faux expo-notifications écrit à la main.
 // C'est exactement l'assemblage que src/state/store.ts instancie avec les vraies dépendances.
+import { heroKey } from "../art/catalog";
 import { content as realContent } from "../data";
 import { FIXTURE, newTeam } from "../game/__fixtures__/content";
+import { SAGA, swornTeam } from "../game/__fixtures__/saga";
 import { effectiveMission, missionDurationMs, needsStart, serializeSave } from "../game/engine";
 import { GameContent, GameState } from "../game/types";
 import { chronicleList, tabBadges, unlockLines } from "../screens/shared";
 import { createFakeExpoNotifications } from "../services/__fixtures__/fakeExpoNotifications";
 import { FAST_MISSIONS_SCALE, GameEvent, KeyValueStorage, PREFS_KEY, SAVE_KEY } from "./createGameStore";
+import { DEFAULT_PREFS } from "./prefs";
 import { PermissionNotice, createGameRuntime } from "./runtime";
 
 const T0 = 1_800_000_000_000;
@@ -722,7 +725,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     expect(t.fake.scheduled.size).toBe(1);
   });
 
-  it("resetGame : partie neuve, notifications annulées et retirées, préférences remises à zéro sauf la demande de permission", async () => {
+  it("resetGame : partie neuve, notifications annulées et retirées, préférences remises à zéro sauf la demande de permission et les illustrations", async () => {
     const t = setup({ team: true });
     await t.runtime.init();
     t.fake.control.answer = "granted";
@@ -730,6 +733,9 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     t.runtime.launchMission("c_objet", "h_b", null);
     t.runtime.prefs.markChronicleSeen("lieu_depart");
     t.runtime.prefs.update({ notifBannerDismissed: true });
+    t.runtime.prefs.setArtPick(heroKey("h_a"), "encre");
+    const { art } = t.runtime.prefs.get();
+    expect(art).not.toEqual(DEFAULT_PREFS.art);
     await t.runtime.idle();
     t.app.foreground = false;
     t.runtime.setForeground(false);
@@ -744,7 +750,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getState().missions).toEqual([]);
     expect([t.fake.presented.size, t.fake.scheduled.size]).toEqual([0, 0]);
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(t.savedPrefs()).toEqual({ ...DEFAULT_PREFS, notifPermissionAsked: true, art });
     expect(t.timers.size).toBe(0);
   });
 
@@ -757,7 +763,7 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     await t.runtime.idle();
     expect(t.runtime.store.getLastLoad()?.origin).toBe("corrupt");
     // Comme après « Réinitialiser la partie » : tout repart de zéro, sauf la mémoire de la demande de permission.
-    expect(t.savedPrefs()).toEqual({ seenChronicleIds: [], notifPermissionAsked: true, notifBannerDismissed: false, chestAnimation: true, sound: true, fastMissions: false });
+    expect(t.savedPrefs()).toEqual({ ...DEFAULT_PREFS, notifPermissionAsked: true });
     const seen = () => t.runtime.prefs.get().seenChronicleIds;
     const rows = () => chronicleList(FIXTURE, t.runtime.store.getState(), seen()).groups[0].rows;
     expect(rows()[0]).toMatchObject({ id: "lieu_depart", isNew: true });
@@ -829,6 +835,34 @@ describe("démarrage, erreurs de lecture, remise à zéro", () => {
     t.runtime.notifications.onTap((id) => taps.push(id));
     t.fake.tap("mission:i1");
     expect(taps).toEqual(["i1"]);
+  });
+});
+
+describe("potion, vétéran, serment : le câblage", () => {
+  it("les trois actions passent au store, sans demander de permission ni rien programmer", async () => {
+    const t = setup({ content: SAGA });
+    expect(t.runtime.drinkPotion("h_a", "po_petite")).toEqual({ ok: false, error: "not_hydrated" });
+    expect(t.runtime.promoteTroop("t1")).toEqual({ ok: false, error: "not_hydrated" });
+    expect(t.runtime.swearOath("s_un", "o_roc")).toEqual({ ok: false, error: "not_hydrated" });
+    const team = swornTeam([], SAGA);
+    const state: GameState = {
+      ...team,
+      consumables: { po_petite: 1 },
+      heroes: { ...team.heroes, h_a: { ...team.heroes.h_a, hp: 2, hpAt: T0 } },
+      troops: [{ id: "t1", typeId: "tr_a", count: 4, level: 3, xp: 0 }],
+      nextTroopSeq: 2,
+    };
+    t.data.set(SAVE_KEY, serializeSave(state, T0));
+    await t.runtime.init();
+    expect(t.runtime.drinkPotion("h_a", "po_petite").ok).toBe(true);
+    expect(t.runtime.promoteTroop("t1")).toMatchObject({ ok: true, heroId: "v_a1" });
+    expect(t.runtime.swearOath("s_un", "o_roc").ok).toBe(true);
+    await t.runtime.store.flush();
+    await t.runtime.idle();
+    expect(t.savedState().state).toEqual(t.runtime.store.getState());
+    expect(t.fake.scheduled.size).toBe(0);
+    expect(t.fake.count("requestPermissions")).toBe(0);
+    expect(t.warnings).toEqual([]);
   });
 });
 

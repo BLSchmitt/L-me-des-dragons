@@ -111,6 +111,35 @@ export const ITEMS: ItemDef[] = [
     origin: { livre: 12 },
   },
 
+  // ---------- Les serments de Pierre : un objet par voie (src/data/oaths.ts) ----------
+  {
+    id: "marteau_a_piston",
+    name: "Marteau à piston",
+    slot: "weapon",
+    ...itemOf("violet", { force: 1 }),
+    description: "Un tour de manivelle, et il cogne tout seul. Pierre choisit seulement où.",
+    exclusiveTo: "pierre",
+    origin: { invente: "Objet du lot « Serments » : donné à Pierre quand il choisit la voie du marteau. Le livre ne lui connaît que son vieux marteau (p. 9)." },
+  },
+  {
+    id: "paratonnerre_de_cuivre",
+    name: "Paratonnerre de cuivre",
+    slot: "weapon",
+    ...itemOf("violet", { magie: 1 }),
+    description: "La pointe d'un vieux temple, sur un manche de marteau. Elle attire l'éclair.",
+    exclusiveTo: "pierre",
+    origin: { invente: "Objet du lot « Serments » : donné à Pierre quand il choisit la voie de la tempête. Absent du livre." },
+  },
+  {
+    id: "compas_du_batisseur",
+    name: "Compas du Bâtisseur",
+    slot: "trinket",
+    ...itemOf("violet", { meneur: 1 }),
+    description: "Il trace des cercles parfaits. Les gens finissent toujours par s'asseoir dedans, ensemble.",
+    exclusiveTo: "pierre",
+    origin: { invente: "Objet du lot « Serments » : donné à Pierre quand il choisit la voie du Bâtisseur. Absent du livre." },
+  },
+
   // ---------- Équipement de départ des compagnons ----------
   {
     id: "epee_courte",

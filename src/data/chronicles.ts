@@ -6,9 +6,11 @@
 // Une mission unique ne se réussit qu'une fois : « deux fois » n'a de sens que pour une mission répétable.
 // La fiche d'un compagnon s'ouvre avec la mission où on le rencontre, qu'on l'accueille ou non : son texte
 // doit rester vrai dans les deux cas.
+// Chaque voie de Pierre ouvre une fiche au rang 2 (deux serments) et une au rang 3 (trois) : personne ne peut
+// donc les lire toutes dans la même partie.
 // Textes : troisième personne, adaptations condensées du livre (paragraphes séparés par une ligne vide).
 // `origin` = page du livre relue pour écrire la fiche, ou ce qui est inventé.
-import { heroLevel, succeeded } from "../game/conditions";
+import { heroLevel, onPath, succeeded } from "../game/conditions";
 import { ChronicleDef } from "../game/types";
 
 export const CHRONICLES: ChronicleDef[] = [
@@ -148,8 +150,8 @@ export const CHRONICLES: ChronicleDef[] = [
     title: "Les anciens temples",
     text: [
       "Le monde est plein d'autels que personne ne reconnaît.",
-      "Les habitants passent devant chaque jour et ne savent plus qui les a mis là. Pierre, lui, pose son sac et se met au travail, parfois dans des endroits où nul ne songerait à prier.",
-      "Les gens du pays le laissent faire\u00A0: ils ont l'esprit ouvert. Mais aucun ne le suit. On ne voyage guère, par ici.",
+      "Les habitants passent devant chaque jour et ne savent plus qui les a mis là. Pierre pose son sac et se met au travail, parfois dans des endroits où nul ne songerait à prier.",
+      "Les gens du pays le laissent faire\u00A0: ils ont l'esprit ouvert. De là à le suivre, il y a un pas. On ne voyage guère, par ici.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A04 de Pierre.",
     revealedWhen: succeeded("pierre_04_rustakuchek"),
@@ -216,7 +218,7 @@ export const CHRONICLES: ChronicleDef[] = [
     text: [
       "Des bandits petits, trapus, et qui sentent la charogne.",
       "Ils campent au bord des routes, sous la tente. De loin, on pourrait les prendre pour des nains\u00A0; de près, l'odeur ne trompe personne.",
-      "Ceux du ravin n'ont pas eu le temps de donner l'alarme. Pierre est passé de tente en tente, en pleine nuit, et les a fait basculer un par un. Le premier l'a regardé avec des yeux tout ronds.",
+      "Ceux du ravin y ont fini, l'un après l'autre, sans bien comprendre comment. Le premier a regardé Pierre avec des yeux tout ronds, jusqu'en bas. La route des Messagers sent déjà un peu meilleur.",
     ].join("\n\n"),
     hint: "Réussis la mission «\u00A0Le camp des gnolls\u00A0».",
     revealedWhen: succeeded("bandits_ravin"),
@@ -307,7 +309,7 @@ export const CHRONICLES: ChronicleDef[] = [
     text: [
       "Pierre ne sait toujours pas son nom.",
       "Il l'a rencontrée en pleine forêt, sous un orage\u00A0: des manières de cour, et un regard à faire reculer un ogre. Elle court dans le noir aussi bien que lui, et dit connaître un peu le coin. Elle aussi suit la piste du culte.",
-      "Au combat, elle ne fait pas le tour\u00A0: elle saute dans la mêlée. Elle a vu que le vent aidait Pierre, et l'a gardé pour elle.",
+      "Au combat, elle ne fait pas le tour\u00A0: elle saute dans la mêlée. Elle a bien regardé Pierre se battre, et n'a pas dit tout ce qu'elle en pensait.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A07 de Pierre.",
     revealedWhen: succeeded("pierre_07_eleniusos"),
@@ -379,6 +381,86 @@ export const CHRONICLES: ChronicleDef[] = [
     hint: "Réussis la mission «\u00A0Le bâton affamé\u00A0».",
     revealedWhen: succeeded("baton_affame"),
     origin: { invente: "Fiche d'une compagne inventée, lot « Compagnons »." },
+  },
+
+  // ---------- Ce que Pierre devient (src/data/oaths.ts) ----------
+  {
+    id: "chr_marteau_2",
+    category: "personnage",
+    title: "Les cals de Pierre",
+    text: [
+      "On l'entend avant de le voir.",
+      "Dans les villages où Pierre est passé, les forgerons racontent tous la même histoire\u00A0: il est entré demander un clou, et il a réparé l'enclume. On lui doit des murs, des ponts, et deux clochers remis d'aplomb d'un coup d'épaule.",
+      "Quand on veut connaître son secret, il montre ses mains. Elles sont couvertes de cals, et il en a l'air plutôt content. Derrière la porte, le vent attend.",
+    ].join("\n\n"),
+    hint: "Prononce deux serments pour la voie du marteau.",
+    revealedWhen: onPath("pierre", "marteau", 2),
+    origin: { invente: "Fiche du lot « Serments » : ce que devient Pierre au rang 2 de la voie du marteau. Absente du livre." },
+  },
+  {
+    id: "chr_marteau_3",
+    category: "personnage",
+    title: "L'empreinte de deux mains",
+    text: [
+      "Au temple des tempêtes, une poutre ne ressemble pas aux autres.",
+      "On y voit deux mains, enfoncées dans le chêne. Les vieux prêtres du soleil viennent, à tâtons, y poser les leurs. Elles sont toujours trop petites.",
+      "Les apprentis couvreurs la touchent avant de monter. Cela ne remplace pas une corde, dit leur maître. Eux trouvent que si. Quant à Pierre, son dos lui fait mal quand il pleut. Or il pleut toujours sur lui.",
+    ].join("\n\n"),
+    hint: "Prononce trois serments pour la voie du marteau.",
+    revealedWhen: onPath("pierre", "marteau", 3),
+    origin: { invente: "Fiche du lot « Serments » : ce que devient Pierre au rang 3 de la voie du marteau. Absente du livre." },
+  },
+  {
+    id: "chr_tempete_2",
+    category: "personnage",
+    title: "Les girouettes",
+    text: [
+      "On sait qu'il arrive quand les girouettes hésitent.",
+      "Elles tournent d'un coup, toutes du même côté, puis se mettent à le suivre dans la rue. Pierre s'excuse auprès des couvreurs. Le vent, dit-il, n'a pas de mauvaises intentions\u00A0: il est curieux, et il n'a pas de poches.",
+      "Son vieux marteau quitte de moins en moins sa ceinture. Certains soirs, il le regarde comme un ami à qui l'on n'a pas écrit depuis longtemps.",
+    ].join("\n\n"),
+    hint: "Prononce deux serments pour la voie de la tempête.",
+    revealedWhen: onPath("pierre", "tempete", 2),
+    origin: { invente: "Fiche du lot « Serments » : ce que devient Pierre au rang 2 de la voie de la tempête. Absente du livre." },
+  },
+  {
+    id: "chr_tempete_3",
+    category: "personnage",
+    title: "Celui que l'orage écoute",
+    text: [
+      "Certaines nuits, la foudre ne tombe plus au hasard.",
+      "Elle cherche Pierre, le trouve sur une colline, une pointe de cuivre à la main, et descend vers lui presque doucement. Il en garde des mèches blanches. Les enfants veulent savoir si cela fait mal. Il répond que cela fait surtout du bruit.",
+      "On raconte qu'une femme porte la même lumière depuis bien plus longtemps, et qu'elle l'a payée cher. Pierre aimerait lui poser une question. Il n'est pas certain de vouloir la réponse.",
+    ].join("\n\n"),
+    hint: "Prononce trois serments pour la voie de la tempête.",
+    revealedWhen: onPath("pierre", "tempete", 3),
+    origin: { invente: "Fiche du lot « Serments » : ce que devient Pierre au rang 3 de la voie de la tempête. Absente du livre." },
+  },
+  {
+    id: "chr_batisseur_2",
+    category: "personnage",
+    title: "Le banc devant l'autel",
+    text: [
+      "On vient voir l'autel, et l'on finit par rester.",
+      "Au début, c'étaient des curieux, à cause de la pluie. Puis un maçon est resté, parce que le mur lui plaisait. Puis sa femme, parce que le maçon ne rentrait plus.",
+      "Pierre n'a pas vraiment prêché. Il a demandé leur prénom aux gens, et s'en est souvenu en repassant. Il s'étonne encore qu'une chose si simple fasse tenir autant de toits.",
+    ].join("\n\n"),
+    hint: "Prononce deux serments pour la voie du Bâtisseur.",
+    revealedWhen: onPath("pierre", "batisseur", 2),
+    origin: { invente: "Fiche du lot « Serments » : ce que devient Pierre au rang 2 de la voie du Bâtisseur. Absente du livre." },
+  },
+  {
+    id: "chr_batisseur_3",
+    category: "personnage",
+    title: "La route aux mille mains",
+    text: [
+      "Mille autels, c'est beaucoup pour un seul homme.",
+      "Aussi n'est-il plus seul. De village en village, on se passe le plan, la corde et la recette de la soupe. Des autels poussent là où Pierre n'est jamais allé. Certains sont de travers, et l'un d'eux sert de poulailler. Lui ne compte plus que les siens.",
+      "Zékrom n'avait jamais dit qu'il fallait les bâtir seul. À bien y réfléchir, Pierre non plus.",
+    ].join("\n\n"),
+    hint: "Prononce trois serments pour la voie du Bâtisseur.",
+    revealedWhen: onPath("pierre", "batisseur", 3),
+    origin: { invente: "Fiche du lot « Serments » : ce que devient Pierre au rang 3 de la voie du Bâtisseur. Absente du livre." },
   },
 
   // ---------- Dieux et cultes ----------
@@ -469,7 +551,7 @@ export const CHRONICLES: ChronicleDef[] = [
     text: [
       "La plus douce des magies, ou presque.",
       "Elle n'est pas bien puissante, elle s'apprend vite et ne blesse guère celui qui s'en sert. Elle le rend seulement un peu plus sage. À force, certains ne voient plus de raison de se battre, et s'en vont vivre à l'écart.",
-      "Pierre n'en est pas là. Le vent court avec lui et accompagne son marteau\u00A0; il croit encore que c'est de la chance.",
+      "Pierre n'en est pas là. Le vent court avec lui et accompagne son marteau, qu'il s'en aperçoive ou non.",
     ].join("\n\n"),
     hint: "Réussis le chapitre\u00A02 de Pierre.",
     revealedWhen: succeeded("pierre_02_montagnes"),
@@ -482,7 +564,7 @@ export const CHRONICLES: ChronicleDef[] = [
     text: [
       "Il paraît à l'heure sanglante, avec le feu.",
       "Dans ce pays, nul ne lui parle\u00A0: ni prêtre, ni roi, ni chaman. On l'aurait vu rôder au nord, près du bastion d'un seigneur. La guilde paierait une fortune pour savoir comment il s'appelle.",
-      "La Chamane, elle, veut seulement qu'il l'écoute\u00A0: son message est aussi pour lui.",
+      "La Chamane veut seulement qu'il l'écoute\u00A0: son message est aussi pour lui.",
     ].join("\n\n"),
     hint: "Réussis la mission «\u00A0Les assassins de la secte\u00A0».",
     revealedWhen: succeeded("assassins_secte"),

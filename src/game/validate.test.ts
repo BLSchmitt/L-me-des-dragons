@@ -1,6 +1,7 @@
 import { cloneContent, FIXTURE, newTeam, withRules } from "./__fixtures__/content";
-import { all, flagIs, heroOwned, not, succeeded } from "./conditions";
-import { GameContent, GameState, MissionDef, MissionInstance, TroopState } from "./types";
+import { SAGA } from "./__fixtures__/saga";
+import { all, flagIs, heroOwned, not, onPath, succeeded } from "./conditions";
+import { Condition, GameContent, GameState, MissionDef, MissionInstance, TroopState } from "./types";
 import {
   MAX_CONSUMABLE_SLOTS,
   MAX_HERO_SLOTS,
@@ -141,8 +142,8 @@ describe("intégrité du contenu", () => {
     ["ids d'options en double", (c) => { c.missions.c_choix.choice!.options[1].id = "dur"; }, "mission c_choix : ids d'options en double"],
     ["aucune option ne lance la mission", (c) => { c.missions.c_choix.choice!.options = [{ id: "refus", label: "Non", decline: true }]; }, "mission c_choix : aucune option ne lance la mission"],
     ["A2 — un refus n'a aucun effet (même pas un drapeau)", (c) => { c.missions.h3.choice!.options[2].effects = [{ type: "setFlag", key: "voie", value: "a" }]; }, "mission h3 / non : un refus n'a aucun effet"],
-    ["A2 — un refus n'a pas de difficulté", (c) => { c.missions.c_choix.choice!.options[2].difficultyModifier = 0; }, "mission c_choix / refus : un refus n'a ni difficulté, ni durée, ni récompense"],
-    ["un refus n'a pas de récompense", (c) => { c.missions.c_choix.choice!.options[2].rewards = { gold: 5 }; }, "mission c_choix / refus : un refus n'a ni difficulté, ni durée, ni récompense"],
+    ["A2 — un refus n'a pas de difficulté", (c) => { c.missions.c_choix.choice!.options[2].difficultyModifier = 0; }, "mission c_choix / refus : un refus n'a ni condition, ni difficulté, ni durée, ni récompense"],
+    ["un refus n'a pas de récompense", (c) => { c.missions.c_choix.choice!.options[2].rewards = { gold: 5 }; }, "mission c_choix / refus : un refus n'a ni condition, ni difficulté, ni durée, ni récompense"],
     // approches
     ["approche : caractéristique inconnue", (c) => { (c.missions.c_approches.choice!.options[1] as { stat: string }).stat = "chance"; }, "mission c_approches / nuit : caractéristique demandée inconnue"],
     ["approche : facteur de durée nul", (c) => { c.missions.c_approches.choice!.options[1].durationFactor = 0; }, "mission c_approches / nuit : facteur de durée invalide"],
@@ -205,6 +206,82 @@ describe("intégrité du contenu", () => {
     expect(validateContent(broken(mutate))).toContain(expected);
   });
 
+  const secondStat = (over: object) => (c: GameContent) => { c.missions.c_simple.second = { stat: "agilite", share: 0.3, ...over } as never; };
+  const sagaCases: [string, (c: GameContent) => void, string][] = [
+    // seconde caractéristique
+    ["seconde caractéristique inconnue", secondStat({ stat: "chance" }), "mission c_simple : seconde caractéristique inconnue"],
+    ["deux fois la même caractéristique", secondStat({ stat: "force" }), "mission c_simple : la seconde caractéristique est la même que la principale"],
+    ["seconde part trop petite", secondStat({ share: 0.19 }), "mission c_simple : la part de la seconde caractéristique doit être entre 0.2 et 0.5"],
+    ["seconde part trop grande", secondStat({ share: 0.51 }), "mission c_simple : la part de la seconde caractéristique doit être entre 0.2 et 0.5"],
+    ["seconde part illisible", secondStat({ share: NaN }), "mission c_simple : la part de la seconde caractéristique doit être entre 0.2 et 0.5"],
+    ["approche : deux fois la même caractéristique", (c) => { c.missions.c_approches.choice!.options[1].second = { stat: "agilite", share: 0.3 }; }, "mission c_approches / nuit : la seconde caractéristique est la même que la principale"],
+    ["approche : facteur de blessures négatif", (c) => { c.missions.c_approches.choice!.options[1].hpFactor = -1; }, "mission c_approches / nuit : facteur de blessures invalide"],
+    // approches sous condition, variantes de texte
+    ["approche : condition sur une voie inconnue", (c) => { c.missions.c_approches.choice!.options[0].when = onPath("h_a", "vent"); }, "mission c_approches / front : condition sur une voie inconnue h_a/vent"],
+    ["condition : rang impossible", (c) => { c.missions.c_simple.requires = onPath("h_a", "roc", 4); }, "mission c_simple : rang requis invalide"],
+    ["toutes les approches sont sous condition", (c) => { for (const o of c.missions.c_approches.choice!.options) o.when = onPath("h_a", "roc"); }, "mission c_approches : il faut une approche toujours proposée (sans condition)"],
+    ["un refus sous condition", (c) => { c.missions.c_choix.choice!.options[2].when = onPath("h_a", "roc"); }, "mission c_choix / refus : un refus n'a ni condition, ni difficulté, ni durée, ni récompense"],
+    ["variante sans aucun texte", (c) => { c.missions.h4.variants = [{ when: onPath("h_a", "roc") }]; }, "mission h4 / variante 1 : il faut une condition et au moins un texte"],
+    ["variante au texte vide", (c) => { c.missions.h4.variants![0].intro = " "; }, "mission h4 / variante 1 : il faut une condition et au moins un texte"],
+    ["variante : condition sur un héros inconnu", (c) => { c.missions.h4.variants![0].when = onPath("personne", "roc"); }, "mission h4 / variante 1 : condition sur une voie inconnue personne/roc"],
+    // adversaires
+    ["adversaire de mission inconnu", (c) => { c.missions.c_simple.foe = "fantome"; }, "mission c_simple : adversaire inconnu fantome"],
+    ["mission sans adversaire", (c) => { delete (c.missions.c_simple as { foe?: string }).foe; }, "mission c_simple : adversaire inconnu undefined"],
+    ["adversaire sans nom", (c) => { c.foes.f_bete.name = ""; }, "adversaire f_bete : nom vide"],
+    ["adversaire d'un genre inconnu", (c) => { (c.foes.f_bete as { kind: string }).kind = "dragon"; }, "adversaire f_bete : genre inconnu"],
+    // voies
+    ["voie à deux rangs", (c) => { c.heroes.h_a.paths![0].ranks.pop(); }, "héros h_a / voie roc : il faut 3 rangs"],
+    ["voie : rang qui n'apporte rien", (c) => { c.heroes.h_a.paths![0].ranks[1] = { bonus: { agilite: -2 } }; }, "héros h_a / voie roc / rang 2 : ce rang n'apporte rien"],
+    ["voie : bonus non entier", (c) => { c.heroes.h_a.paths![0].ranks[1] = { bonus: { force: 1.5 } }; }, "héros h_a / voie roc / rang 2 : bonus illisible (entiers seulement)"],
+    ["voie : capacité de rang inconnue", (c) => { c.heroes.h_a.paths![0].ranks[2].abilityId = "fantome"; }, "héros h_a / voie roc / rang 3 : capacité inconnue fantome"],
+    ["voie sans titre", (c) => { c.heroes.h_a.paths![0].title = ""; }, "héros h_a / voie roc : nom, titre, description et apparence obligatoires"],
+    ["voies en double", (c) => { c.heroes.h_a.paths![1].id = "roc"; }, "héros h_a : ids de voies en double"],
+    ["voie qu'aucun serment ne donne", (c) => { for (const id of ["h1", "h2", "h3"]) c.missions[id].oath!.options.pop(); }, "héros h_a / voie lien : aucun serment n'y mène"],
+    ["voie sans origine", (c) => { delete (c.heroes.h_a.paths![0] as { origin?: unknown }).origin; }, "héros h_a / voie roc : origine absente"],
+    // serments
+    ["serment d'un héros inconnu", (c) => { c.missions.h1.oath!.heroId = "personne"; }, "mission h1 / serment s_un : héros inconnu personne"],
+    ["serment vers une voie inconnue", (c) => { c.missions.h1.oath!.options[0].pathId = "vent"; }, "mission h1 / serment s_un / o_roc : voie inconnue vent"],
+    ["serment à un seul choix", (c) => { c.missions.h1.oath!.options.splice(1); }, "mission h1 / serment s_un : il faut au moins deux choix"],
+    ["serment : choix en double", (c) => { c.missions.h1.oath!.options[1].id = "o_roc"; }, "mission h1 / serment s_un : ids d'options en double"],
+    ["serment : texte vide", (c) => { c.missions.h1.oath!.options[1].resultText = ""; }, "mission h1 / serment s_un / o_ciel : texte vide"],
+    ["deux serments de même id", (c) => { c.missions.h2.oath!.id = "s_un"; }, "ids de serments en double"],
+    ["serment après un contrat", (c) => { c.missions.c_simple.oath = { ...c.missions.h1.oath!, id: "s_contrat" }; }, "mission c_simple / serment s_contrat : un serment ne se prononce qu'après un chapitre"],
+    // vétérans
+    ["type de bataillon sans vétéran", (c) => { c.troopTypes.tr_b.veterans = []; }, "troupe tr_b : aucun vétéran"],
+    ["vétéran qui n'en est pas un", (c) => { c.troopTypes.tr_b.veterans = ["h_c"]; }, "troupe tr_b : h_c n'est pas un vétéran"],
+    ["vétéran inconnu", (c) => { c.troopTypes.tr_b.veterans = ["personne"]; }, "troupe tr_b : personne n'est pas un vétéran"],
+    ["vétéran de deux types à la fois", (c) => { c.troopTypes.tr_b.veterans = ["v_b1", "v_a1"]; }, "héros v_a1 : un vétéran naît d'exactement un type de bataillon (et lui seul)"],
+    ["vétéran d'aucun type", (c) => { c.troopTypes.tr_a.veterans = ["v_a1"]; }, "héros v_a2 : un vétéran naît d'exactement un type de bataillon (et lui seul)"],
+    // potions et protections
+    ["potion qui ne rend rien", (c) => { c.consumables.po_petite.effect = { type: "heal", share: 0, seconds: 60 }; }, "consommable po_petite : la part de vie rendue doit être dans ]0 ; 1]"],
+    ["potion qui rend trop", (c) => { c.consumables.po_petite.effect = { type: "heal", share: 1.1, seconds: 60 }; }, "consommable po_petite : la part de vie rendue doit être dans ]0 ; 1]"],
+    ["potion immédiate", (c) => { c.consumables.po_petite.effect = { type: "heal", share: 0.5, seconds: 0 }; }, "consommable po_petite : le temps que met la potion à agir doit être > 0"],
+    ["facteur de blessures au-dessus de 1", (c) => { c.consumables.co_cuir.effect = { type: "heroLosses", factor: 1.5 }; }, "consommable co_cuir : le facteur de blessures doit être entre 0 et 1"],
+    // règles
+    ["perte à la réussite illisible", (c) => { c.rules.heroHpLossOnSuccess = NaN; }, "règles : heroHpLossOnSuccess doit être entre 0 et 1"],
+    ["une réussite plus chère qu'un échec", (c) => { c.rules.heroHpLossOnSuccess = 0.5; }, "règles : un héros ne perd pas plus de vie à une réussite qu'à un échec"],
+    ["premier palier de bataillon nul", (c) => { c.rules.troopXpPerLevel = 0; }, "règles : troopXpPerLevel doit être un entier ≥ 1"],
+    ["hausse des paliers de bataillon négative", (c) => { c.rules.troopXpRise = -1; }, "règles : troopXpRise doit être un entier ≥ 0"],
+    ["niveau de vétéran au-dessus du maximum", (c) => { c.rules.veteranMinLevel = 6; }, "règles : veteranMinLevel doit être un entier de 1 à maxLevel"],
+    ["héritage négatif", (c) => { c.rules.veteranLegacy = -1; }, "règles : veteranLegacy doit être un entier ≥ 0"],
+  ];
+  it.each(sagaCases)("détecte dans la saga : %s", (_name, mutate, expected) => {
+    const content = cloneContent(SAGA);
+    mutate(content);
+    expect(validateContent(content)).toContain(expected);
+  });
+
+  it("un bataillon doit pouvoir atteindre le niveau où il devient un héros", () => {
+    expect(validateContent(withRules({ troopHeroLevel: 4 })).filter((p) => p.includes("troopHeroLevel"))).toHaveLength(1);
+    expect(validateContent(withRules({ troopHeroLevel: 0 })).filter((p) => p.includes("troopHeroLevel"))).toHaveLength(1);
+    expect(validateContent(withRules({ troopHeroLevel: 1 }))).toEqual([]);
+  });
+
+  it("la saga d'essai (voies, serments, approches réservées, variantes) est valide et entièrement atteignable", () => {
+    expect(validateContent(SAGA)).toEqual([]);
+    expect(exploreStory(SAGA)).toEqual([]);
+  });
+
   it("A11 — une durée de 7 200 s exactement est permise", () => {
     expect(MAX_MISSION_DURATION_SEC).toBe(7200);
     expect(validateContent(broken((c) => { c.missions.c_simple.durationSec = 7200; }))).toEqual([]);
@@ -222,6 +299,7 @@ describe("intégrité du contenu", () => {
       c.abilities = {};
       c.troopTypes = {};
       c.consumables = {};
+      for (const id of ["v_a1", "v_a2", "v_b1", "v_c1"]) delete c.heroes[id]; // sans bataillon, pas de vétéran
       for (const hero of Object.values(c.heroes)) hero.abilities = [];
       delete c.missions.c_equipe;
     });
@@ -296,6 +374,45 @@ describe("atteignabilité de l'histoire", () => {
     });
     expect(validateContent(content)).toEqual([]);
     expect(exploreStory(content)).toEqual([]);
+  });
+
+  it("suit les voies : un chapitre réservé à une voie est un cul-de-sac, une approche impossible est signalée", () => {
+    const blocked = cloneContent(SAGA);
+    blocked.missions.h4.requires = onPath("h_a", "ciel", 3);
+    expect(validateContent(blocked)).toEqual([]);
+    expect(exploreStory(blocked).some((p) => p.includes("cul-de-sac : histoire bloquée avant h4"))).toBe(true);
+    const never = cloneContent(SAGA);
+    never.missions.c_approches.choice!.options[3].when = all(onPath("h_a", "ciel", 3), onPath("h_a", "roc", 1));
+    expect(validateContent(never)).toEqual([]);
+    expect(exploreStory(never)).toEqual(["approche c_approches / foudre jamais proposée"]);
+  });
+
+  it("juge à part les fiches et les approches : une voie ou une suite de contrats possible est trouvée, une impossible est signalée", () => {
+    const saga = cloneContent(SAGA);
+    const sides = Object.values(saga.missions).filter((m) => m.kind === "contrat" && !m.encounter && !m.oath).slice(0, 2).map((m) => m.id);
+    expect(sides).toHaveLength(2);
+    const reveal = (cond: Condition) => {
+      const content = cloneContent(saga);
+      content.chronicles.perso_x.revealedWhen = cond;
+      return exploreStory(content);
+    };
+    expect(reveal(all(onPath("h_a", "ciel", 3), ...sides.map((id) => succeeded(id))))).toEqual([]);
+    expect(reveal(all(onPath("h_a", "ciel", 2), onPath("h_a", "roc", 2)))).toEqual(["chronique perso_x jamais révélée"]);
+    // « Tant que ce contrat n'est pas fait » : le contrat est alors déroulé, dans tous les ordres.
+    expect(reveal(all(succeeded("h1"), not(succeeded(sides[0]))))).toEqual([]);
+    expect(reveal(all(succeeded(sides[0]), not(succeeded(sides[0]))))).toEqual(["chronique perso_x jamais révélée"]);
+  });
+
+  it("reste rapide quand des fiches citent beaucoup de contrats", () => {
+    const content = broken((c) => {
+      for (let i = 0; i < 40; i++) {
+        c.missions[`c_extra_${i}`] = { ...c.missions.c_simple, id: `c_extra_${i}` };
+        c.chronicles[`fiche_${i}`] = { ...c.chronicles.perso_x, id: `fiche_${i}`, revealedWhen: succeeded(`c_extra_${i}`) };
+      }
+    });
+    const startedAt = Date.now();
+    expect(exploreStory(content)).toEqual([]);
+    expect(Date.now() - startedAt).toBeLessThan(2000);
   });
 
   it("suppose que les niveaux requis finissent par être atteints (niveau maximum des règles par défaut)", () => {
@@ -419,9 +536,21 @@ describe("invariants de l'état", () => {
     ["compteur d'instances en retard", { ...fresh, missions: [instance], nextInstanceSeq: 1 }, "I8 : nextInstanceSeq ≤ id existant i1"],
     ["compteur sur mission inconnue", { ...fresh, stats: { fantome: { successes: 1, failures: 0, declines: 0 } } }, "I9 : compteur sur mission inconnue fantome"],
     ["compteur négatif", { ...fresh, stats: { c_simple: { successes: -1, failures: 0, declines: 0 } } }, "I9 : compteur de c_simple"],
+    ["vécu de bataillon illisible", withTroops([{ ...t1, deeds: { force: 0 } }]), "I13 : vécu de t1"],
+    ["vécu sur une caractéristique inconnue", withTroops([{ ...t1, deeds: { chance: 2 } as never }]), "I13 : vécu de t1"],
+    ["potion en cours inconnue", hero({ remedy: { consumableId: "co_force", hp: 5, from: 0, to: 10 } }), "I15 : potion inconnue bue par h_a"],
+    ["dose de potion trop forte", hero({ remedy: { consumableId: "po_petite", hp: 21, from: 0, to: 10 } }), "I15 : dose de la potion de h_a"],
+    ["horaires de potion à l'envers", hero({ remedy: { consumableId: "po_petite", hp: 5, from: 10, to: 10 } }), "I15 : horaires de la potion de h_a"],
+    ["en mission avec une potion en cours", { ...hero({ remedy: { consumableId: "po_petite", hp: 5, from: 0, to: 10 } }), missions: [instance], nextInstanceSeq: 2 }, "I15 : h_a est en mission avec une potion en cours"],
+    ["héritage sans être un vétéran", hero({ legacy: { stat: "force", points: 4 } }), "I16 : h_a a un héritage sans être un vétéran"],
   ];
   it.each(cases)("détecte : %s", (_name, state, expected) => {
     expect(checkInvariants(FIXTURE, state)).toContain(expected);
+  });
+
+  it("détecte un serment prononcé pour un choix qui n'existe pas", () => {
+    expect(checkInvariants(SAGA, { ...newTeam(SAGA), flags: { depart: "h_a", serment_s_un: "o_vent" } })).toContain("I17 : serment s_un sur un choix inconnu");
+    expect(checkInvariants(SAGA, { ...newTeam(SAGA), flags: { depart: "h_a", serment_s_un: "o_roc" } })).toEqual([]);
   });
 
   it("A7 — plusieurs instances d'un même contrat (héros différents) sont permises", () => {
@@ -438,8 +567,13 @@ describe("traçabilité vis-à-vis du livre", () => {
     expect(refs).toEqual(
       expect.arrayContaining(["caracteristique:t_gros", "capacite:cap_gros", "troupe:tr_a", "consommable:co_force", "decor:s_essai", "regle:startingGold", "regle:maxLevel", "rencontre:h_b", "option:c_approches/nuit"])
     );
-    // héros, objets, chroniques, missions, options, rencontres, arc ; puis caractéristiques, capacités, troupes, consommables, décors ; puis une ligne par règle
-    expect(refs).toHaveLength(4 + 6 + 5 + 15 + 11 + 2 + 1 + 3 + 6 + 3 + 4 + 2 + Object.keys(FIXTURE.rules).length);
+    // héros, objets, chroniques, missions, options, rencontres, arc ; puis caractéristiques, capacités, troupes, consommables, décors, adversaires ; puis une ligne par règle
+    expect(refs).toHaveLength(8 + 6 + 5 + 15 + 11 + 2 + 1 + 3 + 6 + 3 + 7 + 2 + 3 + Object.keys(FIXTURE.rules).length);
+    // la saga ajoute trois voies, trois serments et une approche
+    const saga = contentElements(SAGA).map((e) => e.ref);
+    expect(saga.filter((ref) => !refs.includes(ref)).sort()).toEqual([
+      "option:c_approches/foudre", "serment:s_deux", "serment:s_trois", "serment:s_un", "voie:h_a/ciel", "voie:h_a/lien", "voie:h_a/roc",
+    ]);
   });
 
   it("contentElements : une règle n'a pas d'origine propre (elle ne peut pas être déclarée « invente » dans les données)", () => {
@@ -453,6 +587,10 @@ describe("traçabilité vis-à-vis du livre", () => {
       "heros:h_a",
       "heros:h_b",
       "heros:h_d",
+      "heros:v_a1",
+      "heros:v_a2",
+      "heros:v_b1",
+      "heros:v_c1",
       "objet:arme_a",
       "objet:bijou_b",
       "objet:arme_nuit",
@@ -481,10 +619,15 @@ describe("traçabilité vis-à-vis du livre", () => {
       "consommable:co_duree",
       "consommable:co_force",
       "consommable:co_armes",
+      "consommable:co_cuir",
+      "consommable:po_petite",
+      "consommable:po_grande",
       "decor:s_essai",
+      "adversaire:f_bete",
+      "adversaire:f_bande",
     ]);
     expect(listInvented(FIXTURE)).toContain("mission c_choix / option dur « À la dure » — contenu d'essai des tests");
     expect(listInvented(FIXTURE)).toContain("troupe tr_a « Troupe A » — contenu d'essai des tests");
-    expect(listInvented(FIXTURE)).toHaveLength(32);
+    expect(listInvented(FIXTURE)).toHaveLength(41);
   });
 });

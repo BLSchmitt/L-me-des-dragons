@@ -40,7 +40,7 @@ describe("conditions", () => {
     ["imbrication", all(any(heroLevel("h_a", 9), flagIs("voie", "a")), not(flagSet("autre"))), true],
   ];
   it.each(cases)("%s", (_name, cond, expected) => {
-    expect(evalCondition(cond, state)).toBe(expected);
+    expect(evalCondition(FIXTURE, cond, state)).toBe(expected);
   });
 
   it("A2 — aucune condition ne lit les refus : il n'existe pas de constructeur « refusée »", () => {

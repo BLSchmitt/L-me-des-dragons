@@ -2,6 +2,8 @@
 // Elles ne servent qu'à l'interface (pastilles « Nouveau », bannière, mémoire de la demande de permission)
 // et n'entrent JAMAIS dans une condition de jeu : les perdre ne casse rien.
 // Logique pure : le stockage est injecté, aucun import de React Native.
+import { DEFAULT_ART, cleanArt, sameArt, withArtPack, withArtPick } from "../art/catalog";
+import type { ArtChoice, PackId } from "../art/catalog";
 import { KeyValueStorage, PREFS_KEY } from "./createGameStore";
 import { createPersistQueue } from "./persistQueue";
 
@@ -18,6 +20,8 @@ export interface Prefs {
   sound: boolean;
   /** Réglage de développement : missions dix fois plus courtes. Ici, il est seulement enregistré. */
   fastMissions: boolean;
+  /** Illustrations : un paquet pour tout, et les sujets préférés dans un autre (voir src/art/catalog.ts). */
+  art: ArtChoice;
 }
 
 export const DEFAULT_PREFS: Prefs = Object.freeze({
@@ -27,6 +31,7 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   chestAnimation: true,
   sound: true,
   fastMissions: false,
+  art: DEFAULT_ART,
 });
 
 /** Garde-fou contre une liste abîmée ou démesurée (le contenu compte quelques dizaines de chroniques). */
@@ -53,7 +58,7 @@ function cleanIds(value: unknown): string[] {
  * retombe, champ par champ, sur sa valeur par défaut.
  */
 export function parsePrefs(raw: string | null | undefined): Prefs {
-  if (typeof raw !== "string" || raw.length === 0) return { ...DEFAULT_PREFS, seenChronicleIds: [] };
+  if (typeof raw !== "string" || raw.length === 0) return { ...DEFAULT_PREFS, seenChronicleIds: [], art: cleanArt(null) };
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -68,6 +73,7 @@ export function parsePrefs(raw: string | null | undefined): Prefs {
     chestAnimation: source.chestAnimation !== false,
     sound: source.sound !== false,
     fastMissions: source.fastMissions === true,
+    art: cleanArt(source.art),
   };
 }
 
@@ -79,6 +85,7 @@ export function serializePrefs(prefs: Prefs): string {
     chestAnimation: prefs.chestAnimation,
     sound: prefs.sound,
     fastMissions: prefs.fastMissions,
+    art: prefs.art,
   });
 }
 
@@ -93,12 +100,14 @@ function samePrefs(a: Prefs, b: Prefs): boolean {
     a.notifBannerDismissed === b.notifBannerDismissed &&
     a.chestAnimation === b.chestAnimation &&
     a.sound === b.sound &&
-    a.fastMissions === b.fastMissions
+    a.fastMissions === b.fastMissions &&
+    sameArt(a.art, b.art)
   );
 }
 
 /** Applique une modification partielle. Renvoie la MÊME référence si rien ne change. */
 export function applyPrefsPatch(prefs: Prefs, patch: Partial<Prefs>): Prefs {
+  const art = patch.art !== undefined ? cleanArt(patch.art) : prefs.art;
   const next: Prefs = {
     seenChronicleIds: patch.seenChronicleIds !== undefined ? cleanIds(patch.seenChronicleIds) : prefs.seenChronicleIds,
     notifPermissionAsked:
@@ -108,6 +117,8 @@ export function applyPrefsPatch(prefs: Prefs, patch: Partial<Prefs>): Prefs {
     chestAnimation: typeof patch.chestAnimation === "boolean" ? patch.chestAnimation : prefs.chestAnimation,
     sound: typeof patch.sound === "boolean" ? patch.sound : prefs.sound,
     fastMissions: typeof patch.fastMissions === "boolean" ? patch.fastMissions : prefs.fastMissions,
+    // Même référence tant que les illustrations ne changent pas : aucun portrait n'est redessiné pour rien.
+    art: sameArt(prefs.art, art) ? prefs.art : art,
   };
   return samePrefs(prefs, next) ? prefs : next;
 }
@@ -120,7 +131,7 @@ export function withChroniclesSeen(prefs: Prefs, ids: readonly string[]): Prefs 
 /**
  * Préférences après « Réinitialiser la partie » : tout repart de zéro, SAUF la mémoire de la demande
  * de permission (on ne redemande pas une permission système parce que la partie recommence) et les
- * réglages (affichage, sons, développement).
+ * réglages (affichage, illustrations, sons, développement).
  */
 export function prefsForNewGame(prefs: Prefs): Prefs {
   return applyPrefsPatch(prefs, { seenChronicleIds: [], notifBannerDismissed: false });
@@ -148,6 +159,10 @@ export interface PrefsStore {
   update(patch: Partial<Prefs>): void;
   /** Note une chronique (ou plusieurs) comme vue. */
   markChronicleSeen(...ids: string[]): void;
+  /** Change de paquet d'illustrations, pour tout : les choix particuliers sont effacés. */
+  setArtPack(pack: PackId): void;
+  /** Choisit le paquet d'un seul sujet (« hero:pierre », « frame »…) ; `null` le rend au paquet général. */
+  setArtPick(key: string, pack: PackId | null): void;
   /** À appeler après une remise à zéro de la partie (voir `prefsForNewGame`). */
   resetForNewGame(): void;
   /** Se résout quand plus aucune écriture n'est en attente. */
@@ -230,6 +245,12 @@ export function createPrefsStore({ storage, warn = () => undefined }: PrefsStore
     },
     markChronicleSeen(...ids) {
       mutate((p) => withChroniclesSeen(p, ids));
+    },
+    setArtPack(pack) {
+      mutate((p) => applyPrefsPatch(p, { art: withArtPack(p.art, pack) }));
+    },
+    setArtPick(key, pack) {
+      mutate((p) => applyPrefsPatch(p, { art: withArtPick(p.art, key, pack) }));
     },
     resetForNewGame() {
       mutate(prefsForNewGame);

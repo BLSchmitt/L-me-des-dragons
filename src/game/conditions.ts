@@ -1,7 +1,8 @@
 // Conditions et effets : le seul « langage » que les données utilisent pour parler au moteur.
-// Tout est pur et total (aucune exception, aucune lecture du contenu).
+// Tout est pur et total (aucune exception). Le contenu ne sert qu'à lire la voie d'un héros.
 import { lookup } from "./lookup";
-import { Condition, Effect, FlagKey, GameState, HeroId, ItemId, MissionId } from "./types";
+import { heroPath } from "./paths";
+import { Condition, Effect, FlagKey, GameContent, GameState, HeroId, ItemId, MissionId, PathId } from "./types";
 
 /** Drapeau du personnage de départ (valeur = id du héros choisi). */
 export const START_FLAG = "depart";
@@ -13,7 +14,7 @@ export const encounterFlag = (heroId: HeroId): FlagKey => `rencontre_${heroId}`;
 export const isCheating = (state: GameState): boolean => state.flags[CHEAT_FLAG] !== undefined;
 
 /** Vrai si la condition est satisfaite par l'état sauvegardé. `undefined` = toujours vrai. */
-export function evalCondition(cond: Condition | undefined, state: GameState): boolean {
+export function evalCondition(content: GameContent, cond: Condition | undefined, state: GameState): boolean {
   if (!cond) return true;
   switch (cond.type) {
     case "missionSucceeded":
@@ -26,12 +27,16 @@ export function evalCondition(cond: Condition | undefined, state: GameState): bo
       return (state.heroes[cond.heroId]?.level ?? 0) >= cond.atLeast;
     case "heroOwned":
       return lookup(state.heroes, cond.heroId) !== undefined;
+    case "heroPath": {
+      const path = heroPath(content, state, cond.heroId);
+      return path !== null && path.def.id === cond.pathId && path.rank >= (cond.rank ?? 1);
+    }
     case "all":
-      return cond.of.every((c) => evalCondition(c, state));
+      return cond.of.every((c) => evalCondition(content, c, state));
     case "any":
-      return cond.of.some((c) => evalCondition(c, state));
+      return cond.of.some((c) => evalCondition(content, c, state));
     case "not":
-      return !evalCondition(cond.of, state);
+      return !evalCondition(content, cond.of, state);
     default: {
       const exhaustive: never = cond;
       void exhaustive;
@@ -78,6 +83,8 @@ export const flagIs = (key: FlagKey, equals: string): Condition => ({ type: "fla
 export const flagSet = (key: FlagKey): Condition => ({ type: "flag", key });
 export const heroLevel = (heroId: HeroId, atLeast: number): Condition => ({ type: "heroLevel", heroId, atLeast });
 export const heroOwned = (heroId: HeroId): Condition => ({ type: "heroOwned", heroId });
+export const onPath = (heroId: HeroId, pathId: PathId, rank?: number): Condition =>
+  rank === undefined ? { type: "heroPath", heroId, pathId } : { type: "heroPath", heroId, pathId, rank };
 export const all = (...of: Condition[]): Condition => ({ type: "all", of });
 export const any = (...of: Condition[]): Condition => ({ type: "any", of });
 export const not = (of: Condition): Condition => ({ type: "not", of });

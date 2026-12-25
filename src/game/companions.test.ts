@@ -398,5 +398,5 @@ it("une partie entière : chaque action laisse un état valide, relu à l'identi
   run("h3", "h_a", "voie_b");
   run("h4", "h_a");
   step(cheatMax(C, state, now));
-  expect(Object.keys(state.heroes)).toHaveLength(4);
+  expect(Object.keys(state.heroes).sort()).toEqual(Object.keys(C.heroes).sort()); // compagnons et vétérans compris
 });

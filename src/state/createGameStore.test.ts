@@ -1,6 +1,18 @@
 // Tests PURS du store : stockage en mémoire, horloge et hasard injectés. Aucun import de React Native.
 import { FIXTURE, newTeam } from "../game/__fixtures__/content";
-import { CHEAT_GOLD, checkInvariants, needsStart, newGame, pendingEncounters, planNotifications, serializeSave } from "../game/engine";
+import { SAGA, swornTeam } from "../game/__fixtures__/saga";
+import {
+  CHEAT_GOLD,
+  checkInvariants,
+  healingUntil,
+  heroPath,
+  needsStart,
+  newGame,
+  pendingEncounters,
+  pendingOaths,
+  planNotifications,
+  serializeSave,
+} from "../game/engine";
 import { GameContent, GameState, StartError } from "../game/types";
 import {
   CORRUPT_BACKUP_KEY,
@@ -638,6 +650,73 @@ describe("personnage de départ et rencontres", () => {
     expect(await last.load()).toMatchObject({ origin: "v4", repairs: [] });
     expect(last.getState().heroes.h_b).toMatchObject({ level: 2 });
     expect(checkInvariants(FIXTURE, last.getState())).toEqual([]);
+  });
+});
+
+describe("potions, vétérans, serments", () => {
+  it("avant le chargement : refusés sans lever", () => {
+    const { store } = setup();
+    expect(store.drinkPotion("h_a", "po_petite")).toEqual({ ok: false, error: "not_hydrated" });
+    expect(store.promoteTroop("t1")).toEqual({ ok: false, error: "not_hydrated" });
+    expect(store.swearOath("s_un", "o_roc")).toEqual({ ok: false, error: "not_hydrated" });
+  });
+
+  it("drinkPotion : la potion agit à l'heure murale, jeu fermé compris ; le héros repart quand elle a fini", async () => {
+    const team = newTeam();
+    const hurt: GameState = { ...team, consumables: { po_petite: 1 }, heroes: { ...team.heroes, h_a: { ...team.heroes.h_a, hp: 0, hpAt: T0 } } };
+    const t = setup({ [SAVE_KEY]: serializeSave(hurt, T0) });
+    await t.store.load();
+    expect(t.store.drinkPotion("h_b", "po_petite")).toEqual({ ok: false, error: "full_health" });
+    expect(t.store.drinkPotion("h_a", "po_petite")).toEqual({ ok: true, remedy: { consumableId: "po_petite", hp: 10, from: T0, to: T0 + 60_000 } });
+    expect(t.store.getState().consumables).toEqual({});
+    expect(t.store.drinkPotion("h_a", "po_petite")).toEqual({ ok: false, error: "already_healing" });
+    expect(t.store.launchMission("c_simple", "h_a", null)).toEqual({ ok: false, error: "hero_healing" });
+    await settle();
+    t.clock.now = T0 + 60_000;
+    const next = t.make();
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(next.launchMission("c_simple", "h_a", null).ok).toBe(true);
+    expect(next.getState().heroes.h_a).toMatchObject({ hp: 20 });
+  });
+
+  it("drinkPotion : l'horloge a reculé juste avant : la potion commence quand même maintenant", async () => {
+    const team = newTeam();
+    const hurt: GameState = { ...team, consumables: { po_petite: 1 }, heroes: { ...team.heroes, h_a: { ...team.heroes.h_a, hp: 0, hpAt: T0 } } };
+    const t = setup({ [SAVE_KEY]: serializeSave(hurt, T0) });
+    await t.store.load();
+    t.clock.now = T0 - 3_600_000;
+    expect(t.store.drinkPotion("h_a", "po_petite").ok).toBe(true);
+    expect(healingUntil(t.store.getState(), "h_a", t.clock.now)).toBe(t.clock.now + 60_000);
+    expect(checkInvariants(FIXTURE, t.store.getState())).toEqual([]);
+  });
+
+  it("promoteTroop : le vétéran est tiré avec le hasard injecté ; écrit, relu à l'identique", async () => {
+    const team: GameState = { ...newTeam(), troops: [{ id: "t1", typeId: "tr_a", count: 4, level: 3, xp: 0, deeds: { agilite: 2 } }], nextTroopSeq: 2 };
+    const t = setup({ [SAVE_KEY]: serializeSave(team, T0) });
+    await t.store.load();
+    t.chance.value = 0.9;
+    expect(t.store.promoteTroop("t9")).toEqual({ ok: false, error: "unknown_troop" });
+    expect(t.store.promoteTroop("t1")).toEqual({ ok: true, heroId: "v_a2", level: 2, legacy: { stat: "agilite", points: 4 }, troop: team.troops[0] });
+    expect(t.store.promoteTroop("t1")).toEqual({ ok: false, error: "unknown_troop" }); // double appui : rien de plus
+    await settle();
+    const next = t.make();
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(next.getState()).toEqual(t.store.getState());
+  });
+
+  it("swearOath : définitif, écrit, retrouvé au redémarrage", async () => {
+    const t = setup({ [SAVE_KEY]: serializeSave(swornTeam([], SAGA), T0) }, SAGA);
+    await t.store.load();
+    expect(t.store.swearOath("s_un", "zzz")).toEqual({ ok: false, error: "unknown_option" });
+    const sworn = t.store.swearOath("s_un", "o_ciel");
+    expect(sworn).toMatchObject({ ok: true, option: { id: "o_ciel" }, path: { rank: 1 }, before: null });
+    expect(sworn).not.toHaveProperty("state");
+    expect(t.store.swearOath("s_un", "o_roc")).toEqual({ ok: false, error: "already_sworn" });
+    await settle();
+    const next = t.make();
+    expect(await next.load()).toMatchObject({ origin: "v4", repairs: [] });
+    expect(heroPath(SAGA, next.getState(), "h_a")).toMatchObject({ def: { id: "ciel" }, rank: 1 });
+    expect(pendingOaths(SAGA, next.getState()).map(({ oath }) => oath.id)).toEqual(["s_deux", "s_trois"]);
   });
 });
 

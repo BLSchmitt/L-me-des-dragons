@@ -2,15 +2,16 @@
 // Fonctions pures et totales : une action interdite renvoie { ok: false, error }, jamais d'exception.
 // Aucune règle par identifiant : types de troupes et chiffres viennent de `content`.
 import { lookup } from "./lookup";
-import { xpForLevel } from "./progression";
-import { bestStat } from "./stats";
+import { Demand, bestStat, demandList, roundPoints } from "./stats";
 import { isTroopBusy, isTroopUnlocked } from "./story";
 import {
   CapUpgradeError,
   GameContent,
   GameState,
+  HeroId,
   MergeError,
   RecruitError,
+  STATS,
   Stat,
   TroopState,
   TroopTypeDef,
@@ -43,26 +44,37 @@ export function isTroopMaxLevel(content: GameContent, level: number): boolean {
   return level >= troopMaxLevel(content);
 }
 
-/** Caractéristique avec laquelle un bataillon sert : celle qu'on lui demande ; pour une mission de Meneur (ou sans demande), sa meilleure. */
+/** XP nécessaire pour qu'un bataillon quitte le niveau n : troopXpPerLevel × n + troopXpRise × n(n − 1)/2. */
+export function troopXpForLevel(content: GameContent, level: number): number {
+  const { troopXpPerLevel, troopXpRise } = content.rules;
+  return troopXpPerLevel * level + (troopXpRise * level * (level - 1)) / 2;
+}
+
+/** Caractéristique avec laquelle un bataillon sert : celle qu'on lui demande ; quand on demande du Meneur (ou rien), sa meilleure. */
 export function troopStat(type: TroopTypeDef, stat?: Stat): Stat {
   return stat === undefined || stat === "meneur" ? bestStat(type.stats) : stat;
 }
 
 /**
- * Puissance d'un bataillon dans une caractéristique : round((points du type + troopPowerPerLevel ×
- * (niveau − 1)) × effectif / effectif complet). 0 s'il n'y a aucun point, ou si le type est inconnu.
+ * Puissance d'un bataillon pour ce qu'on lui demande : Σ part × points × effectif / effectif complet, arrondie
+ * UNE fois (au moins 1). Points dans une caractéristique = points du type + troopPowerPerLevel × (niveau − 1),
+ * ou 0 si le type n'en a aucun. 0 s'il n'apporte rien du tout, ou si le type est inconnu.
  */
-export function troopPower(content: GameContent, troop: TroopState, stat?: Stat): number {
+export function troopPower(content: GameContent, troop: TroopState, demand?: Demand): number {
   const type = lookup(content.troopTypes, troop.typeId);
   if (!type || !(type.size > 0)) return 0;
-  const base = type.stats[troopStat(type, stat)];
-  if (!(base > 0)) return 0;
-  const power = Math.round(((base + content.rules.troopPowerPerLevel * (troop.level - 1)) * troop.count) / type.size);
+  const trained = content.rules.troopPowerPerLevel * (troop.level - 1);
+  const points = demandList(demand ?? bestStat(type.stats)).reduce((sum, { stat, share }) => {
+    const base = type.stats[troopStat(type, stat)];
+    return base > 0 ? sum + share * (base + trained) : sum;
+  }, 0);
+  if (!(points > 0)) return 0;
+  const power = roundPoints((points * troop.count) / type.size);
   return Number.isFinite(power) ? Math.max(1, power) : 1;
 }
 
 /**
- * Ajoute de l'XP à un bataillon : mêmes paliers que les héros (`xpForLevel`), jusqu'à
+ * Ajoute de l'XP à un bataillon : il monte de niveau à ses propres paliers (`troopXpForLevel`), jusqu'à
  * `rules.troopMaxLevel` où l'XP reste à 0. Même objet si rien ne change.
  */
 export function addTroopXp(content: GameContent, troop: TroopState, amount: number): TroopState {
@@ -70,7 +82,7 @@ export function addTroopXp(content: GameContent, troop: TroopState, amount: numb
   let level = troop.level;
   let xp = troop.xp + (Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0);
   while (level < maxLevel) {
-    const needed = xpForLevel(content, level);
+    const needed = troopXpForLevel(content, level);
     if (!(needed > 0) || xp < needed) break;
     xp -= needed;
     level += 1;
@@ -88,7 +100,7 @@ export function troopXpShare(content: GameContent, missionXp: number): number {
 /** XP cumulée depuis le niveau 1 (les niveaux déjà passés comptent pour leur palier). */
 export function troopTotalXp(content: GameContent, troop: TroopState): number {
   let total = troop.xp;
-  for (let level = 1; level < troop.level; level += 1) total += Math.max(0, xpForLevel(content, level));
+  for (let level = 1; level < troop.level; level += 1) total += Math.max(0, troopXpForLevel(content, level));
   return total;
 }
 
@@ -107,6 +119,44 @@ export function troopLosses(content: GameContent, troop: TroopState, success: bo
   let losses = Number.isFinite(rate) && rate > 0 ? Math.round(troop.count * rate) : 0;
   if (!success) losses = Math.max(1, losses);
   return Math.min(troop.count, Math.max(0, losses));
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Vécu : les missions réussies, par caractéristique principale demandée
+// ---------------------------------------------------------------------------------------------------
+
+/** Le même bataillon, avec une réussite de plus dans cette caractéristique. */
+export function withDeed(troop: TroopState, stat: Stat): TroopState {
+  return { ...troop, deeds: { ...troop.deeds, [stat]: (troop.deeds?.[stat] ?? 0) + 1 } };
+}
+
+/** Somme de deux vécus (undefined si les deux sont vides : rien n'est écrit dans la sauvegarde). */
+function sumDeeds(a: TroopState["deeds"], b: TroopState["deeds"]): TroopState["deeds"] {
+  const deeds: NonNullable<TroopState["deeds"]> = {};
+  for (const stat of STATS) {
+    const total = (a?.[stat] ?? 0) + (b?.[stat] ?? 0);
+    if (total > 0) deeds[stat] = total;
+  }
+  return Object.keys(deeds).length > 0 ? deeds : undefined;
+}
+
+/** Le type de bataillon dont ce vétéran est issu (undefined si ce héros n'est pas un vétéran). */
+export function veteranUnit(content: GameContent, heroId: HeroId): TroopTypeDef | undefined {
+  return Object.values(content.troopTypes).find((type) => type.veterans.includes(heroId));
+}
+
+/**
+ * Ce qu'un héros né de ce bataillon garde de lui : `rules.veteranLegacy` points dans la caractéristique où il a
+ * le plus servi. À égalité (ou sans vécu), celle où son type est le meilleur.
+ */
+export function troopLegacy(content: GameContent, type: TroopTypeDef, deeds?: TroopState["deeds"]): { stat: Stat; points: number } {
+  const served = (stat: Stat) => deeds?.[stat] ?? 0;
+  const stat = STATS.reduce((best, s) => {
+    if (served(s) !== served(best)) return served(s) > served(best) ? s : best;
+    return type.stats[s] > type.stats[best] ? s : best;
+  });
+  const points = content.rules.veteranLegacy;
+  return { stat, points: Number.isFinite(points) && points > 0 ? Math.floor(points) : 0 };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -209,7 +259,7 @@ export function checkMerge(content: GameContent, state: GameState, aId: string, 
 /**
  * Bataillon que donnerait la fusion de `b` dans `a` (aperçu pour l'écran), ou null si elle est refusée.
  * Effectif = min(effectif complet, a + b) ; XP cumulée = moyenne pondérée par les effectifs, arrondie
- * au supérieur, reconvertie en niveau + XP. Le résultat garde l'id de `a`.
+ * au supérieur, reconvertie en niveau + XP ; vécus additionnés. Le résultat garde l'id de `a`.
  */
 export function mergePreview(content: GameContent, state: GameState, aId: string, bId: string): TroopState | null {
   if (checkMerge(content, state, aId, bId) !== null) return null;
@@ -219,7 +269,8 @@ export function mergePreview(content: GameContent, state: GameState, aId: string
   if (!a || !b || !type) return null;
   const men = a.count + b.count;
   const totalXp = men > 0 ? Math.ceil((troopTotalXp(content, a) * a.count + troopTotalXp(content, b) * b.count) / men) : 0;
-  const fresh: TroopState = { id: a.id, typeId: a.typeId, count: Math.min(type.size, men), level: 1, xp: 0 };
+  const deeds = sumDeeds(a.deeds, b.deeds);
+  const fresh: TroopState = { id: a.id, typeId: a.typeId, count: Math.min(type.size, men), level: 1, xp: 0, ...(deeds && { deeds }) };
   return addTroopXp(content, fresh, totalXp);
 }
 

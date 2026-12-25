@@ -2,8 +2,10 @@
 // des réglages. Fonctions pures : une action interdite renvoie { ok: false, error }.
 import { CHEAT_FLAG, START_FLAG, applyEffects, encounterFlag } from "./conditions";
 import { lookup } from "./lookup";
+import { oathFlag } from "./paths";
 import { addXp, heroMaxHp, isMaxLevel, xpRoom } from "./progression";
-import { diffUnlocks, findOption, isHeroBusy, isRepeatable, launchOptions, statsOf, unlockSnapshot } from "./story";
+import { diffUnlocks, isHeroBusy, isRepeatable, launchOptions, statsOf, unlockSnapshot } from "./story";
+import { troopLegacy, veteranUnit } from "./troops";
 import {
   EQUIPMENT_SLOTS,
   EncounterDef,
@@ -175,8 +177,11 @@ export function resolveEncounter(content: GameContent, state: GameState, heroId:
 // Drapeaux et triche
 // ---------------------------------------------------------------------------------------------------
 
-/** Drapeaux que le jeu sait poser : clé -> valeurs possibles (missions, options, rencontres, départ, triche). */
-export function writableFlags(content: GameContent): Map<string, Set<string>> {
+/**
+ * Drapeaux que le jeu sait poser : clé -> valeurs possibles (missions, options, rencontres, serments, départ,
+ * triche). `withOaths` faux : sans ce que seuls les serments posent.
+ */
+export function writableFlags(content: GameContent, withOaths = true): Map<string, Set<string>> {
   const writable = new Map<string, Set<string>>();
   const add = (key: string, value: string) => writable.set(key, (writable.get(key) ?? new Set<string>()).add(value));
   const record = (effects: Effect[] | undefined) => {
@@ -187,6 +192,10 @@ export function writableFlags(content: GameContent): Map<string, Set<string>> {
     for (const option of mission.choice?.options ?? []) record(option.effects);
     for (const option of mission.encounter?.options ?? []) {
       add(encounterFlag(mission.encounter?.heroId ?? ""), option.id);
+      record(option.effects);
+    }
+    for (const option of (withOaths ? mission.oath?.options : undefined) ?? []) {
+      add(oathFlag(mission.oath?.id ?? ""), option.id);
       record(option.effects);
     }
   }
@@ -201,9 +210,10 @@ const CHEAT_CONSUMABLES = 9;
 const CHEAT_REPEATS = 5;
 
 /**
- * Outil de développement : tous les héros au niveau maximal, tous les objets, toutes les histoires
- * faites, tous les bataillons débloqués, et n'importe quelle mission relançable (`CHEAT_FLAG`).
- * Les missions en cours continuent.
+ * Outil de développement : tous les héros au niveau maximal (vétérans compris, avec leur héritage), tous les
+ * objets, toutes les histoires faites, tous les bataillons débloqués, et n'importe quelle mission relançable
+ * (`CHEAT_FLAG`). Les missions en cours continuent. Aucun serment n'est prononcé d'office : ceux de l'histoire
+ * restent ouverts, pour pouvoir les essayer ; ceux qui l'étaient déjà ne changent pas.
  */
 export function cheatMax(content: GameContent, state: GameState, now: number): GameState {
   let next: GameState = state;
@@ -217,13 +227,15 @@ export function cheatMax(content: GameContent, state: GameState, now: number): G
     const recruit = options.find((o) => o.recruits);
     if (!chosen?.recruits && recruit) flags[encounterFlag(heroId)] = recruit.id;
   }
-  for (const [key, values] of writableFlags(content)) if (flags[key] === undefined) flags[key] = [...values][0];
+  for (const [key, values] of writableFlags(content, false)) if (flags[key] === undefined) flags[key] = [...values][0];
 
   for (const heroId of Object.keys(content.heroes)) next = addHero(content, next, heroId, now, content.rules.maxLevel);
   const heroes: Record<HeroId, HeroState> = {};
-  for (const [heroId, hero] of Object.entries(next.heroes)) {
-    const rested = isHeroBusy(state, heroId) ? {} : { hp: heroMaxHp(content, heroId), hpAt: now };
-    heroes[heroId] = { ...hero, level: content.rules.maxLevel, xp: 0, ...rested };
+  for (const [heroId, { remedy, ...hero }] of Object.entries(next.heroes)) {
+    const rested = isHeroBusy(state, heroId) ? { ...(remedy && { remedy }) } : { hp: heroMaxHp(content, heroId), hpAt: now };
+    const unit = veteranUnit(content, heroId);
+    const legacy = hero.legacy ?? (unit && troopLegacy(content, unit));
+    heroes[heroId] = { ...hero, level: content.rules.maxLevel, xp: 0, ...rested, ...(legacy && { legacy }) };
   }
   const inventory = { ...next.inventory };
   for (const itemId of Object.keys(content.items)) inventory[itemId] = Math.max(1, lookup(inventory, itemId) ?? 0);
@@ -239,7 +251,7 @@ export function cheatMax(content: GameContent, state: GameState, now: number): G
     stats[mission.id] = { ...current, successes: target };
     if (isRepeatable(mission)) continue;
     const optionId = launchOptions(mission)[0]?.id ?? null;
-    journal.push({ at: now, missionId: mission.id, heroId: mission.requiredHeroId ?? start?.id ?? null, optionId: findOption(mission, optionId)?.id ?? null, outcome: "success" });
+    journal.push({ at: now, missionId: mission.id, heroId: mission.requiredHeroId ?? start?.id ?? null, optionId, outcome: "success" });
   }
   const troopCaps: Record<string, number> = {};
   for (const type of Object.values(content.troopTypes)) troopCaps[type.id] = type.maxCap;

@@ -2,6 +2,7 @@
 // (compteurs, drapeaux, niveaux, instances actives). Rien n'est stocké.
 import { evalCondition, isCheating } from "./conditions";
 import { lookup } from "./lookup";
+import { oathFlag } from "./paths";
 import {
   ArcDef,
   ChoiceOptionDef,
@@ -37,9 +38,14 @@ export function findOption(mission: MissionDef, optionId: OptionId | null): Choi
   return mission.choice.options.find((o) => o.id === optionId);
 }
 
-/** Options qui LANCENT la mission (toutes sauf le refus), dans l'ordre des données. */
+/** Options qui LANCENT la mission (toutes sauf le refus), dans l'ordre des données, y compris celles qui sont encore cachées. */
 export function launchOptions(mission: MissionDef): ChoiceOptionDef[] {
   return (mission.choice?.options ?? []).filter((o) => !o.decline);
+}
+
+/** Les approches proposées au joueur MAINTENANT : celles dont la condition `when` est vraie (ou absente). */
+export function optionsFor(content: GameContent, state: GameState, mission: MissionDef): ChoiceOptionDef[] {
+  return launchOptions(mission).filter((o) => evalCondition(content, o.when, state));
 }
 
 /** L'option « Ne pas faire cette mission » (à présenter à part), s'il y en a une. */
@@ -55,14 +61,53 @@ export function resultText(mission: MissionDef, optionId: OptionId | null, outco
   return option?.resultText ?? mission.successText ?? null;
 }
 
+/** Textes d'une mission, variantes appliquées. */
+export interface MissionTexts {
+  intro: string | undefined;
+  successText: string | undefined;
+  failureText: string | undefined;
+}
+
+/**
+ * La partie telle qu'elle était AVANT ce chapitre, pour ce qui est des serments : ceux qui s'ouvrent avec ce
+ * chapitre ou plus tard n'y sont pas. Relire un ancien chapitre redonne ainsi toujours le même récit.
+ */
+function beforeChapter(content: GameContent, state: GameState, mission: MissionDef): GameState {
+  const arc = arcOf(content, mission.id);
+  if (!arc) return state;
+  const later = arc.missionIds
+    .slice(arc.missionIds.indexOf(mission.id))
+    .flatMap((id) => lookup(content.missions, id)?.oath?.id ?? [])
+    .map(oathFlag);
+  if (!later.some((key) => state.flags[key] !== undefined)) return state;
+  return { ...state, flags: Object.fromEntries(Object.entries(state.flags).filter(([key]) => !later.includes(key))) };
+}
+
+/**
+ * Récit d'une mission selon les choix passés : la première variante dont la condition est vraie remplace les
+ * textes qu'elle donne, les autres restent ceux de la mission.
+ */
+export function missionTexts(content: GameContent, state: GameState, mission: MissionDef): MissionTexts {
+  const { intro, successText, failureText, variants } = mission;
+  const past = variants && variants.length > 0 ? beforeChapter(content, state, mission) : state;
+  const variant = variants?.find((v) => evalCondition(content, v.when, past));
+  return {
+    intro: variant?.intro ?? intro,
+    successText: variant?.successText ?? successText,
+    failureText: variant?.failureText ?? failureText,
+  };
+}
+
 /** Seules les missions marquées `repeatable` se refont ; toutes les autres sont uniques. */
 export function isRepeatable(mission: MissionDef): boolean {
   return mission.kind === "contrat" && mission.repeatable === true;
 }
 
 /**
- * La mission telle qu'elle se joue avec cette approche : difficulté, caractéristique demandée, durée et
+ * La mission telle qu'elle se joue avec cette approche : difficulté, caractéristiques demandées, durée et
  * récompenses de l'option appliquées. C'est elle qu'il faut passer aux calculs (équipe, durée, coffre).
+ * Une approche qui a sa propre caractéristique ne garde pas la seconde de la mission : elle demande la sienne,
+ * et sa propre seconde si elle en a une.
  */
 export function effectiveMission(mission: MissionDef, optionId: OptionId | null): MissionDef {
   const option = findOption(mission, optionId);
@@ -72,6 +117,7 @@ export function effectiveMission(mission: MissionDef, optionId: OptionId | null)
     ...mission,
     difficulty: mission.difficulty + (option.difficultyModifier ?? 0),
     stat: option.stat ?? mission.stat,
+    second: option.stat === undefined ? (option.second ?? mission.second) : option.second,
     durationSec: Math.max(1, Math.round(mission.durationSec * (Number.isFinite(factor) && factor > 0 ? factor : 1))),
     xpReward: option.rewards?.xp ?? mission.xpReward,
     goldReward: option.rewards?.gold ?? mission.goldReward,
@@ -79,10 +125,16 @@ export function effectiveMission(mission: MissionDef, optionId: OptionId | null)
   };
 }
 
+/** Ce que cette approche fait aux points de vie perdus par les héros (1 = comme la mission). */
+export function approachHpFactor(mission: MissionDef, optionId: OptionId | null): number {
+  const factor = findOption(mission, optionId)?.hpFactor;
+  return factor !== undefined && Number.isFinite(factor) && factor >= 0 ? factor : 1;
+}
+
 /** Peut-on recruter ce type de bataillon ? (Débloqué par des missions secondaires ; tout l'est en mode triche.) */
 export function isTroopUnlocked(content: GameContent, state: GameState, typeId: TroopTypeId): boolean {
   const type = lookup(content.troopTypes, typeId);
-  return type !== undefined && (isCheating(state) || evalCondition(type.requires, state));
+  return type !== undefined && (isCheating(state) || evalCondition(content, type.requires, state));
 }
 
 /** Mission unique « derrière nous » : réussie une fois. (Un refus ne clôt jamais rien.) */
@@ -145,11 +197,18 @@ export function previousStep(content: GameContent, missionId: MissionId): Missio
   return index > 0 ? arc.missionIds[index - 1] : undefined;
 }
 
-/** Condition d'accès complète = étape précédente de l'arc RÉUSSIE, héros imposé dans l'équipe, et `requires` de la mission. */
+/**
+ * Condition d'accès complète = étape précédente de l'arc RÉUSSIE (et son serment prononcé, s'il y en a un),
+ * héros imposé dans l'équipe, et `requires` de la mission.
+ */
 export function accessCondition(content: GameContent, mission: MissionDef): Condition | undefined {
   const previous = previousStep(content, mission.id);
   const parts: Condition[] = [];
-  if (previous) parts.push({ type: "missionSucceeded", missionId: previous });
+  if (previous) {
+    parts.push({ type: "missionSucceeded", missionId: previous });
+    const oath = lookup(content.missions, previous)?.oath;
+    if (oath) parts.push({ type: "flag", key: oathFlag(oath.id) });
+  }
   if (mission.requiredHeroId !== undefined) parts.push({ type: "heroOwned", heroId: mission.requiredHeroId });
   if (mission.requires) parts.push(mission.requires);
   return parts.length > 1 ? { type: "all", of: parts } : parts[0];
@@ -170,7 +229,7 @@ export function missionStatus(content: GameContent, state: GameState, missionId:
     if (activeInstanceOfMission(state, missionId)) return "active";
   }
   if (isCheating(state)) return "available";
-  return evalCondition(accessCondition(content, mission), state) ? "available" : "locked";
+  return evalCondition(content, accessCondition(content, mission), state) ? "available" : "locked";
 }
 
 /** Peut-on lancer cette mission maintenant ? (En mode triche, une mission déjà faite se relance.) */
@@ -181,11 +240,11 @@ export function canLaunch(content: GameContent, state: GameState, missionId: Mis
 
 export function isChronicleRevealed(content: GameContent, state: GameState, chronicleId: ChronicleId): boolean {
   const chronicle = lookup(content.chronicles, chronicleId);
-  return chronicle !== undefined && evalCondition(chronicle.revealedWhen, state);
+  return chronicle !== undefined && evalCondition(content, chronicle.revealedWhen, state);
 }
 
 export function revealedChronicles(content: GameContent, state: GameState): ChronicleDef[] {
-  return Object.values(content.chronicles).filter((c) => evalCondition(c.revealedWhen, state));
+  return Object.values(content.chronicles).filter((c) => evalCondition(content, c.revealedWhen, state));
 }
 
 /** Chroniques d'une catégorie (révélées ou non), dans l'ordre des données. */
@@ -258,7 +317,7 @@ export function storyLog(content: GameContent, state: GameState): StoryLogLine[]
   for (const entry of state.journal) {
     const mission = lookup(content.missions, entry.missionId);
     if (!mission || mission.kind !== "histoire" || entry.outcome !== "success") continue;
-    lines.push({ entry, mission, text: resultText(mission, entry.optionId, entry.outcome) });
+    lines.push({ entry, mission, text: resultText({ ...mission, ...missionTexts(content, state, mission) }, entry.optionId, entry.outcome) });
   }
   return lines;
 }

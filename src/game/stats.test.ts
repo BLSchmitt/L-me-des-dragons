@@ -145,6 +145,7 @@ describe("total et puissance", () => {
       base: { force: 8, agilite: 8, magie: 2, meneur: 0 },
       level: { force: 6, agilite: 4, magie: 1, meneur: 0 },
       equipment: { force: 1, agilite: 3, magie: 0, meneur: 1 },
+      path: noStats(),
       gift: { force: 0, agilite: 3, magie: 0, meneur: 1 },
       total: { force: 15, agilite: 18, magie: 3, meneur: 2 },
     });
@@ -152,7 +153,7 @@ describe("total et puissance", () => {
 
   it("heroPowerBreakdown détaille la caractéristique demandée, et sa somme tombe juste", () => {
     const state = withFlag(atLevel(newTeam(), "h_b", 4), "rencontre_h_b", "ruse");
-    expect(heroPowerBreakdown(C, state, "h_b", "agilite")).toEqual({ stat: "agilite", base: 8, level: 4, equipment: 0, gift: 3, total: 15 });
+    expect(heroPowerBreakdown(C, state, "h_b", "agilite")).toEqual({ stat: "agilite", base: 8, level: 4, equipment: 0, gift: 3, path: 0, total: 15 });
     for (const heroId of Object.keys(state.heroes)) {
       for (const stat of STATS) {
         const d = heroPowerBreakdown(C, state, heroId, stat);
@@ -172,7 +173,7 @@ describe("total et puissance", () => {
   });
 
   it("héros inconnu, ou connu du contenu mais pas dans l'équipe : des zéros, pas d'exception", () => {
-    const none = { base: noStats(), level: noStats(), equipment: noStats(), gift: noStats(), total: noStats() };
+    const none = { base: noStats(), level: noStats(), equipment: noStats(), gift: noStats(), path: noStats(), total: noStats() };
     for (const heroId of ["personne", "h_d", "constructor", "__proto__"]) {
       expect(heroStats(C, newTeam(), heroId)).toEqual(none);
       expect(heroPower(C, newTeam(), heroId)).toBe(0);

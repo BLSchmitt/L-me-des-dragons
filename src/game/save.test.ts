@@ -15,7 +15,7 @@ import {
 } from "./save";
 import { addHero, needsStart, startingInventory } from "./companions";
 import { isHeroBusy, isTroopBusy } from "./story";
-import { recruitTroop } from "./troops";
+import { recruitTroop, troopLegacy } from "./troops";
 import { GameState } from "./types";
 import { checkInvariants } from "./validate";
 
@@ -154,6 +154,16 @@ describe("compagnon illisible", () => {
     expect(loaded.state.heroes.h_b).toBeDefined();
   });
 
+  it.each([null, "abîmé", 3])("un vétéran dont la fiche est illisible (%j) revient, avec l'héritage de son type, et c'est noté", (broken) => {
+    const state = { ...addHero(C, newGame(C), "v_a1", T0, 4), flags: { depart: "h_a" } };
+    const file = JSON.parse(serializeSave(state, T0));
+    file.state.heroes.v_a1 = broken;
+    const loaded = loadSave(C, JSON.stringify(file), T0);
+    expect(loaded.repairs).toEqual(["héros v_a1 : fiche illisible, recréé"]);
+    expect(loaded.state.heroes.v_a1).toMatchObject({ level: C.rules.veteranMinLevel, legacy: troopLegacy(C, C.troopTypes.tr_a) });
+    expect(checkInvariants(C, loaded.state)).toEqual([]);
+  });
+
   it.each([true, false])("le personnage de départ revient toujours dans l'équipe (drapeau « depart » présent : %s)", (flagged) => {
     const flags: Record<string, string> = { rencontre_h_b: "ruse", ...(flagged ? { depart: "h_a" } : {}) };
     const state = { ...addHero(C, newGame(C), "h_b", T0, 2), flags, stats: { c_rencontre: { successes: 1, failures: 0, declines: 0 } } };
@@ -272,6 +282,7 @@ describe("sauvegardes abîmées", () => {
         "h_a : emplacement armor vidé (armure_x invalide)",
         "h_a : points de vie corrigés",
         "héros inconnu intrus retiré",
+        "héros h_c : fiche illisible, retiré",
         "compteur c_simple corrigé",
         "compteur fantome retiré",
         "compteur c_objet retiré",
@@ -400,8 +411,87 @@ describe("sauvegardes abîmées", () => {
       expect(checkInvariants(C, state)).toEqual([]);
     });
 
-    it("bataillons : l'XP excédentaire est convertie en niveaux, comme pour les héros", () => {
-      expect(fix({ troops: [{ id: "t1", typeId: "tr_a", count: 8, level: 1, xp: 60 }] }).state.troops[0]).toMatchObject({ level: 2, xp: 10 });
+    it("des paliers plus bas qu'à l'écriture (mise à jour du jeu) : l'XP devient des niveaux, et ce n'est pas une réparation", () => {
+      const troop = fix({ troops: [{ id: "t1", typeId: "tr_a", count: 8, level: 1, xp: 60 }], nextTroopSeq: 2 });
+      expect(troop.state.troops[0]).toMatchObject({ level: 2, xp: 20 }); // premier palier : 40
+      expect(troop.repairs).toEqual([]);
+      const hero = fix({ heroes: heroesWith("h_a", { level: 1, xp: 170 }) });
+      expect(hero.state.heroes.h_a).toMatchObject({ level: 3, xp: 20 });
+      expect(hero.repairs).toEqual([]);
+    });
+
+    it("bataillons : un niveau au-dessus du maximum d'aujourd'hui est ramené à ce maximum", () => {
+      const { state, repairs } = fix({ troops: [{ id: "t1", typeId: "tr_a", count: 8, level: 5, xp: 12 }], nextTroopSeq: 2 });
+      expect(state.troops).toEqual([{ id: "t1", typeId: "tr_a", count: 8, level: 3, xp: 0 }]);
+      expect(repairs).toEqual(["bataillon t1 : effectif/niveau/xp corrigés"]);
+    });
+
+    it("bataillons : le vécu ne garde que des nombres de réussites, sur des caractéristiques connues", () => {
+      const deeds = (value: unknown) => fix({ troops: [{ id: "t1", typeId: "tr_a", count: 8, level: 1, xp: 0, deeds: value }], nextTroopSeq: 2 });
+      expect(deeds({ force: 2, agilite: 1 })).toMatchObject({ state: { troops: [{ deeds: { force: 2, agilite: 1 } }] }, repairs: [] });
+      const dirty = deeds({ force: -1, chance: 3, agilite: 2.7, magie: "x" });
+      expect(dirty.state.troops[0].deeds).toEqual({ agilite: 2 });
+      expect(dirty.repairs).toEqual(["bataillon t1 : vécu corrigé"]);
+      for (const bad of ["x", 4, null, [], {}]) expect("deeds" in deeds(bad).state.troops[0]).toBe(false);
+    });
+
+    const withHero = (heroId: string, over: object, extra: object = {}) => {
+      const base = addHero(C, newTeam(C), "v_a1", T0);
+      return sanitizeState(C, { ...base, ...extra, heroes: { ...base.heroes, [heroId]: { ...base.heroes[heroId], ...over } } }, T0);
+    };
+
+    it("potion en cours : gardée si elle est saine ; dose et durée bornées ; oubliée si elle est illisible", () => {
+      const remedy = { consumableId: "po_petite", hp: 10, from: T0 - 1000, to: T0 + 59_000 };
+      expect(withHero("h_a", { hp: 3, hpAt: T0 - 1000, remedy })).toMatchObject({ state: { heroes: { h_a: { remedy } } }, repairs: [] });
+      const greedy = withHero("h_a", { remedy: { ...remedy, hp: 500, to: T0 + 9e9 } });
+      expect(greedy.state.heroes.h_a.remedy).toEqual({ ...remedy, hp: 20 });
+      expect(greedy.repairs).toEqual(["h_a : potion corrigée"]);
+      for (const bad of ["x", null, {}, { ...remedy, consumableId: "co_force" }, { ...remedy, consumableId: "fantome" }, { ...remedy, hp: 0 }, { ...remedy, to: remedy.from }, { ...remedy, from: "hier" }]) {
+        const { state, repairs } = withHero("h_a", { remedy: bad });
+        expect("remedy" in state.heroes.h_a).toBe(false);
+        expect(repairs).toEqual(["h_a : potion illisible retirée"]);
+        expect(checkInvariants(C, state)).toEqual([]);
+      }
+    });
+
+    it("un héros en mission ne boit pas : la potion est oubliée", () => {
+      const remedy = { consumableId: "po_petite", hp: 10, from: T0, to: T0 + 60_000 };
+      const started = startMission(C, newTeam(C), "c_simple", "h_a", null, T0, () => 0);
+      if (!started.ok) throw new Error(started.error);
+      const { state, repairs } = withHero("h_a", { remedy }, { missions: started.state.missions, nextInstanceSeq: 2 });
+      expect("remedy" in state.heroes.h_a).toBe(false);
+      expect(repairs).toEqual(["h_a : potion retirée (héros en mission)"]);
+      expect(checkInvariants(C, state)).toEqual([]);
+    });
+
+    it("héritage : pour un vétéran seulement, sur une caractéristique connue", () => {
+      expect(withHero("v_a1", { legacy: { stat: "magie", points: 4 } })).toMatchObject({ state: { heroes: { v_a1: { legacy: { stat: "magie", points: 4 } } } }, repairs: [] });
+      const dirty = withHero("v_a1", { legacy: { stat: "magie", points: -3 } });
+      expect(dirty.state.heroes.v_a1.legacy).toEqual({ stat: "magie", points: 0 });
+      expect(dirty.repairs).toEqual(["v_a1 : héritage corrigé"]);
+      for (const [heroId, legacy] of [["v_a1", "x"], ["v_a1", { stat: "chance", points: 4 }], ["h_a", { stat: "force", points: 4 }]] as const) {
+        const { state, repairs } = withHero(heroId, { legacy });
+        expect("legacy" in state.heroes[heroId]).toBe(false);
+        expect(repairs).toEqual([`${heroId} : héritage illisible retiré`]);
+      }
+    });
+
+    it("une partie v4 d'avant les potions et les vétérans se charge telle quelle, sans aucune réparation", () => {
+      const old = {
+        version: 4,
+        savedAt: T0,
+        state: {
+          heroes: { h_a: { level: 4, xp: 12, equipped: { weapon: "arme_a" }, hp: 7, hpAt: T0 - 5000 } },
+          missions: [], stats: { h1: { successes: 1, failures: 2, declines: 0 }, h2: { successes: 1, failures: 0, declines: 0 } },
+          flags: { depart: "h_a" }, journal: [{ at: T0 - 9000, missionId: "h2", heroId: "h_a", optionId: null, outcome: "success" }],
+          nextInstanceSeq: 5, gold: 31, inventory: { arme_a: 1, armure_x: 1 }, consumables: { co_force: 1 },
+          troops: [{ id: "t1", typeId: "tr_a", count: 6, level: 2, xp: 30 }], troopCaps: { tr_a: 2, tr_b: 1, tr_c: 1 }, nextTroopSeq: 2,
+        },
+      };
+      const loaded = loadSave(C, JSON.stringify(old), T0);
+      expect(loaded.repairs).toEqual([]);
+      expect(loaded.origin).toBe("v4");
+      expect(loaded.state).toEqual(old.state);
     });
 
     it("bataillons : jamais plus que la limite maximale du type ni que le total permis ; la limite sauvegardée est relevée au besoin", () => {

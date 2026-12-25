@@ -5,9 +5,12 @@ import { EncounterResult, cheatMax, chooseStart, resolveEncounter } from "../gam
 import { reconcileClock } from "../game/clock";
 import { buyConsumable } from "../game/consumables";
 import { collectMission, declineMission, startMission, tickMissions } from "../game/missions";
+import { OathResult, swearOath } from "../game/oaths";
 import { equipItem, unequipSlot } from "../game/progression";
+import { HealResult, drinkPotion } from "../game/remedies";
 import { LoadResult, SaveOrigin, loadSave, newGame, serializeSave } from "../game/save";
 import { mergeTroops, recruitTroop, upgradeTroopCap } from "../game/troops";
+import { PromoteResult, promoteTroop } from "../game/veterans";
 import {
   BuyError,
   CapUpgradeError,
@@ -16,14 +19,18 @@ import {
   EquipmentSlot,
   GameContent,
   GameState,
+  HealError,
   HeroId,
   ItemId,
   MergeError,
   MissionId,
   MissionInstance,
   MissionResult,
+  OathError,
+  OathId,
   OptionId,
   PartyInput,
+  PromoteError,
   RecruitError,
   StartError,
   TroopState,
@@ -83,6 +90,12 @@ export type CapUpgradeOutcome = { ok: true; cap: number; price: number } | { ok:
 export type EncounterOutcome =
   | Omit<Extract<EncounterResult, { ok: true }>, "state">
   | { ok: false; error: EncounterError | NotHydrated };
+/** Tout ce que le serment a donné (voir `OathResult`), sans l'état. */
+export type OathOutcome = Omit<Extract<OathResult, { ok: true }>, "state"> | { ok: false; error: OathError | NotHydrated };
+/** `heroId` : le vétéran qui s'est révélé ; `troop` : le bataillon tel qu'il était (il n'existe plus). */
+export type PromoteOutcome = Omit<Extract<PromoteResult, { ok: true }>, "state"> | { ok: false; error: PromoteError | NotHydrated };
+/** `remedy` : la potion en cours (dose, heure de fin). */
+export type HealOutcome = Omit<Extract<HealResult, { ok: true }>, "state"> | { ok: false; error: HealError | NotHydrated };
 /** `count` : le stock après l'achat. */
 export type BuyOutcome = { ok: true; count: number } | { ok: false; error: BuyError | NotHydrated };
 
@@ -141,6 +154,12 @@ export interface GameStore {
   upgradeTroopCap(typeId: TroopTypeId): CapUpgradeOutcome;
   /** Achète un exemplaire d'un consommable. Ne lève jamais. */
   buyConsumable(consumableId: ConsumableId): BuyOutcome;
+  /** Fait boire une potion du stock à un héros au camp. Ne lève jamais. */
+  drinkPotion(heroId: HeroId, consumableId: ConsumableId): HealOutcome;
+  /** Un bataillon expérimenté devient un héros, tiré au hasard parmi ses vétérans. Ne lève jamais. */
+  promoteTroop(troopId: string): PromoteOutcome;
+  /** Prononce un serment, définitivement. Ne lève jamais. */
+  swearOath(oathId: OathId, optionId: OptionId): OathOutcome;
   /** Choisit le personnage de départ (une seule fois par partie). true si le choix est enregistré. */
   chooseStart(heroId: HeroId): boolean;
   /** Décide d'une rencontre, définitivement. Ne lève jamais. */
@@ -356,6 +375,33 @@ export function createGameStore({ content, storage, now, rng, timeScale = () => 
       if (!bought.ok) return { ok: false, error: bought.error };
       commit(bought.state);
       return { ok: true, count: bought.count };
+    },
+    drinkPotion(heroId, consumableId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const t = tick();
+      const healed = drinkPotion(content, state, heroId, consumableId, t);
+      if (!healed.ok) return { ok: false, error: healed.error };
+      const { state: healedState, ...outcome } = healed;
+      commit(healedState);
+      return outcome;
+    },
+    promoteTroop(troopId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const t = tick();
+      const promoted = promoteTroop(content, state, troopId, t, rng);
+      if (!promoted.ok) return { ok: false, error: promoted.error };
+      const { state: promotedState, ...outcome } = promoted;
+      commit(promotedState);
+      return outcome;
+    },
+    swearOath(oathId, optionId) {
+      if (hydration !== "ready") return { ok: false, error: "not_hydrated" };
+      const t = tick();
+      const decided = swearOath(content, state, oathId, optionId, t);
+      if (!decided.ok) return { ok: false, error: decided.error };
+      const { state: decidedState, ...outcome } = decided;
+      commit(decidedState);
+      return outcome;
     },
     chooseStart(heroId) {
       if (hydration !== "ready") return false;

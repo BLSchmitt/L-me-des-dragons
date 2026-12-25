@@ -1,8 +1,12 @@
-// Les consommables : achetés au camp contre de l'or, ajoutés à une mission (un exemplaire de chaque
-// au plus), consommés au lancement — même si la mission échoue ensuite.
-// Tout ici est une proposition de jeu du lot « Équipes » (voir src/data/invented.ts).
+// Les consommables, achetés au camp contre de l'or. Deux familles :
+//   - pour une mission (un exemplaire de chaque au plus) : consommés au lancement, même si elle échoue ensuite ;
+//   - les potions de soin (effet `heal`) : un héros blessé la boit au camp. Elle agit peu à peu, et il reste au
+//     camp jusqu'à ce qu'elle ait fini.
+// Prix et effets des potions : `POTIONS` (src/data/balance.ts).
+// Tout ici est une proposition de jeu (voir src/data/invented.ts).
 // Les ids sont des clés de sauvegarde : ne jamais les renommer.
 import { ConsumableDef } from "../game/types";
+import { POTIONS } from "./balance";
 
 export const CONSUMABLES: ConsumableDef[] = [
   {
@@ -31,5 +35,32 @@ export const CONSUMABLES: ConsumableDef[] = [
     effect: { type: "troopLosses", factor: 0.5 },
     emblem: "🩹",
     origin: { invente: "Consommable de jeu du lot « Équipes » : 6 pièces, pertes des bataillons × 0,5." },
+  },
+  {
+    id: "potion_robustesse",
+    name: "Potion de robustesse",
+    description: "Un goût d'écorce et de clou. Pendant la mission, chaque coup laisse moins de traces sur les héros.",
+    cost: POTIONS.robustesse.cost,
+    effect: { type: "heroLosses", factor: POTIONS.robustesse.factor },
+    emblem: "🧉",
+    origin: { invente: "Potion citée dans les notes de l'auteur ; son prix et son effet (moins de points de vie perdus par les héros) sont inventés." },
+  },
+  {
+    id: "potion_soin",
+    name: "Potion de soin",
+    description: "Rouge, tiède, un peu trop sucrée. Les plaies se referment peu à peu, sans se presser.",
+    cost: POTIONS.soin.cost,
+    effect: { type: "heal", share: POTIONS.soin.share, seconds: POTIONS.soin.seconds },
+    emblem: "🧪",
+    origin: { invente: "Potion citée dans les notes de l'auteur ; son prix et son effet (une partie des points de vie, peu à peu) sont inventés." },
+  },
+  {
+    id: "grande_potion_soin",
+    name: "Grande potion de soin",
+    description: "La même, en bouteille de vigneron. Il faut s'asseoir, la finir, et rester assis un bon moment.",
+    cost: POTIONS.grande.cost,
+    effect: { type: "heal", share: POTIONS.grande.share, seconds: POTIONS.grande.seconds },
+    emblem: "🍷",
+    origin: { invente: "Variante de la potion de soin, inventée : plus chère, plus lente, et presque tous les points de vie." },
   },
 ];

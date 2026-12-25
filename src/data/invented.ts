@@ -6,9 +6,11 @@
 // dans la donnée.
 // Vocabulaire : ce registre emploie les mots de l'interface (« Arme », « Armure », « Bijou »).
 // Références : heros:<id> | objet:<id> | chronique:<id> | mission:<id> | option:<mission>/<option> | arc:<id>
-//   | rencontre:<héros> | caracteristique:<id> | capacite:<id> | troupe:<id> | consommable:<id> | decor:<id>
-//   | regle:<nom dans RULES>
-// Tout ce qui touche aux équipes, aux caractéristiques et aux compagnons est une proposition de jeu.
+//   | rencontre:<héros> | serment:<id> | voie:<héros>/<voie> | caracteristique:<id> | capacite:<id> | troupe:<id>
+//   | consommable:<id> | decor:<id> | adversaire:<id> | regle:<nom dans RULES>
+// Tout ce qui touche aux équipes, aux caractéristiques, aux compagnons, aux serments et aux vétérans est une
+// proposition de jeu. Les chiffres se lisent dans src/data/balance.ts : ce registre ne les répète que s'ils
+// disent quelque chose à l'auteur.
 // Ce fichier n'est jamais affiché dans le jeu.
 
 export interface InventedEntry {
@@ -157,6 +159,24 @@ export const INVENTED: InventedEntry[] = [
     quoi: "L'objet « Bâton des cendres » (or ; Magie et Meneur).",
     pourquoi: "Objet de la mission propre à Faustine.",
   },
+  {
+    ref: "objet:marteau_a_piston",
+    nature: "invente",
+    quoi: "L'objet « Marteau à piston » (violet ; Force).",
+    pourquoi: "Objet du lot « Serments » : donné à Pierre quand il choisit la voie du marteau. Le livre ne lui connaît que son vieux marteau (p. 9).",
+  },
+  {
+    ref: "objet:paratonnerre_de_cuivre",
+    nature: "invente",
+    quoi: "L'objet « Paratonnerre de cuivre » (violet ; Magie).",
+    pourquoi: "Objet du lot « Serments » : donné à Pierre quand il choisit la voie de la tempête. Absent du livre.",
+  },
+  {
+    ref: "objet:compas_du_batisseur",
+    nature: "invente",
+    quoi: "L'objet « Compas du Bâtisseur » (violet ; Meneur).",
+    pourquoi: "Objet du lot « Serments » : donné à Pierre quand il choisit la voie du Bâtisseur. Absent du livre.",
+  },
 
   // ---------- Inventions : approches ----------
   {
@@ -183,6 +203,186 @@ export const INVENTED: InventedEntry[] = [
     quoi: "L'approche « Attendre l'orage et la crue » de la mission « D'un point d'eau à l'autre ».",
     pourquoi: "Approche de jeu : dans le livre (p. 22), l'orage accompagne la traque sans arrêter les ogres.",
   },
+  {
+    ref: "option:troll_montagne/filet",
+    nature: "invente",
+    quoi: "L'approche « Tendre un filet entre les ruines » de la mission « Le troll des ruines » (Agilité et Force).",
+    pourquoi: "Approche de jeu du lot « Serments » : elle change ce que la mission demande. Le livre ne la raconte pas.",
+  },
+  {
+    ref: "option:troll_montagne/berceuse",
+    nature: "invente",
+    quoi: "L'approche « Lui chanter une berceuse » de la mission « Le troll des ruines » (Magie et Meneur).",
+    pourquoi: "Approche de jeu du lot « Serments » : elle change ce que la mission demande. Le livre ne la raconte pas.",
+  },
+  {
+    ref: "option:mille_autels/tailler",
+    nature: "invente",
+    quoi: "L'approche « Un petit, bien taillé » de la mission « Un millier d'autels » (Agilité et Force).",
+    pourquoi: "Approche de jeu du lot « Serments » : elle change ce que la mission demande. Le livre ne la raconte pas.",
+  },
+  {
+    ref: "option:mille_autels/d_une_traite",
+    nature: "invente",
+    quoi: "L'approche « Deux d'un coup, sans dormir » de la mission « Un millier d'autels » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:mille_autels/coiffer",
+    nature: "invente",
+    quoi: "L'approche « Un autel qui attire la foudre » de la mission « Un millier d'autels » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:mille_autels/fete",
+    nature: "invente",
+    quoi: "L'approche « Un autel pour tout le village » de la mission « Un millier d'autels » (Meneur et Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:maree_de_sable/tranchee",
+    nature: "invente",
+    quoi: "L'approche « Fendre la plaine en deux » de la mission « La marée de sable » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:maree_de_sable/cyclone",
+    nature: "invente",
+    quoi: "L'approche « Souffler le sable chez lui » de la mission « La marée de sable » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:maree_de_sable/sacs_de_sable",
+    nature: "invente",
+    quoi: "L'approche « Remplir des sacs, tous ensemble » de la mission « La marée de sable » (Meneur et Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:ogres_points_eau/arbres",
+    nature: "invente",
+    quoi: "L'approche « Leur faire tomber les arbres » de la mission « D'un point d'eau à l'autre » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:ogres_points_eau/mare",
+    nature: "invente",
+    quoi: "L'approche « Attirer la foudre sur la mare » de la mission « D'un point d'eau à l'autre » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:ogres_points_eau/guetteurs",
+    nature: "invente",
+    quoi: "L'approche « Quelqu'un à chaque point d'eau » de la mission « D'un point d'eau à l'autre » (Meneur et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_02_montagnes/pitons",
+    nature: "invente",
+    quoi: "L'approche « Planter des pitons » de la mission « Franchir l'infranchissable » (Force et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments » : elle change ce que la mission demande. Le livre ne la raconte pas.",
+  },
+  {
+    ref: "option:pierre_03_butin/deux_voyages",
+    nature: "invente",
+    quoi: "L'approche « Faire deux voyages » de la mission « Le butin rendu » (Agilité et Force).",
+    pourquoi: "Approche de jeu du lot « Serments » : elle change ce que la mission demande. Le livre ne la raconte pas.",
+  },
+  {
+    ref: "option:pierre_03_butin/charrette",
+    nature: "invente",
+    quoi: "L'approche « S'atteler à la charrette » de la mission « Le butin rendu » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_03_butin/brise",
+    nature: "invente",
+    quoi: "L'approche « Confier les sacs au vent » de la mission « Le butin rendu » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_03_butin/embaucher",
+    nature: "invente",
+    quoi: "L'approche « Embaucher des bras » de la mission « Le butin rendu » (Meneur et Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_04_rustakuchek/sur_son_dos",
+    nature: "invente",
+    quoi: "L'approche « Tout monter sur son dos » de la mission « L'autel de RustaKuchek » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_04_rustakuchek/bercer",
+    nature: "invente",
+    quoi: "L'approche « Laisser le vent bercer le troll » de la mission « L'autel de RustaKuchek » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_04_rustakuchek/village",
+    nature: "invente",
+    quoi: "L'approche « Faire la chaîne avec le village » de la mission « L'autel de RustaKuchek » (Meneur et Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_05_batisseur/cloitre",
+    nature: "invente",
+    quoi: "L'approche « Se glisser par le cloître » de la mission « Le Bâtisseur » (Agilité et Force).",
+    pourquoi: "Approche de jeu du lot « Serments » : elle change ce que la mission demande. Le livre ne la raconte pas.",
+  },
+  {
+    ref: "option:pierre_05_batisseur/mur_porteur",
+    nature: "invente",
+    quoi: "L'approche « Frapper le mur porteur » de la mission « Le Bâtisseur » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_05_batisseur/nef",
+    nature: "invente",
+    quoi: "L'approche « Ouvrir la nef à l'orage » de la mission « Le Bâtisseur » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_05_batisseur/tribuns",
+    nature: "invente",
+    quoi: "L'approche « Rallier les tribuns » de la mission « Le Bâtisseur » (Meneur et Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_06_grolls/bras_le_corps",
+    nature: "invente",
+    quoi: "L'approche « Les prendre à bras-le-corps » de la mission « Les deux grolls » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_06_grolls/precipice",
+    nature: "invente",
+    quoi: "L'approche « Les souffler dans le vide » de la mission « Les deux grolls » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_06_grolls/bergers",
+    nature: "invente",
+    quoi: "L'approche « Lever les bergers » de la mission « Les deux grolls » (Meneur et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_07_eleniusos/autel_noir",
+    nature: "invente",
+    quoi: "L'approche « Marcher droit sur l'autel » de la mission « Avant le crépuscule » (Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_07_eleniusos/orage",
+    nature: "invente",
+    quoi: "L'approche « Faire descendre l'orage » de la mission « Avant le crépuscule » (Magie et Agilité).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "option:pierre_07_eleniusos/lanternes",
+    nature: "invente",
+    quoi: "L'approche « Encercler les ruines » de la mission « Avant le crépuscule » (Meneur et Force).",
+    pourquoi: "Approche de jeu du lot « Serments », ouverte par la voie du Bâtisseur. Absente du livre.",
+  },
 
   // ---------- Inventions : compagnons ----------
   {
@@ -202,6 +402,82 @@ export const INVENTED: InventedEntry[] = [
     nature: "invente",
     quoi: "Le personnage « Faustine » : son nom, son histoire, ses caractéristiques et ses capacités.",
     pourquoi: "Compagne du lot « Compagnons » : une apprentie magicienne ordinaire, absente du livre.",
+  },
+
+  // ---------- Inventions : les voies de Pierre et ses serments (lot « Serments ») ----------
+  {
+    ref: "voie:pierre/marteau",
+    nature: "invente",
+    quoi: "« La voie du marteau » (Force) : son titre « Le Marteau de Zékrom », sa croissance, ses points et ses capacités.",
+    pourquoi: "Voie de Pierre du lot « Serments » : il garde sa force et la pousse plus loin. Le livre le montre brisant tout au marteau (p. 12), sans parler de voie.",
+  },
+  {
+    ref: "voie:pierre/tempete",
+    nature: "invente",
+    quoi: "« La voie de la tempête » (Magie) : son titre « L'Enfant de l'orage », sa croissance, ses points et ses capacités.",
+    pourquoi: "Voie de Pierre du lot « Serments », demandée par le créateur : un héros de la tempête avec des pouvoirs de foudre. Dans le livre, la magie de Pierre est celle du vent (p. 9), et l'éclair est le signe de la Chamane : ici, le vent vient d'abord, la foudre ensuite.",
+  },
+  {
+    ref: "voie:pierre/batisseur",
+    nature: "invente",
+    quoi: "« La voie du Bâtisseur » (Meneur) : son titre « Le Bâtisseur », sa croissance, ses points et ses capacités.",
+    pourquoi: "Voie de Pierre du lot « Serments » : il apprend à mener. Le nom de Bâtisseur lui vient des tribuns (p. 12) ; le livre ne lui donne pas de troupes.",
+  },
+  {
+    ref: "serment:pierre_vent",
+    nature: "invente",
+    quoi: "Le serment « La rafale » : son récit, ses trois réponses (« À ses deux mains », « Au vent », « À qui tient la corde ») et leurs suites.",
+    pourquoi: "Premier serment du lot « Serments » : la nuit d'après les montagnes, Pierre se demande qui l'a sauvé. Dans le livre, il ne remarque pas le vent qui l'aide (p. 9) ; ici, le doute lui vient au village, et le joueur choisit.",
+  },
+  {
+    ref: "serment:pierre_autel",
+    nature: "invente",
+    quoi: "Le serment « Le premier autel » : son récit, ses trois réponses (« Un mur qui tient », « Une pointe vers le ciel », « Une porte ouverte ») et leurs suites.",
+    pourquoi: "Deuxième serment du lot « Serments » : une vieille femme demande à quoi sert un autel. Le livre dit que les gens de RustaKuchek ne savent plus à quoi servent ces roches (p. 11) ; la scène, la pointe de cuivre et les enfants sont inventés.",
+  },
+  {
+    ref: "serment:pierre_foudre",
+    nature: "invente",
+    quoi: "Le serment « La nuit du toit » : son récit, ses trois réponses (« Tenir la poutre », « Appeler l'éclair », « Crier à l'aide ») et leurs suites.",
+    pourquoi: "Troisième serment du lot « Serments » : un apprenti couvreur sur un toit, dans l'orage, chez les prêtres du soleil. Le temple est dans le livre (p. 54), pas cette nuit-là. La foudre y vient après le vent, parce que l'éclair est le signe de la Chamane.",
+  },
+
+  // ---------- Inventions : vétérans (un bataillon devenu héros) ----------
+  {
+    ref: "heros:veteran_porte_etendard",
+    nature: "invente",
+    quoi: "« Hermance », Porte-étendard (Meneur et Force) : son nom, son histoire, ses chiffres et ses capacités.",
+    pourquoi: "Vétérane du lot « Serments » : la dernière d'un bataillon de fantassins. Absente du livre ; les notes de l'auteur veulent qu'un bataillon aguerri devienne un héros.",
+  },
+  {
+    ref: "heros:veteran_bouclier",
+    nature: "invente",
+    quoi: "« Gaspard », le Dernier Rempart (Force) : son nom, son histoire, ses chiffres et ses capacités.",
+    pourquoi: "Vétéran du lot « Serments » : le dernier d'un bataillon de fantassins. Absent du livre.",
+  },
+  {
+    ref: "heros:veteran_oeil_de_faucon",
+    nature: "invente",
+    quoi: "« Isaure », Œil de faucon (Agilité) : son nom, son histoire, ses chiffres et ses capacités.",
+    pourquoi: "Vétérane du lot « Serments » : la dernière d'un bataillon d'archers-chasseurs. Absente du livre.",
+  },
+  {
+    ref: "heros:veteran_braconnier",
+    nature: "invente",
+    quoi: "« Colin », le Braconnier (Agilité et Meneur) : son nom, son histoire, ses chiffres et ses capacités.",
+    pourquoi: "Vétéran du lot « Serments » : le dernier d'un bataillon d'archers-chasseurs. Absent du livre.",
+  },
+  {
+    ref: "heros:veteran_horlogere",
+    nature: "invente",
+    quoi: "« Octavie », l'Horlogère (Magie et Meneur) : son nom, son histoire, ses chiffres et ses capacités.",
+    pourquoi: "Vétérane du lot « Serments » : la dernière d'un bataillon d'apprentis mages, entrée au cercle sur le tard. Absente du livre.",
+  },
+  {
+    ref: "heros:veteran_brumes",
+    nature: "invente",
+    quoi: "« Anselme », Souffleur de brumes (Magie) : son nom, son histoire, ses chiffres et ses capacités.",
+    pourquoi: "Vétéran du lot « Serments » : le dernier d'un bataillon d'apprentis mages, ancien souffleur de verre. Absent du livre.",
   },
 
   // ---------- Inventions : rencontres ----------
@@ -346,6 +622,88 @@ export const INVENTED: InventedEntry[] = [
     nature: "invente",
     quoi: "La fiche « Les trois incendies de Faustine ».",
     pourquoi: "Fiche d'une compagne inventée, lot « Compagnons ».",
+  },
+
+  // ---------- Inventions : fiches des voies de Pierre ----------
+  {
+    ref: "chronique:chr_marteau_2",
+    nature: "invente",
+    quoi: "La fiche « Les cals de Pierre », son texte, son indice et sa condition (prononce deux serments pour la voie du marteau).",
+    pourquoi: "Fiche du lot « Serments » : ce que devient Pierre au rang 2 de la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "chronique:chr_marteau_3",
+    nature: "invente",
+    quoi: "La fiche « L'empreinte de deux mains », son texte, son indice et sa condition (prononce trois serments pour la voie du marteau).",
+    pourquoi: "Fiche du lot « Serments » : ce que devient Pierre au rang 3 de la voie du marteau. Absente du livre.",
+  },
+  {
+    ref: "chronique:chr_tempete_2",
+    nature: "invente",
+    quoi: "La fiche « Les girouettes », son texte, son indice et sa condition (prononce deux serments pour la voie de la tempête).",
+    pourquoi: "Fiche du lot « Serments » : ce que devient Pierre au rang 2 de la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "chronique:chr_tempete_3",
+    nature: "invente",
+    quoi: "La fiche « Celui que l'orage écoute », son texte, son indice et sa condition (prononce trois serments pour la voie de la tempête).",
+    pourquoi: "Fiche du lot « Serments » : ce que devient Pierre au rang 3 de la voie de la tempête. Absente du livre.",
+  },
+  {
+    ref: "chronique:chr_batisseur_2",
+    nature: "invente",
+    quoi: "La fiche « Le banc devant l'autel », son texte, son indice et sa condition (prononce deux serments pour la voie du Bâtisseur).",
+    pourquoi: "Fiche du lot « Serments » : ce que devient Pierre au rang 2 de la voie du Bâtisseur. Absente du livre.",
+  },
+  {
+    ref: "chronique:chr_batisseur_3",
+    nature: "invente",
+    quoi: "La fiche « La route aux mille mains », son texte, son indice et sa condition (prononce trois serments pour la voie du Bâtisseur).",
+    pourquoi: "Fiche du lot « Serments » : ce que devient Pierre au rang 3 de la voie du Bâtisseur. Absente du livre.",
+  },
+
+  // ---------- Inventions : adversaires et épreuves ----------
+  {
+    ref: "adversaire:soudards",
+    nature: "invente",
+    quoi: "« Les soudards », dans la scène de fin de : « Des épées sans solde », « Le pont à péage », « La compagnie perdue ».",
+    pourquoi: "Adversaire de jeu : des hommes d'armes sans solde, pour l'auberge, le pont à péage et la compagnie d'Aldric. Absents du livre.",
+  },
+  {
+    ref: "adversaire:loups",
+    nature: "invente",
+    quoi: "« La meute », dans la scène de fin de : « La battue ».",
+    pourquoi: "Adversaire de jeu : les loups de la battue. Absents du livre.",
+  },
+  {
+    ref: "adversaire:brume",
+    nature: "invente",
+    quoi: "« La piste perdue », dans la scène de fin de : « Les pistes effacées ».",
+    pourquoi: "Épreuve de jeu : une piste qui s'efface dans la brume. Absente du livre.",
+  },
+  {
+    ref: "adversaire:chantier",
+    nature: "invente",
+    quoi: "« Le chantier », dans la scène de fin de : « Un millier d'autels », « Le cercle des veilleurs ».",
+    pourquoi: "Épreuve de jeu : des pierres, des poutres et un palan. Le livre dit que Pierre relève des autels (p. 11), pas comment.",
+  },
+  {
+    ref: "adversaire:cerf",
+    nature: "invente",
+    quoi: "« Le cerf blanc », dans la scène de fin de : « Le cerf blanc ».",
+    pourquoi: "Épreuve de jeu : on délivre le cerf, on ne le combat pas. Absent du livre.",
+  },
+  {
+    ref: "adversaire:baton",
+    nature: "invente",
+    quoi: "« Le bâton affamé », dans la scène de fin de : « Le bâton affamé ».",
+    pourquoi: "Adversaire de jeu : le bâton de Faustine, planté sur la place d'un bourg. Absent du livre.",
+  },
+  {
+    ref: "adversaire:incendie",
+    nature: "invente",
+    quoi: "« L'incendie », dans la scène de fin de : « Le quatrième incendie ».",
+    pourquoi: "Épreuve de jeu : l'atelier en feu du vieux maître de Faustine. Absent du livre.",
   },
 
   // ---------- Inventions : caractéristiques des affrontements ----------
@@ -585,6 +943,186 @@ export const INVENTED: InventedEntry[] = [
     quoi: "La capacité « Éclats » : son effet et son chiffre.",
     pourquoi: "Capacité de jeu du lot « Équipes », donnée aux apprentis mages : +4 de puissance contre les adversaires « Solides ».",
   },
+  {
+    ref: "capacite:coup_de_piston",
+    nature: "invente",
+    quoi: "La capacité « Coup de piston » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie du marteau, gagnée au rang 2. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:mille_coups",
+    nature: "invente",
+    quoi: "La capacité « Mille autels, mille coups » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie du marteau, gagnée au rang 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:rafale",
+    nature: "invente",
+    quoi: "La capacité « Rafale » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie de la tempête, apprise au niveau 1. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:la_main_au_vent",
+    nature: "invente",
+    quoi: "La capacité « La main au vent » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie de la tempête, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:foudre_apprivoisee",
+    nature: "invente",
+    quoi: "La capacité « Foudre apprivoisée » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie de la tempête, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:oeil_du_cyclone",
+    nature: "invente",
+    quoi: "La capacité « Œil du cyclone » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie de la tempête, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:qui_depasse",
+    nature: "invente",
+    quoi: "La capacité « Tout ce qui dépasse » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie de la tempête, gagnée au rang 2. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:l_orage_c_est_lui",
+    nature: "invente",
+    quoi: "La capacité « L'orage, c'est lui » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie de la tempête, gagnée au rang 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:chef_de_chantier",
+    nature: "invente",
+    quoi: "La capacité « Chef de chantier » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie du Bâtisseur, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:un_mot_pour_chacun",
+    nature: "invente",
+    quoi: "La capacité « Un mot pour chacun » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie du Bâtisseur, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:echafaudage",
+    nature: "invente",
+    quoi: "La capacité « Échafaudage » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie du Bâtisseur, gagnée au rang 2. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:on_le_suivrait",
+    nature: "invente",
+    quoi: "La capacité « On le suivrait n'importe où » : son effet et son chiffre.",
+    pourquoi: "Capacité de Pierre sur la voie du Bâtisseur, gagnée au rang 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:etendard_haut",
+    nature: "invente",
+    quoi: "La capacité « Étendard haut » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Hermance, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:hampe_ferree",
+    nature: "invente",
+    quoi: "La capacité « Hampe ferrée » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Hermance, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:l_appel_du_soir",
+    nature: "invente",
+    quoi: "La capacité « L'appel du soir » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Hermance, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:coup_de_bouclier",
+    nature: "invente",
+    quoi: "La capacité « Coup de bouclier » : son effet et son chiffre.",
+    pourquoi: "Capacité de Gaspard, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:mur_a_lui_seul",
+    nature: "invente",
+    quoi: "La capacité « Un mur à lui seul » : son effet et son chiffre.",
+    pourquoi: "Capacité de Gaspard, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:neuf_encoches",
+    nature: "invente",
+    quoi: "La capacité « Neuf encoches » : son effet et son chiffre.",
+    pourquoi: "Capacité de Gaspard, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:troisieme_lentille",
+    nature: "invente",
+    quoi: "La capacité « Troisième lentille » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Isaure, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:defaut_de_l_armure",
+    nature: "invente",
+    quoi: "La capacité « Le défaut de l'armure » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Isaure, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:a_perte_de_vue",
+    nature: "invente",
+    quoi: "La capacité « À perte de vue » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Isaure, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:collets_et_machoires",
+    nature: "invente",
+    quoi: "La capacité « Collets et mâchoires » : son effet et son chiffre.",
+    pourquoi: "Capacité de Colin, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:bagou",
+    nature: "invente",
+    quoi: "La capacité « Un sacré bagou » : son effet et son chiffre.",
+    pourquoi: "Capacité de Colin, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:un_tour_d_avance",
+    nature: "invente",
+    quoi: "La capacité « Un tour d'avance » : son effet et son chiffre.",
+    pourquoi: "Capacité de Colin, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:minute_empruntee",
+    nature: "invente",
+    quoi: "La capacité « Une minute empruntée » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Octavie, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:mecanique_bien_reglee",
+    nature: "invente",
+    quoi: "La capacité « Mécanique bien réglée » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Octavie, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:l_heure_juste",
+    nature: "invente",
+    quoi: "La capacité « L'heure juste » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Octavie, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:brume_en_fiole",
+    nature: "invente",
+    quoi: "La capacité « Brume en fiole » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Anselme, apprise au niveau 3. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:souffle_de_verrier",
+    nature: "invente",
+    quoi: "La capacité « Souffle de verrier » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Anselme, apprise au niveau 5. Nom, effet et chiffre inventés pour le jeu.",
+  },
+  {
+    ref: "capacite:la_grande_fiole",
+    nature: "invente",
+    quoi: "La capacité « La grande fiole » : son effet et son chiffre.",
+    pourquoi: "Capacité d'Anselme, apprise au niveau 7. Nom, effet et chiffre inventés pour le jeu.",
+  },
 
   // ---------- Inventions : bataillons ----------
   {
@@ -624,6 +1162,24 @@ export const INVENTED: InventedEntry[] = [
     nature: "invente",
     quoi: "Le consommable « Bandages », son prix (6 pièces) et son effet.",
     pourquoi: "Consommable de jeu du lot « Équipes » : 6 pièces, pertes des bataillons × 0,5.",
+  },
+  {
+    ref: "consommable:potion_robustesse",
+    nature: "invente",
+    quoi: "Le consommable « Potion de robustesse » : son prix et son effet.",
+    pourquoi: "Potion citée dans les notes de l'auteur ; son prix et son effet (moins de points de vie perdus par les héros) sont inventés.",
+  },
+  {
+    ref: "consommable:potion_soin",
+    nature: "invente",
+    quoi: "Le consommable « Potion de soin » : son prix et son effet.",
+    pourquoi: "Potion citée dans les notes de l'auteur ; son prix et son effet (une partie des points de vie, peu à peu) sont inventés.",
+  },
+  {
+    ref: "consommable:grande_potion_soin",
+    nature: "invente",
+    quoi: "Le consommable « Grande potion de soin » : son prix et son effet.",
+    pourquoi: "Variante de la potion de soin, inventée : plus chère, plus lente, et presque tous les points de vie.",
   },
 
   // ---------- Inventions : décors ----------
@@ -686,26 +1242,32 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "regle:startingGold",
     nature: "regle",
-    quoi: "L'or est commun à toute l'équipe ; la partie commence avec 15 pièces.",
-    pourquoi: "Proposition de jeu, absente du livre : de quoi recruter un premier bataillon de fantassins, une fois la mission « Des épées sans solde » réussie.",
+    quoi: "L'or est commun à toute l'équipe ; la partie commence avec 24 pièces.",
+    pourquoi: "Proposition de jeu, absente du livre : de quoi recruter un premier bataillon de fantassins, une fois la mission « Des épées sans solde » réussie, et soigner Pierre s'il rate ses débuts.",
+  },
+  {
+    ref: "regle:heroHpLossOnSuccess",
+    nature: "regle",
+    quoi: "Un héros perd 12 % de ses points de vie même quand la mission réussit ; l'approche choisie et une potion changent cette perte.",
+    pourquoi: "Demande du créateur : on revient toujours un peu abîmé, surtout d'un échec, un peu d'une réussite.",
   },
   {
     ref: "regle:heroHpLossOnFailure",
     nature: "regle",
-    quoi: "Un héros perd 40 % de ses points de vie quand la mission échoue (rien quand elle réussit) ; il ne meurt jamais.",
-    pourquoi: "Proposition de jeu, absente du livre : un échec doit coûter quelque chose au héros sans jamais le retirer du jeu.",
+    quoi: "Un héros perd 65 % de ses points de vie quand la mission échoue ; l'approche choisie et une potion changent cette perte. Il ne meurt jamais.",
+    pourquoi: "Proposition de jeu, absente du livre : un échec doit se sentir, et imposer un repos ou une potion, sans jamais retirer le héros du jeu.",
   },
   {
     ref: "regle:heroHpRegenPerMinute",
     nature: "regle",
-    quoi: "Un héros au repos récupère 20 % de ses points de vie par minute.",
-    pourquoi: "Proposition de jeu, absente du livre : à ce rythme, un héros blessé repart au bout de deux minutes et demie au plus et retrouve tous ses points de vie en cinq.",
+    quoi: "Un héros au repos récupère 10 % de ses points de vie par minute.",
+    pourquoi: "Demande du créateur : un blessé ne repart pas tout de suite. À ce rythme, il attend quatre minutes au plus pour repartir, et dix pour tout retrouver ; une potion va plus vite.",
   },
   {
     ref: "regle:heroMinHpToStart",
     nature: "regle",
-    quoi: "Sous 50 % de ses points de vie, un héros est « blessé » et ne peut pas partir en mission.",
-    pourquoi: "Proposition de jeu, absente du livre : deux échecs de suite imposent un court repos.",
+    quoi: "Sous 40 % de ses points de vie, un héros est « blessé » et ne peut pas partir en mission.",
+    pourquoi: "Proposition de jeu, absente du livre : après un échec, on se repose un peu, ou l'on boit une potion.",
   },
   {
     ref: "regle:troopPowerPerLevel",
@@ -736,6 +1298,36 @@ export const INVENTED: InventedEntry[] = [
     nature: "regle",
     quoi: "Un bataillon ne dépasse pas le niveau 6.",
     pourquoi: "Proposition de jeu, absente du livre : au niveau 6, la réduction des pertes atteint son plancher.",
+  },
+  {
+    ref: "regle:troopXpPerLevel",
+    nature: "regle",
+    quoi: "Un bataillon quitte le niveau 1 avec 20 points d'expérience, puis 45, 75, 110 et 150 (avec `troopXpRise`).",
+    pourquoi: "Proposition de jeu, absente du livre : des paliers plus bas que ceux d'un héros, pour qu'un bataillon emmené partout devienne un héros vers le chapitre 5 ou 6, et un deuxième vers la fin.",
+  },
+  {
+    ref: "regle:troopXpRise",
+    nature: "regle",
+    quoi: "Chaque niveau d'un bataillon creuse de 5 points l'écart avec le suivant.",
+    pourquoi: "Proposition de jeu, absente du livre : les derniers niveaux d'un bataillon se méritent.",
+  },
+  {
+    ref: "regle:troopHeroLevel",
+    nature: "regle",
+    quoi: "Au niveau 6, un bataillon peut devenir un héros : son dernier survivant. Le bataillon disparaît ; son bonus reste.",
+    pourquoi: "Demande du créateur, et idée de ses notes : une troupe au niveau 6 devient un héros, tiré au hasard. Le jeu en compte deux par type de bataillon, chacun unique.",
+  },
+  {
+    ref: "regle:veteranMinLevel",
+    nature: "regle",
+    quoi: "Un vétéran arrive au niveau 4 au moins, ou un niveau sous le meilleur héros de l'équipe.",
+    pourquoi: "Proposition de jeu, absente du livre : le survivant d'une troupe aguerrie n'est pas une recrue.",
+  },
+  {
+    ref: "regle:veteranLegacy",
+    nature: "regle",
+    quoi: "Un vétéran garde 3 points dans la caractéristique que son bataillon a le plus servie.",
+    pourquoi: "Demande du créateur : le héros hérite de l'histoire de son bataillon.",
   },
   {
     ref: "regle:troopLossOnSuccess",
@@ -826,7 +1418,7 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "heros:pierre",
     nature: "ecart",
-    quoi: "Ses quatre caractéristiques (spécialiste de la Force) et leur croissance, 30 points de vie, ses quatre capacités.",
+    quoi: "Ses quatre caractéristiques (spécialiste de la Force) et leur croissance, 30 points de vie, ses quatre capacités ; et, selon ses serments, l'une de ses trois voies.",
     pourquoi: "Le livre ne chiffre rien. Les capacités sont consignées à part (capacite:…) ; les noms de celles des niveaux 3, 5 et 7 viennent des notes de l'auteur.",
   },
   {
@@ -928,37 +1520,37 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "mission:bandits_ravin",
     nature: "ecart",
-    quoi: "Mission secondaire répétable, ouverte à tous les héros ; il donne l'« Armure de cuir » (ou le « Sifflet en os » si on l'encercle), une seule fois. Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « En grand nombre » ; décor « Le ravin ». Trois approches : de front (Force), de nuit (Agilité, plus sûre et plus longue), en encerclant le camp (Meneur).",
+    quoi: "Mission secondaire répétable, ouverte à tous les héros ; il donne l'« Armure de cuir » (ou le « Sifflet en os » si on l'encercle), une seule fois. Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « En grand nombre » ; décor « Le ravin ». Trois approches : de front (Force), de nuit (Agilité, plus sûre et plus longue), en encerclant le camp (Meneur). La phrase d'échec est inventée.",
     pourquoi: "Dans le livre (p. 10), Pierre met le camp en déroute en chemin, une seule fois. L'armure de cuir n'a pas de source dans le livre : la donner ici est une décision de jeu du Jalon 1, pour que cet objet du Jalon 0 soit enfin obtenable. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre. Le livre ne raconte que l'attaque de nuit ; il y a d'autres camps, donc la mission se refait.",
   },
   {
     ref: "mission:golems_de_sable",
     nature: "ecart",
-    quoi: "Mission secondaire répétable, ouverte à tous les héros, avec une issue (réussite ou échec) ; il donne la « Dent de golem ». Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » ; décor « Les sables ». Deux approches : frapper d'abord (Force), ou vider les gourdes (Agilité, plus longue et plus sûre).",
+    quoi: "Mission secondaire répétable, ouverte à tous les héros, avec une issue (réussite ou échec) ; il donne la « Dent de golem ». Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » ; décor « Les sables ». Deux approches : frapper d'abord (Force), ou vider les gourdes (Agilité, plus longue et plus sûre). La phrase d'échec est inventée.",
     pourquoi: "Dans le livre (p. 16-17), c'est une scène du Prince, vécue une fois, et le chapitre s'arrête quand un second golem arrive : l'issue n'est pas écrite. Le livre dit aussi que les golems se lèvent « suite à la pluie » et sortent quand elle cesse : le texte du jeu garde cet ordre. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre. Que l'eau ramollisse les golems vient du livre ; en faire un choix est une règle de jeu.",
   },
   {
     ref: "mission:troll_montagne",
     nature: "ecart",
-    quoi: "Mission secondaire unique, ouverte à tous les héros ; il donne le « Totem de tempête » (voir l'entrée de cet objet). Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » et « En montagne » ; décor « Les ruines ».",
+    quoi: "Mission secondaire unique, ouverte à tous les héros ; il donne le « Totem de tempête » (voir l'entrée de cet objet). Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Solides » et « En montagne » ; décor « Les ruines ». Trois approches : cogner (Force), tendre un filet (Agilité), chanter une berceuse (Magie). Les phrases de fin, réussite et échec, sont inventées.",
     pourquoi: "Dans le livre (p. 11), la rencontre avec le troll n'arrive qu'à Pierre, une seule fois, et le livre ne prête aucun butin au troll : Pierre le renvoie à ses rêves, puis relève les ruines. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:assassins_secte",
     nature: "ecart",
-    quoi: "L'affrontement est situé à Lunasplendida ; mission secondaire unique, ouverte à tous les héros ; il donne le « Poignard à fiole » ; le texte dit « la secte », et « la guilde des assassins ». Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Furtifs » ; décor « La ville ».",
+    quoi: "L'affrontement est situé à Lunasplendida ; mission secondaire unique, ouverte à tous les héros ; il donne le « Poignard à fiole » ; le texte dit « la secte », et « la guilde des assassins ». Une équipe de 2 héros, 2 bataillons et 2 consommables au plus ; affrontement « Furtifs » ; décor « La ville ». Les phrases de fin, réussite et échec, sont inventées.",
     pourquoi: "Le livre dit qu'à la capitale la Chamane cherche à comprendre les assassins de la secte lancés à sa poursuite, sans secours de la guilde (p. 10), et que leur troupe se fait battre plus tard, sans dire où (p. 18). Le lieu de l'affrontement est donc déduit ; il n'est pas à Obscuraluna, qui est la ville de la guilde et non de la secte. Le mot « la secte » est celui de la p. 10, pour l'organisation que le jeu appelle ailleurs « le culte » (voir l'entrée mission:ogres_points_eau, où la question est posée à l'auteur) ; « la guilde » est celle des assassins, qui gouverne Obscuraluna (p. 10). Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:culte_ombres",
     nature: "ecart",
-    quoi: "Mission secondaire unique, ouverte à tous les héros ; il donne la « Fiole de poison ». Une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « En grand nombre » et « Furtifs » ; décor « La clairière ». Intervenir demande la Force ; observer demande l'Agilité, et prend plus de temps.",
+    quoi: "Mission secondaire unique, ouverte à tous les héros ; il donne la « Fiole de poison ». Une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « En grand nombre » et « Furtifs » ; décor « La clairière ». Intervenir demande la Force ; observer demande l'Agilité, et prend plus de temps. Les phrases de fin, réussite et échec, sont inventées.",
     pourquoi: "Dans le livre (p. 20), la scène n'est vécue qu'une fois, par un seul personnage qui choisit d'observer ; la fiole de poison vient de l'équipement du Prince et des assassins (p. 2), pas de ce rituel. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:ogres_points_eau",
     nature: "ecart",
-    quoi: "Mission secondaire unique (niveau 7, après le chapitre 7), avec une approche inventée ; les ogres y sont les survivants d'Eleniusos, en fuite ; il donne la « Relique du culte » ; le texte dit « le culte », sans complément. Une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « Solides » et « En grand nombre » ; décor « Le point d'eau ».",
+    quoi: "Mission secondaire unique (niveau 7, après le chapitre 7), avec une approche inventée ; les ogres y sont les survivants d'Eleniusos, en fuite ; il donne la « Relique du culte » ; le texte dit « le culte », sans complément. Une équipe de 3 héros, 3 bataillons et 2 consommables au plus ; affrontement « Solides » et « En grand nombre » ; décor « Le point d'eau ». Les phrases de fin, réussite et échec, sont inventées.",
     pourquoi: "Dans le livre (p. 21-23), c'est un épisode unique de Pierre et de l'inconnue, qui s'achève aux ruines d'Eleniusos : la mission raconte une suite inventée (des survivants fuient de mare en mare), pour laisser la scène des ruines à l'histoire de Pierre. Le livre écrit ici « culte des nuits » (p. 22) et ailleurs « culte des ombres » (p. 19), « assassins du culte » (p. 13) ou « la secte » (p. 10), pour la même organisation. Le jeu dit « le culte » (ogres, relique, « sectateurs » du rituel) et « la secte » (assassins, comme à la p. 10), jamais « culte des nuits », pour ne pas le confondre avec la déesse de la nuit. À trancher par l'auteur : un seul mot dans tout le jeu, ou les deux. Les emplacements de l'équipe, les caractéristiques de l'affrontement et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
@@ -970,49 +1562,49 @@ export const INVENTED: InventedEntry[] = [
   {
     ref: "mission:pierre_02_montagnes",
     nature: "ecart",
-    quoi: "Chapitre 2. La glissade rattrapée par une rafale, l'étape au premier village racontée comme une scène, et le texte d'échec (un sentier effondré).",
+    quoi: "Chapitre 2. La glissade rattrapée par une rafale, l'étape au premier village racontée comme une scène, et le texte d'échec (un sentier effondré). Deux approches : grimper tout droit (Agilité) ou planter des pitons (Force). Il finit par un serment (serment:pierre_vent).",
     pourquoi: "Le livre (p. 7-9) dit seulement que le pouvoir de Pierre se réveille dans les montagnes sans qu'il le remarque, puis que la tempête se calme au premier village : la glissade est inventée pour le montrer. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_03_butin",
     nature: "ecart",
-    quoi: "Chapitre 3, ouvert par la réussite de la mission « Le camp des gnolls ». Le retour au village devient une mission, avec ses gains en pièces et un texte d'échec (la sangle qui casse) ; le passage à Obscuraluna suit aussitôt.",
+    quoi: "Chapitre 3, ouvert par la réussite de la mission « Le camp des gnolls ». Le retour au village devient une mission, avec ses gains en pièces et un texte d'échec (la sangle qui casse) ; le passage à Obscuraluna suit aussitôt. Deux approches et une par voie, une place de bataillon, et des textes qui changent selon la voie de Pierre.",
     pourquoi: "Dans le livre (p. 10), la bataille et le butin rendu tiennent en quelques lignes ; le jeu laisse la bataille à la mission. Pierre y reçoit de l'argent, que le jeu compte en or. La rencontre du nécromancien, située entre les deux, est renvoyée à une chronique. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_04_rustakuchek",
     nature: "ecart",
-    quoi: "Chapitre 4, ouvert par la réussite de la mission « Le troll des ruines » ; il ouvre la mission « Un millier d'autels ». Le troll s'y est rendormi ; le compte « neuf cent quatre-vingt-dix-neuf » ; le texte d'échec.",
+    quoi: "Chapitre 4, ouvert par la réussite de la mission « Le troll des ruines » ; il ouvre la mission « Un millier d'autels ». Le troll s'y est rendormi ; le compte « neuf cent quatre-vingt-dix-neuf » ; le texte d'échec. Deux approches et une par voie, une place de bataillon, des textes qui changent selon la voie de Pierre, et un serment (serment:pierre_autel).",
     pourquoi: "Dans le livre (p. 11), la rencontre du troll et la réparation du temple forment une seule scène ; le jeu en fait une mission secondaire puis un chapitre, d'où un troll qui se réveille une seconde fois. Le livre ne dit pas que cet autel est le premier des mille : c'est la ligne « Autels relevés » du jeu qui commence là. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_05_batisseur",
     nature: "ecart",
-    quoi: "Chapitre 5, ouvert par une réussite de la mission « Un millier d'autels ». Le joueur peut refuser (« Ne pas faire cette mission ») sans rien perdre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte d'échec. La bénédiction n'est plus un gain automatique : à la fin, le joueur choisit entre elle et la compagnie du Champion.",
+    quoi: "Chapitre 5, ouvert par une réussite de la mission « Un millier d'autels ». Le joueur peut refuser (« Ne pas faire cette mission ») sans rien perdre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte d'échec. La bénédiction n'est plus un gain automatique : à la fin, le joueur choisit entre elle et la compagnie du Champion. Deux approches et une par voie ; l'introduction et la fin changent selon la voie de Pierre : il fait tomber le mur, il appelle l'orage, ou il entre avec toute une rue.",
     pourquoi: "Dans le livre (p. 12), Pierre accepte, et ce sont les tribuns de la nuit qui se battent avec lui. Le refus est une règle de jeu demandée pour toutes les propositions. Le nom de la déesse de la nuit, provisoire dans le livre, n'est jamais écrit : le jeu garde cette périphrase, et dit « les prêtres de la lune » et « le champion ». Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre. Le choix final est consigné à part (rencontre:champion_nuit).",
   },
   {
     ref: "mission:pierre_06_grolls",
     nature: "ecart",
-    quoi: "Chapitre 6, placé entre le temple de la nuit et les ruines d'Eleniusos. Pierre y attend la pluie ; le texte d'échec.",
+    quoi: "Chapitre 6, placé entre le temple de la nuit et les ruines d'Eleniusos. Deux approches (la montagne, ou attendre la pluie) et une par voie ; une place de bataillon ; l'introduction et la fin changent selon la voie de Pierre. Il finit par un serment (serment:pierre_foudre) : le temple est donc encore en chantier. Le texte d'échec.",
     pourquoi: "Dans le livre, l'épisode est raconté bien plus loin (p. 53-54), sans date : sa place dans l'arc est un choix du jeu, à valider par l'auteur. Le livre précise que l'odorat des grolls ne les sert que par temps sec ; le jeu en tire l'idée d'attendre la pluie. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:pierre_07_eleniusos",
     nature: "ecart",
-    quoi: "Chapitre 7, dernier de l'arc. Le choix « Sauter dans le tas » (Force, plus rapide) ou « S'occuper des tireurs » (Agilité, plus long et moins difficile), sans récompense propre ; un second héros et des bataillons peuvent accompagner Pierre ; le texte de réussite du premier choix et le texte d'échec.",
+    quoi: "Chapitre 7, dernier de l'arc. Le choix « Sauter dans le tas » (Force, plus rapide), « S'occuper des tireurs » (Agilité, plus long et moins difficile), ou une approche propre à la voie de Pierre ; un second héros et des bataillons peuvent l'accompagner. Trois autres fins selon sa voie : il casse tout et perd la moitié des réponses ; il use de la foudre, et l'inconnue y reconnaît la sienne ; ou tous ceux qu'il a aidés viennent, et les ogres parlent. Le texte d'échec.",
     pourquoi: "Dans le livre (p. 21-23), c'est l'inconnue qui saute dans la mêlée et Pierre qui s'occupe des tireurs : l'autre option est inventée. Pierre et elle y sont seuls. Le jeu ne dit rien de plus sur l'inconnue, dont l'identité est réservée à la suite. Finir l'arc sur cette scène est un choix du jeu, à valider par l'auteur. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:mille_autels",
     nature: "ecart",
-    quoi: "Mission secondaire réservée à Pierre et répétable, ouverte par le chapitre « L'autel de RustaKuchek » ; il ne donne aucun objet. Une équipe de 1 héros, sans bataillon, et 1 consommable au plus ; décor « Le temple sous l'orage ».",
+    quoi: "Mission secondaire réservée à Pierre et répétable, ouverte par le chapitre « L'autel de RustaKuchek » ; il ne donne aucun objet. Une équipe de 1 héros, sans bataillon, et 1 consommable au plus ; décor « Le temple sous l'orage ». Deux approches (un gros autel, un petit bien taillé) et une par voie de Pierre. La phrase d'échec est inventée.",
     pourquoi: "Dans le livre, Pierre promet mille autels (p. 7) et relève d'anciens temples à la lisière des villages (p. 11) : le jeu en fait une mission qu'on peut refaire. Elle se passe toujours à RustaKuchek, faute d'autre village nommé par le livre. Les emplacements de l'équipe, les caractéristiques, le niveau, la difficulté, les gains et le décor sont des propositions de jeu, absentes du livre.",
   },
   {
     ref: "mission:gnoll_grands_yeux",
     nature: "ecart",
-    quoi: "Le gnoll aux yeux tout ronds a survécu, suit Pierre et vole des jambons ; mission secondaire unique de niveau 5, avec une rencontre.",
+    quoi: "Le gnoll aux yeux tout ronds a survécu, suit Pierre et vole des jambons ; mission secondaire unique de niveau 5, avec une rencontre. La phrase d'échec est inventée.",
     pourquoi: "Dans le livre (p. 10), Pierre pousse ce gnoll dans le ravin et on ne le revoit pas. Sa survie, son vol et les approches (lui courir après, ou construire un piège) sont des propositions de jeu.",
   },
 

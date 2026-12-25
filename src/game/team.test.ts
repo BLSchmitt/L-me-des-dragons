@@ -272,7 +272,7 @@ describe("puissance d'équipe et capacités", () => {
       "troop:t2",
     ]);
     const hero = team.lines[1];
-    expect(hero.kind === "hero" && hero.detail).toEqual({ stat: "force", base: 10, level: 0, equipment: 2, gift: 0, total: 12 });
+    expect(hero.kind === "hero" && hero.detail).toEqual({ stat: "force", base: 10, level: 0, equipment: 2, gift: 0, path: 0, total: 12 });
   });
 
   it("abilityBonus : tous les types d'effet, sur les données seules", () => {
@@ -477,7 +477,7 @@ describe("bataillons en mission", () => {
     expect(result.troops).toEqual([
       { troopId: "t1", typeId: "tr_a", xpGained: 7, levelBefore: 1, xpBefore: 0, levelAfter: 1, xpAfter: 7, countBefore: 8, losses: 2, countAfter: 6, disbanded: false },
     ]);
-    expect(state.troops).toEqual([{ id: "t1", typeId: "tr_a", count: 6, level: 1, xp: 7 }]);
+    expect(state.troops).toEqual([{ id: "t1", typeId: "tr_a", count: 6, level: 1, xp: 7, deeds: { force: 1 } }]); // il se souvient de la réussite
     expect(isTroopBusy(state, "t1")).toBe(false);
     expect(result.xpGained).toBe(30); // les bataillons ne prennent rien sur la part des héros
   });
@@ -498,10 +498,10 @@ describe("bataillons en mission", () => {
   it("un bataillon expérimenté perd moins ; les pertes se calculent sur le niveau qu'il avait en mission", () => {
     const veteran = play(camp([troop("t1", { level: 2 })]), { heroIds: ["h_a"], troopIds: ["t1"] }, false);
     expect(veteran.result.troops[0]).toMatchObject({ losses: 3, countAfter: 5 });
-    // 45 XP + 7 = niveau 2 À LA COLLECTE : les pertes restent celles d'un niveau 1
-    const promoted = play(camp([troop("t1", { xp: 45 })]), { heroIds: ["h_a"], troopIds: ["t1"] });
-    expect(promoted.result.troops[0]).toMatchObject({ levelBefore: 1, xpBefore: 45, levelAfter: 2, xpAfter: 2, losses: 2, countAfter: 6 });
-    expect(promoted.state.troops[0]).toEqual({ id: "t1", typeId: "tr_a", count: 6, level: 2, xp: 2 });
+    // 35 XP + 7 = niveau 2 À LA COLLECTE : les pertes restent celles d'un niveau 1
+    const promoted = play(camp([troop("t1", { xp: 35 })]), { heroIds: ["h_a"], troopIds: ["t1"] });
+    expect(promoted.result.troops[0]).toMatchObject({ levelBefore: 1, xpBefore: 35, levelAfter: 2, xpAfter: 2, losses: 2, countAfter: 6 });
+    expect(promoted.state.troops[0]).toEqual({ id: "t1", typeId: "tr_a", count: 6, level: 2, xp: 2, deeds: { force: 1 } });
   });
 
   it("effectif tombé à 0 : le bataillon est dissous et retiré de l'état, les autres restent", () => {

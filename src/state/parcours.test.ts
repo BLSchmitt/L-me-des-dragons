@@ -7,14 +7,16 @@
 // Un « redémarrage » = un nouveau store sur le même stockage (même téléphone, mémoire neuve).
 import { content } from "../data";
 import {
+  approachHpFactor,
   checkInvariants,
   checkStart,
   effectiveMission,
   eligibleHeroes,
-  failureHpLoss,
+  heroHpLoss,
   heroReadyAt,
   heroStatus,
   isHeroBusy,
+  minHpToStart,
   missionDurationMs,
   missionStatus,
   newGame,
@@ -38,7 +40,10 @@ const ITEM = PLAYED.itemReward!;
 const { gold: START_GOLD, inventory: START_ITEMS } = newGame(content);
 const PIERRE = newGame(content).heroes[HERO];
 const FAILURE_XP = Math.floor(XP / content.rules.failureXpDivisor);
-const LOSS = failureHpLoss(content, HERO);
+/** Points de vie perdus de nuit : à une réussite, à un échec. */
+const [SCRATCH, LOSS] = [true, false].map((success) => heroHpLoss(content, HERO, success, approachHpFactor(content.missions[MISSION], OPTION)));
+/** Nombre d'échecs de suite, de nuit, avant d'être trop blessé pour repartir. */
+const FAILURES = Math.floor((PIERRE.hp - minHpToStart(content, HERO)) / LOSS) + 1;
 
 function phone(rngValue = 0) {
   const data = new Map<string, string>();
@@ -156,7 +161,7 @@ describe("parcours officiel de bout en bout (contenu réel, store pur)", () => {
     });
     expect(result?.unlocked.chronicleIds).toContain(content.missions[MISSION].locationId);
     const after = store.getState();
-    expect(after.heroes[HERO]).toMatchObject({ level: 1, xp: XP, hp: PIERRE.hp, hpAt: T0 + DURATION + 1_000 });
+    expect(after.heroes[HERO]).toMatchObject({ level: 1, xp: XP, hp: PIERRE.hp - SCRATCH, hpAt: T0 + DURATION }); // blessé à son retour, pas à l'ouverture du coffre
     expect(after.gold).toBe(START_GOLD + GOLD);
     // L'objet est dans l'inventaire commun, pas encore équipé (c'est au joueur de le faire).
     expect(after.inventory).toEqual({ ...START_ITEMS, [ITEM]: 1 });
@@ -274,16 +279,16 @@ describe("parcours officiel de bout en bout (contenu réel, store pur)", () => {
     expect(checkStart(content, second.store.getState(), MISSION, HERO, OPTION, t.clock.now)).toBeNull();
   });
 
-  it("deux échecs de suite : Pierre est blessé, il se repose, même jeu fermé, puis il repart", async () => {
+  it("des échecs de suite : Pierre est blessé, il se repose, même jeu fermé, puis il repart", async () => {
     const t = phone(0.99);
     const first = await t.boot();
-    for (const _round of [1, 2]) {
+    for (let round = 1; round <= FAILURES; round += 1) {
       const instance = launchOfficial(first.store);
       t.clock.now = instance.endTime;
       expect(first.store.collectMission(instance.id)).toMatchObject({ success: false });
     }
     const hurtAt = t.clock.now;
-    expect(first.store.getState().heroes[HERO]).toMatchObject({ hp: PIERRE.hp - 2 * LOSS, hpAt: hurtAt }); // sans récupération en route
+    expect(first.store.getState().heroes[HERO]).toMatchObject({ hp: PIERRE.hp - FAILURES * LOSS, hpAt: hurtAt }); // sans récupération en route
     expect(first.store.launchMission(MISSION, HERO, OPTION)).toEqual({ ok: false, error: "hero_wounded" });
     expect(eligibleHeroes(content, first.store.getState(), MISSION, hurtAt)).toEqual([]);
     await first.store.flush();
