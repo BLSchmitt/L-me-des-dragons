@@ -1,7 +1,8 @@
 // Onglet Héros, en maître-détail : les jetons de l'équipe à gauche (toujours visibles), la fiche du héros
 // choisi à droite, l'inventaire commun en bas (volet « Équipement »). On change de héros d'un appui, sans
-// navigation. Seuls les héros de l'équipe sont montrés ; à partir de six, leurs jetons se resserrent.
-import React, { useState } from "react";
+// navigation. Seuls les héros de l'équipe sont montrés, ceux qui peuvent agir d'abord. À partir de cinq, les
+// jetons perdent leurs mots : le cadre dit la vie, une pastille dit le reste, et la colonne défile.
+import React, { useEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Vibration, View } from "react-native";
 
@@ -9,28 +10,29 @@ import { AppHeader, AppText, DragBoard, HeroAvatar, HpBar, ScreenFrame } from ".
 import type { ScreenScrollRef } from "../components";
 import { content } from "../data";
 import { lookup } from "../game/engine";
-import type { HeroDef, HeroId } from "../game/engine";
+import type { HeroDef, HeroId, OathId } from "../game/engine";
 import { useNavActions } from "../nav";
 import { playSound, soundForHero } from "../services/gameSound";
 import { collectMission, useGame, useNow } from "../state/store";
 import { border, color, heroPalette, size, space } from "../theme";
 import { CONDITION_COLOR, HeroBag, HeroPanel } from "./HeroPanel";
 import type { HeroPane } from "./HeroPanel";
-import { heroConditionView } from "./campView";
+import { heroConditionView, teamOrder } from "./campView";
 import { shortName } from "./teamView";
 
-/** Au-delà, les jetons perdent leur nom : dix héros tiennent alors dans la colonne sans défiler. */
-const ROOMY_MAX = 5;
+/** Au-delà, les jetons perdent leur nom et leur état écrit : sept héros se voient d'un coup, sur quatorze au plus. */
+const ROOMY_MAX = 4;
+const TOKEN_COMPACT = 68;
 
 interface HeroTokenProps {
   def: HeroDef;
   selected: boolean;
-  /** Jeton resserré : emblème (pastille horloge ou coche) et points de vie seulement. */
+  /** Jeton resserré : portrait, pastille (horloge, coche, cœur) et points de vie seulement. */
   compact: boolean;
   onSelect: (heroId: HeroId) => void;
 }
 
-/** Un jeton de la colonne : emblème, nom, points de vie, état. Bat chaque seconde (décompte, récupération). */
+/** Un jeton de la colonne : portrait, nom, points de vie, état. Bat chaque seconde (décompte, récupération). */
 function HeroToken({ def, selected, compact, onSelect }: HeroTokenProps): React.JSX.Element {
   const now = useNow();
   const view = heroConditionView(content, useGame(), def.id, now);
@@ -47,9 +49,10 @@ function HeroToken({ def, selected, compact, onSelect }: HeroTokenProps): React.
       <HeroAvatar
         heroId={def.id}
         name={def.name}
-        size={compact ? 40 : 44}
+        size={compact ? 48 : 56}
         busy={view.condition === "in_mission"}
         checked={view.condition === "returned"}
+        care={view.condition === "wounded" || view.condition === "healing" ? view.condition : undefined}
         decorative
       />
       {!compact && (
@@ -76,17 +79,38 @@ export interface HeroSplitProps {
   heroId: HeroId;
   onSelect: (heroId: HeroId) => void;
   onCollect: (instanceId: string) => void;
+  onOath: (oathId: OathId) => void;
+  /** Volet ouvert en arrivant (défaut : l'équipement). */
+  firstPane?: HeroPane;
   /** Accès au défilement de la fiche. */
   scrollRef?: Ref<ScreenScrollRef>;
 }
 
 /** Colonne de jetons, fiche à deux volets, inventaire commun : le corps commun de l'onglet Héros et de la route `heroDetail`. */
-export function HeroSplit({ heroId, onSelect, onCollect, scrollRef }: HeroSplitProps): React.JSX.Element | null {
+export function HeroSplit({ heroId, onSelect, onCollect, onOath, firstPane = "gear", scrollRef }: HeroSplitProps): React.JSX.Element | null {
   const game = useGame();
-  const [pane, setPane] = useState<HeroPane>("gear");
+  const [pane, setPane] = useState<HeroPane>(firstPane);
+  const openOath = (oathId: OathId): void => {
+    playSound("page");
+    onOath(oathId);
+  };
   const def = lookup(content.heroes, heroId);
   const hero = lookup(game.heroes, heroId);
-  const team = Object.keys(game.heroes).flatMap((id) => lookup(content.heroes, id) ?? []);
+  // L'ordre se décide en arrivant, puis ne bouge plus : un portrait ne se dérobe pas sous le doigt.
+  const members = Object.keys(game.heroes).sort().join(" ");
+  const [ranking, setRanking] = useState(() => ({ members, ids: teamOrder(content, game, Date.now()) }));
+  if (ranking.members !== members) setRanking({ members, ids: teamOrder(content, game, Date.now()) });
+  const team = ranking.ids.flatMap((id) => lookup(content.heroes, id) ?? []);
+  const compact = team.length > ROOMY_MAX;
+  // Ouverte sur un héros du bas de la colonne (Accueil, révélation) : son portrait est déjà en vue.
+  const rail = useRef<ScreenScrollRef>(null);
+  const place = team.findIndex((other) => other.id === heroId);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !compact || place < 0) return;
+    opened.current = true;
+    rail.current?.scrollTo({ y: Math.max(0, (place - 2) * TOKEN_COMPACT), animated: false });
+  }, [compact, place]);
   const select = (id: HeroId): void => {
     playSound(soundForHero(id));
     if (id !== heroId) onSelect(id);
@@ -95,10 +119,10 @@ export function HeroSplit({ heroId, onSelect, onCollect, scrollRef }: HeroSplitP
   return (
     <DragBoard onDragStart={() => Platform.OS === "android" && Vibration.vibrate(12)}>
       <View style={styles.split}>
-        <ScrollView style={styles.rail} contentContainerStyle={styles.railContent} showsVerticalScrollIndicator={false}>
+        <ScrollView ref={rail} style={styles.rail} contentContainerStyle={styles.railContent} showsVerticalScrollIndicator={false}>
           <View accessibilityRole="tablist" accessibilityLabel="Tes héros">
             {team.map((other) => (
-              <HeroToken key={other.id} def={other} selected={other.id === heroId} compact={team.length > ROOMY_MAX} onSelect={select} />
+              <HeroToken key={other.id} def={other} selected={other.id === heroId} compact={compact} onSelect={select} />
             ))}
           </View>
         </ScrollView>
@@ -110,7 +134,7 @@ export function HeroSplit({ heroId, onSelect, onCollect, scrollRef }: HeroSplitP
           contentContainerStyle={styles.panelContent}
           showsVerticalScrollIndicator={false}
         >
-          <HeroPanel def={def} hero={hero} pane={pane} onPane={setPane} onCollect={onCollect} />
+          <HeroPanel def={def} hero={hero} pane={pane} onPane={setPane} onCollect={onCollect} onOath={openOath} />
         </ScrollView>
       </View>
       {pane === "gear" && <HeroBag key={`bag-${heroId}`} heroId={heroId} />}
@@ -149,7 +173,7 @@ export function HeroesScreen({ scrollRef }: HeroesScreenProps): React.JSX.Elemen
       bottomInset={false}
       header={<AppHeader large title="Héros" />}
     >
-      <HeroSplit heroId={heroId} onSelect={select} onCollect={collect} scrollRef={scrollRef} />
+      <HeroSplit heroId={heroId} onSelect={select} onCollect={collect} onOath={(oathId) => push({ name: "oath", oathId })} scrollRef={scrollRef} />
     </ScreenFrame>
   );
 }
@@ -169,9 +193,9 @@ const styles = StyleSheet.create({
     gap: space.s4,
     overflow: "hidden",
   },
-  tokenCompact: { minHeight: 0, paddingVertical: space.s4 },
+  tokenCompact: { height: TOKEN_COMPACT, minHeight: 0, paddingVertical: space.s4 },
   tokenSelected: { backgroundColor: color.ink700 },
   marker: { position: "absolute", left: 0, top: 0, bottom: 0, width: 3 },
   panel: { flex: 1 },
-  panelContent: { padding: space.s12, paddingBottom: space.s24 },
+  panelContent: { paddingHorizontal: space.s12, paddingVertical: space.s8 },
 });

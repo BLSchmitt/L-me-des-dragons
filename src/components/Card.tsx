@@ -6,11 +6,12 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { border, color, radius, space } from "../theme";
 
 /**
- * `default`   : carte ordinaire.
- * `highlight` : mise en avant (« À récupérer ») — fond teinté laiton, bordure laiton.
+ * Une carte est légèrement translucide : le décor de l'écran se devine derrière.
+ * `default`   : carte ordinaire, deux coins de laiton.
+ * `highlight` : mise en avant (« À récupérer ») — fond teinté laiton, bordure laiton, quatre coins.
  * `story`     : histoire — filet cuivre à gauche.
- * `plate`     : plaque rivetée (identité d'un héros, résultat).
- * `locked`    : contenu verrouillé — carte en creux ; les textes enfants sont à mettre en `parch500`.
+ * `plate`     : plaque vissée (identité d'un héros, résultat).
+ * `locked`    : contenu verrouillé — carte en creux, sans ornement ; les textes enfants sont à mettre en `parch500`.
  */
 export type CardVariant = "default" | "highlight" | "story" | "plate" | "locked";
 
@@ -27,16 +28,40 @@ export interface CardProps {
   testID?: string;
 }
 
-const RIVET = 6;
-const RIVET_INSET = 8;
+/** Branche d'une équerre, et son arrondi : celui de la carte, moins sa bordure. */
+const CORNER = 14;
+const CORNER_ROUND = radius.card - border.thin;
 
-function Rivets(): React.JSX.Element {
+const SCREW = 8;
+const SCREW_INSET = 7;
+/** Chaque vis s'est arrêtée où elle a voulu. */
+const SCREWS = [
+  { top: SCREW_INSET, left: SCREW_INSET, transform: [{ rotate: "28deg" }] },
+  { top: SCREW_INSET, right: SCREW_INSET, transform: [{ rotate: "-52deg" }] },
+  { bottom: SCREW_INSET, left: SCREW_INSET, transform: [{ rotate: "81deg" }] },
+  { bottom: SCREW_INSET, right: SCREW_INSET, transform: [{ rotate: "-14deg" }] },
+] satisfies ViewStyle[];
+
+function Screws(): React.JSX.Element {
   return (
     <>
-      <View pointerEvents="none" style={[styles.rivet, { top: RIVET_INSET, left: RIVET_INSET }]} />
-      <View pointerEvents="none" style={[styles.rivet, { top: RIVET_INSET, right: RIVET_INSET }]} />
-      <View pointerEvents="none" style={[styles.rivet, { bottom: RIVET_INSET, left: RIVET_INSET }]} />
-      <View pointerEvents="none" style={[styles.rivet, { bottom: RIVET_INSET, right: RIVET_INSET }]} />
+      {SCREWS.map((place, i) => (
+        <View key={i} style={[styles.screw, place]}>
+          <View style={styles.slot} />
+        </View>
+      ))}
+    </>
+  );
+}
+
+/** Équerres de laiton, au ras de la bordure : deux en diagonale, ou les quatre. */
+function Corners({ all }: { all: boolean }): React.JSX.Element {
+  return (
+    <>
+      <View style={[styles.corner, styles.topLeft]} />
+      <View style={[styles.corner, styles.bottomRight]} />
+      {all && <View style={[styles.corner, styles.topRight]} />}
+      {all && <View style={[styles.corner, styles.bottomLeft]} />}
     </>
   );
 }
@@ -55,7 +80,8 @@ export function Card({
   const decorations = (
     <>
       {variant === "story" && <View pointerEvents="none" style={styles.storyRule} />}
-      {variant === "plate" && <Rivets />}
+      {variant === "plate" && <Screws />}
+      {(variant === "default" || variant === "highlight") && <Corners all={variant === "highlight"} />}
     </>
   );
 
@@ -94,7 +120,7 @@ export function Card({
 
 const styles = StyleSheet.create({
   base: {
-    backgroundColor: color.ink800,
+    backgroundColor: color.card,
     borderColor: color.ink600,
     borderWidth: border.thin,
     borderRadius: radius.card,
@@ -111,7 +137,7 @@ const styles = StyleSheet.create({
     borderColor: color.brass700,
   },
   locked: {
-    backgroundColor: color.ink900,
+    backgroundColor: color.cardSunk,
   },
   storyRule: {
     position: "absolute",
@@ -123,13 +149,21 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 2,
     backgroundColor: color.copper500,
   },
-  rivet: {
+  screw: {
     position: "absolute",
-    width: RIVET,
-    height: RIVET,
-    borderRadius: RIVET / 2,
+    width: SCREW,
+    height: SCREW,
+    borderRadius: SCREW / 2,
     backgroundColor: color.brass700,
+    justifyContent: "center",
+    pointerEvents: "none",
   },
+  slot: { height: 1.5, marginHorizontal: 1, backgroundColor: color.ink900, opacity: 0.7 },
+  corner: { position: "absolute", width: CORNER, height: CORNER, borderColor: color.brass700, pointerEvents: "none" },
+  topLeft: { top: 0, left: 0, borderTopWidth: border.thick, borderLeftWidth: border.thick, borderTopLeftRadius: CORNER_ROUND },
+  topRight: { top: 0, right: 0, borderTopWidth: border.thick, borderRightWidth: border.thick, borderTopRightRadius: CORNER_ROUND },
+  bottomLeft: { bottom: 0, left: 0, borderBottomWidth: border.thick, borderLeftWidth: border.thick, borderBottomLeftRadius: CORNER_ROUND },
+  bottomRight: { bottom: 0, right: 0, borderBottomWidth: border.thick, borderRightWidth: border.thick, borderBottomRightRadius: CORNER_ROUND },
 });
 
 const VARIANT_STYLE: Record<CardVariant, StyleProp<ViewStyle>> = {

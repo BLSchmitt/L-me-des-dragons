@@ -17,7 +17,8 @@ export type Tab = "home" | "heroes" | "camp" | "missions" | "story";
 /** Onglets dans l'ordre d'affichage. */
 export const TABS: readonly Tab[] = ["home", "heroes", "camp", "missions", "story"];
 
-export type HeroDetailRoute = { name: "heroDetail"; heroId: string };
+/** `pane` : volet ouvert en arrivant (absent : l'équipement). Au retour d'un serment, on retrouve la marque de voie. */
+export type HeroDetailRoute = { name: "heroDetail"; heroId: string; pane?: "growth" };
 
 /** Contrat ou chapitre, selon la mission. */
 export type MissionDetailRoute = { name: "missionDetail"; missionId: string };
@@ -39,7 +40,21 @@ export type SettingsRoute = { name: "settings" };
 /** Rencontre d'un compagnon : le joueur choisit, une fois pour toutes. */
 export type EncounterRoute = { name: "encounter"; heroId: string };
 
-export type Route = HeroDetailRoute | MissionDetailRoute | ResultRoute | ReaderRoute | SettingsRoute | EncounterRoute;
+/** Serment d'un héros principal : un récit à lire, puis un choix définitif. */
+export type OathRoute = { name: "oath"; oathId: string };
+
+/** Galerie des illustrations (Réglages, développement) : voir et choisir les paquets. */
+export type GalleryRoute = { name: "gallery" };
+
+export type Route =
+  | HeroDetailRoute
+  | MissionDetailRoute
+  | ResultRoute
+  | ReaderRoute
+  | SettingsRoute
+  | EncounterRoute
+  | OathRoute
+  | GalleryRoute;
 
 export type RouteName = Route["name"];
 
@@ -91,6 +106,10 @@ export function routeKey(route: Route): string {
       return "settings";
     case "encounter":
       return `encounter:${route.heroId}`;
+    case "oath":
+      return `oath:${route.oathId}`;
+    case "gallery":
+      return "gallery";
     default: {
       const unreachable: never = route;
       return unreachable;
@@ -110,15 +129,16 @@ export interface MountedRoute {
  * Les écrans montés, du plus profond au sommet. Fermer un écran ne ferme QUE lui : celui d'en dessous
  * doit reparaître tel quel. Restent donc montés, cachés :
  *   - un résultat (coffre ouvert), quoi qu'on ouvre par-dessus : page, rencontre, mission ;
- *   - une rencontre décidée (ce qu'on vient de recevoir), pendant qu'on regarde la mission qu'elle ouvre ;
- *   - l'écran d'où l'on a ouvert une lecture (son défilement, son équipe en préparation).
+ *   - une rencontre ou un serment décidés (ce qu'on vient de recevoir), pendant qu'on regarde la mission qu'elle ouvre ;
+ *   - une fiche de mission (approche et équipe en préparation), quoi qu'on ouvre par-dessus ;
+ *   - l'écran d'où l'on a ouvert une lecture (son défilement).
  * Les autres écrans recouverts sont démontés et repartent à neuf.
  */
 export function mountedRoutes(nav: Nav): MountedRoute[] {
   const last = nav.stack.length - 1;
   return nav.stack.flatMap((route, index) => {
     const visible = index === last;
-    const kept = route.name === "result" || route.name === "encounter" || nav.stack[index + 1]?.name === "reader";
+    const kept = route.name === "result" || route.name === "encounter" || route.name === "oath" || route.name === "missionDetail" || nav.stack[index + 1]?.name === "reader";
     return visible || kept ? [{ key: `${index + 1}:${routeKey(route)}`, route, visible }] : [];
   });
 }

@@ -1,13 +1,16 @@
-import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TABS } from "../nav/nav";
 import type { Tab } from "../nav/nav";
-import { border, color, size } from "../theme";
+import { border, color, motion, size } from "../theme";
 import { AppText } from "./AppText";
+import { DECOR } from "./decor";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
+import { USE_NATIVE_DRIVER } from "./nativeDriver";
+import { useReduceMotion } from "./useReduceMotion";
 
 export interface TabBadge {
   /** Pastille chiffrée laiton (résultats à récupérer). 0 ou absent : pas de pastille. */
@@ -33,11 +36,35 @@ const TAB_LOOK: Record<Tab, { label: string; icon: IconName }> = {
   story: { label: "Histoire", icon: "story" },
 };
 
+/** La roue derrière l'onglet affiché ; elle a cinq bras, un cinquième de tour la ramène à la même image. */
+const WHEEL = 52;
+const WHEEL_TURN = 72;
+
+/** Elle se met en place d'un cran quand on arrive sur l'onglet. */
+function Wheel(): React.JSX.Element {
+  const reduceMotion = useReduceMotion();
+  const turn = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) return undefined;
+    const animation = Animated.timing(turn, {
+      toValue: 1,
+      duration: motion.tabWheelMs,
+      easing: Easing.out(Easing.back(1.4)),
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [turn, reduceMotion]);
+  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", `${WHEEL_TURN}deg`] });
+  return <Animated.Image source={DECOR.pinion} fadeDuration={0} accessible={false} style={[styles.wheel, { transform: [{ rotate }] }]} />;
+}
+
 const PILL = 18;
 const DOT = 10;
 
 /**
- * Barre d'onglets : 64 dp + marge basse du système (fond `ink950` jusqu'au bord de l'écran).
+ * Barre d'onglets : 64 dp + marge basse du système (fond `bar` jusqu'au bord de l'écran), sous un filet de
+ * laiton ; une dent en descend sur l'onglet affiché, devant une roue qui avance d'un cran.
  * Dessinée par App.tsx sous la racine d'onglet (dont le cadre est alors en `bottomInset={false}`) ;
  * peut aussi être passée à `ScreenFrame` par la prop `bottomBar`.
  */
@@ -64,7 +91,8 @@ export function TabBar({ active, onSelect, badges }: TabBarProps): React.JSX.Ele
             android_ripple={{ color: color.ripple, borderless: true, radius: size.tabBar / 2 + 8 }}
             style={styles.tab}
           >
-            {selected && <View style={styles.indicator} />}
+            {selected && <Wheel />}
+            {selected && <View style={styles.tooth} />}
             <View style={styles.iconBox}>
               <Icon name={look.icon} size={size.icon} color={tint} />
               {count > 0 ? (
@@ -95,10 +123,11 @@ export function TabBar({ active, onSelect, badges }: TabBarProps): React.JSX.Ele
 const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
-    backgroundColor: color.ink950,
+    backgroundColor: color.bar,
     borderTopWidth: border.thin,
-    borderTopColor: color.ink600,
+    borderTopColor: color.brass700,
   },
+  wheel: { position: "absolute", top: (size.tabBar - WHEEL) / 2 - 6, width: WHEEL, height: WHEEL, opacity: 0.34 },
   tab: {
     flex: 1,
     minHeight: size.tabBar,
@@ -106,14 +135,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 4,
   },
-  indicator: {
+  // Trapèze renversé (bord haut plein, côtés transparents) : une dent accrochée au filet.
+  tooth: {
     position: "absolute",
     top: 0,
-    width: 32,
-    height: 3,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 2,
-    backgroundColor: color.brass500,
+    width: 30,
+    height: 0,
+    borderTopWidth: 6,
+    borderTopColor: color.brass500,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderLeftColor: color.transparent,
+    borderRightColor: color.transparent,
   },
   iconBox: { width: size.icon, height: size.icon },
   pill: {

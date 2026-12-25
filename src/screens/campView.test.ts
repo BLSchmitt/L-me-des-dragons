@@ -4,6 +4,7 @@ import {
   STATS,
   addHero,
   buyConsumable,
+  drinkPotion,
   encounterFlag,
   equipItem,
   heroMaxHp,
@@ -12,15 +13,19 @@ import {
   mergePreview,
   minHpToStart,
   newGame,
+  promoteTroop,
   recruitTroop,
   startMission,
   tickMissions,
   troopPower,
+  troopXpForLevel,
   upgradeTroopCap,
 } from "../game/engine";
+import { SAGA, swornTeam } from "../game/__fixtures__/saga";
 import type { GameContent, GameState, HeroDef, HeroId, ItemDef, MissionDef, Party, TroopState, TroopTypeDef } from "../game/engine";
 import {
   MERGE_ERROR_TEXT,
+  PROMOTE_ERROR_TEXT,
   abilityRows,
   boughtToast,
   buyErrorText,
@@ -29,6 +34,7 @@ import {
   consumableRows,
   crewBackLine,
   gainsText,
+  healErrorText,
   heroConditionView,
   heroItemRows,
   heroStatBars,
@@ -38,10 +44,16 @@ import {
   mergePreviewView,
   mergeTargets,
   mergedToast,
+  pathView,
+  potionViews,
+  promotionView,
   recruitErrorText,
   recruitedToast,
   reservedLabel,
+  restingTeam,
+  revealView,
   statSources,
+  teamOrder,
   toHero,
   troopGroups,
   troopLockLine,
@@ -86,12 +98,12 @@ const ITEMS: ItemDef[] = [
 ];
 
 const TROOPS: TroopTypeDef[] = [
-  { id: "archers_chasseurs", name: "Archers", unitName: "archer", cost: 15, size: 10, stats: { force: 0, agilite: 5, magie: 0, meneur: 0 }, startCap: 3, maxCap: 5, abilities: ["pisteurs"], emblem: "", origin: ESSAI },
-  { id: "fantassins", name: "Fantassins", unitName: "fantassin", cost: 12, size: 10, stats: { force: 6, agilite: 0, magie: 0, meneur: 0 }, startCap: 3, maxCap: 5, abilities: [], emblem: "", origin: ESSAI },
-  { id: "mages", name: "Mages", unitName: "apprenti", cost: 25, size: 6, stats: { force: 0, agilite: 2, magie: 7, meneur: 0 }, startCap: 2, maxCap: 4, abilities: [], emblem: "", origin: ESSAI, requires: { type: "missionSucceeded", missionId: "tournoi" } },
+  { id: "archers_chasseurs", name: "Archers", unitName: "archer", cost: 15, size: 10, stats: { force: 0, agilite: 5, magie: 0, meneur: 0 }, startCap: 3, maxCap: 5, veterans: [], abilities: ["pisteurs"], emblem: "", origin: ESSAI },
+  { id: "fantassins", name: "Fantassins", unitName: "fantassin", cost: 12, size: 10, stats: { force: 6, agilite: 0, magie: 0, meneur: 0 }, startCap: 3, maxCap: 5, veterans: [], abilities: [], emblem: "", origin: ESSAI },
+  { id: "mages", name: "Mages", unitName: "apprenti", cost: 25, size: 6, stats: { force: 0, agilite: 2, magie: 7, meneur: 0 }, startCap: 2, maxCap: 4, veterans: [], abilities: [], emblem: "", origin: ESSAI, requires: { type: "missionSucceeded", missionId: "tournoi" } },
 ];
 
-const SOLO = { kind: "contrat", level: 1, stat: "force", description: "Essai.", durationSec: 60, difficulty: 5, xpReward: 10, goldReward: 5, heroSlots: 3, troopSlots: 3, consumableSlots: 1, traits: [], scene: "s", origin: ESSAI } as const;
+const SOLO = { kind: "contrat", level: 1, stat: "force", description: "Essai.", durationSec: 60, difficulty: 5, xpReward: 10, goldReward: 5, heroSlots: 3, troopSlots: 3, consumableSlots: 1, traits: [], scene: "s", foe: "f", origin: ESSAI } as const;
 const MISSIONS: MissionDef[] = [
   { ...SOLO, traits: [], id: "sortie", name: "La sortie", repeatable: true },
   { ...SOLO, traits: [], id: "tournoi", name: "Le tournoi" },
@@ -100,7 +112,8 @@ const MISSIONS: MissionDef[] = [
 const content: GameContent = {
   rules: {
     leadershipPerPoint: 0.04, maxLevel: 4, xpPerLevel: 100, failureXpDivisor: 2, minChance: 0.05, maxChance: 0.95, startingGold: 33,
-    heroHpLossOnFailure: 0.4, heroHpRegenPerMinute: 0.2, heroMinHpToStart: 0.5, troopPowerPerLevel: 1, maxTroopsTotal: 10, capUpgradeCost: 40,
+    heroHpLossOnFailure: 0.4, heroHpLossOnSuccess: 0.1, troopXpPerLevel: 40, troopXpRise: 20,
+    troopHeroLevel: 6, veteranMinLevel: 2, veteranLegacy: 3, heroHpRegenPerMinute: 0.2, heroMinHpToStart: 0.5, troopPowerPerLevel: 1, maxTroopsTotal: 10, capUpgradeCost: 40,
     troopXpShare: 0.5, troopMaxLevel: 6, troopLossOnSuccess: 0.1, troopLossOnFailure: 0.4, troopLossReductionPerLevel: 0.1, troopLossMinFactor: 0.5,
     minBoostedDurationSec: 5, chestGold: { bleu: 12, violet: 25, or: 60 },
   },
@@ -123,6 +136,7 @@ const content: GameContent = {
     { id: "huile", name: "Huile", description: "Essai.", cost: 8, effect: { type: "weapons", perHero: 3 }, emblem: "", origin: ESSAI },
     { id: "bandages", name: "Bandages", description: "Essai.", cost: 6, effect: { type: "troopLosses", factor: 0.5 }, emblem: "", origin: ESSAI },
   ]),
+  foes: { f: { id: "f", name: "Essai", kind: "epreuve", origin: ESSAI } },
   scenes: { s: { id: "s", name: "Essai", origin: ESSAI } },
 };
 
@@ -199,7 +213,7 @@ describe("état d'un héros", () => {
     const wait = heroReadyAt(content, state, "pierre") - T0;
     expect(wait).toBe(150_000);
     const pierre = heroConditionView(content, state, "pierre", T0);
-    expect(pierre).toMatchObject({ condition: "wounded", short: "Au repos", hpNote: "Au repos · 2:30" });
+    expect(pierre).toMatchObject({ condition: "wounded", short: "Au repos", hpNote: `Repos${NBSP}: 2:30` });
     expect(pierre.spoken).toBe(`au repos, de nouveau en forme dans 2${NBSP}minutes 30${NBSP}secondes`);
     expect(heroConditionView(content, state, "chamane", T0).short).toBe("Au repos");
     // Au moment annoncé, il est prêt.
@@ -399,7 +413,7 @@ describe("bataillons", () => {
     const t = troop("t4", 7, { level: 2, xp: 40 });
     const row = group(fresh({ troops: [t] })).troops[0];
     expect(row).toMatchObject({ title: `Bataillon nº${NBSP}4`, level: 2, count: 7, size: 10, away: null });
-    expect(row.stats).toBe(`Niveau${NBSP}2 · 40${NBSP}/${NBSP}200${NBSP}XP · +${troopPower(content, t, "agilite")} Agilité`);
+    expect(row.stats).toBe(`Niveau${NBSP}2 · 40${NBSP}/${NBSP}${troopXpForLevel(content, 2)}${NBSP}XP · +${troopPower(content, t, "agilite")} Agilité`);
     expect(row.spoken).toContain(`7${NBSP}archers sur 10`);
     const veteran = troop("t1", 10, { level: content.rules.troopMaxLevel });
     expect(group(fresh({ troops: [veteran] })).troops[0].stats).toContain("niveau maximum");
@@ -533,4 +547,206 @@ test("les points de vie affichés ne dépassent jamais le maximum", () => {
     const view = heroConditionView(content, fresh(), id, Number.MAX_SAFE_INTEGER);
     expect(view.hp).toBe(heroMaxHp(content, id));
   }
+});
+
+// ---------- Sur la saga d'essai du moteur : voies, serments, potions, vétérans ----------
+
+const NOW = 1_800_000_000_000;
+
+function hurt(state: GameState, heroId: HeroId, hp: number): GameState {
+  return { ...state, heroes: { ...state.heroes, [heroId]: { ...state.heroes[heroId], hp, hpAt: NOW } } };
+}
+
+function atLevel(state: GameState, heroId: HeroId, level: number): GameState {
+  return { ...state, heroes: { ...state.heroes, [heroId]: { ...state.heroes[heroId], level } } };
+}
+
+describe("potions", () => {
+  const wounded = { ...hurt(swornTeam(), "h_a", 4), gold: 5, consumables: { po_grande: 1 } };
+
+  // À 4 sur 20, le repos fait sa part : la potion s'arrête dès que la vie est pleine.
+  test("en stock : on boit ; sinon le même geste achète et boit, si l'or suffit", () => {
+    const [small, big] = potionViews(SAGA, wounded, "h_a", NOW);
+    expect(small).toMatchObject({ id: "po_petite", stock: 0, price: 3, buys: true, hp: 8, reason: null });
+    expect(big).toMatchObject({ id: "po_grande", stock: 1, buys: false, hp: 9, reason: null });
+    expect(small.spoken).toBe(`Petite potion, 8${NBSP}points de vie en 48${NBSP}secondes. Aucune en stock, 3${NBSP}pièces pour l'acheter et la boire.`);
+    const poor = potionViews(SAGA, { ...wounded, gold: 2 }, "h_a", NOW);
+    expect(poor.map((p) => p.reason)).toEqual([`Il te manque 1${NBSP}pièce.`, null]);
+    expect(poor[0].spoken).toContain(`Il te manque 1${NBSP}pièce.`);
+    expect(poor.map((p) => p.tooDear)).toEqual([true, false]);
+  });
+
+  test("fermées en pleine forme et pendant un soin, avec la raison ; l'or ne passe pas devant", () => {
+    const reasons = (state: GameState) => potionViews(SAGA, state, "h_a", NOW).map((p) => p.reason);
+    expect(reasons({ ...swornTeam(), gold: 0 })).toEqual(["En pleine forme.", "En pleine forme."]);
+    // Sans or non plus : ce n'est pas l'or qui manque, la potion reste fermée.
+    expect(potionViews(SAGA, { ...swornTeam(), gold: 0 }, "h_a", NOW).map((p) => p.tooDear)).toEqual([false, false]);
+    const drunk = drinkPotion(SAGA, wounded, "h_a", "po_grande", NOW);
+    if (!drunk.ok) throw new Error(drunk.error);
+    expect(reasons({ ...drunk.state, gold: 0 })).toEqual(["Une potion agit déjà.", "Une potion agit déjà."]);
+    expect(potionViews(SAGA, wounded, "personne", NOW)[0].reason).toBe("Ce héros n'est pas dans l'équipe.");
+  });
+
+  test("pendant un soin : un compte à rebours et les bornes de la montre, puis de nouveau disponible", () => {
+    const drunk = drinkPotion(SAGA, wounded, "h_a", "po_grande", NOW);
+    if (!drunk.ok) throw new Error(drunk.error);
+    const { to } = drunk.remedy; // quand elle finit, c'est le moteur qui le sait
+    const view = heroConditionView(SAGA, drunk.state, "h_a", to - 5_000);
+    expect(view).toMatchObject({ condition: "healing", short: "0:05", badge: `Soins${NBSP}: 0:05`, hpNote: `Soins${NBSP}: 0:05`, remedy: { from: NOW, to } });
+    expect(view.hp).toBeGreaterThan(4);
+    expect(heroConditionView(SAGA, drunk.state, "h_a", to).condition).toBe("available");
+  });
+
+  test("chaque refus a sa phrase", () => {
+    const errors = ["unknown_hero", "unknown_potion", "hero_busy", "already_healing", "full_health", "potion_missing", "unknown_consumable", "not_enough_gold", "not_hydrated"] as const;
+    const texts = errors.map((error) => healErrorText(SAGA, wounded, "po_petite", error));
+    expect(new Set(texts).size).toBe(errors.length);
+  });
+});
+
+describe("toute l'équipe au repos", () => {
+  const spent = ["pierre", "chamane", "prince"].reduce((state, id) => withHp(state, id, 0), fresh());
+
+  test("le premier prêt est annoncé, avec son délai et de quoi le soigner", () => {
+    const wait = (id: HeroId): number => heroReadyAt(content, spent, id);
+    const first = ["pierre", "chamane", "prince"].reduce((a, b) => (wait(b) < wait(a) ? b : a));
+    const view = restingTeam(content, spent, T0);
+    expect(view?.heroId).toBe(first);
+    expect(view?.line).toBe(`${content.heroes[first].name} · ${heroConditionView(content, spent, first, T0).hpNote}`);
+    expect(view?.action).toMatch(/^Soigner /);
+    expect(restingTeam(content, spent, wait(first))).toBeNull();
+  });
+
+  test("rien si un seul peut partir, est en route ou revient", () => {
+    expect(restingTeam(content, fresh(), T0)).toBeNull();
+    expect(restingTeam(content, withHp(fresh(), "pierre", 0), T0)).toBeNull();
+    const away = launch(withHp(withHp(fresh(), "pierre", 0), "chamane", 0), { heroIds: ["prince"] });
+    expect(restingTeam(content, away, T0)).toBeNull();
+    expect(restingTeam(content, tickMissions(away, away.missions[0].endTime), away.missions[0].endTime)).toBeNull();
+  });
+
+  test("une potion agit déjà : on va le voir, il n'y a plus rien à lui donner", () => {
+    const team = Object.keys(swornTeam().heroes).reduce<GameState>((state, id) => hurt(state, id, 1), { ...swornTeam(), consumables: { po_petite: 1 } });
+    const [id] = Object.keys(team.heroes);
+    const drunk = drinkPotion(SAGA, team, id, "po_petite", NOW);
+    if (!drunk.ok) throw new Error(drunk.error);
+    const view = restingTeam(SAGA, drunk.state, NOW);
+    const healing = view !== null && heroConditionView(SAGA, drunk.state, view.heroId, NOW).condition === "healing";
+    expect(view?.action).toMatch(healing ? /^Voir / : /^Soigner /);
+  });
+});
+
+describe("ordre de la colonne", () => {
+  test("ceux qui peuvent partir, puis ceux qu'on soigne, les blessés, les absents ; un retour passe devant tout", () => {
+    const ids = Object.keys(content.heroes);
+    expect(teamOrder(content, fresh(), T0)).toEqual(ids);
+    const state = withHp(fresh(), "pierre", 0);
+    expect(teamOrder(content, state, T0)).toEqual(["chamane", "prince", "pierre"]);
+    const away = launch(state, { heroIds: ["chamane"] });
+    expect(teamOrder(content, away, T0)).toEqual(["prince", "pierre", "chamane"]);
+    expect(teamOrder(content, tickMissions(away, away.missions[0].endTime), away.missions[0].endTime)[0]).toBe("chamane");
+  });
+});
+
+describe("voies", () => {
+  test("un cran par serment, dans l'ordre du récit ; la voie dominante et ses rangs", () => {
+    const view = pathView(SAGA, swornTeam(["ciel", "roc", "ciel"]), "h_a");
+    expect(view?.notches.map((n) => [n.oathId, n.state, n.path?.stat, n.choice])).toEqual([
+      ["s_un", "sworn", "magie", "Monter"],
+      ["s_deux", "sworn", "force", "Tenir"],
+      ["s_trois", "sworn", "magie", "Monter"],
+    ]);
+    expect(view?.dominant).toMatchObject({ id: "ciel", title: "Foudre d'essai", rank: 2 });
+    expect(view?.dominant?.ranks.map((r) => [r.rank, r.reached, r.gains[0].amount, r.ability?.id ?? null])).toEqual([
+      [1, true, 3, null],
+      [2, true, 4, "cap_rare"],
+      [3, false, 5, null],
+    ]);
+    expect(view?.pendingOathId).toBeNull();
+    expect(view?.spoken).toContain(`Voie${NBSP}: Le Ciel, rang${NBSP}2 sur 3`);
+  });
+
+  test("un serment attend : c'est lui que la marque ouvre ; les suivants sont plus loin", () => {
+    const base = swornTeam(["lien"]);
+    const waiting = pathView(SAGA, { ...base, stats: { h1: base.stats.h1, h2: base.stats.h2 } }, "h_a");
+    expect(waiting?.notches.map((n) => n.state)).toEqual(["sworn", "pending", "ahead"]);
+    expect(waiting?.pendingOathId).toBe("s_deux");
+    expect(waiting?.spoken).toContain("Un serment t'attend");
+    const none = pathView(SAGA, { ...base, stats: {}, flags: {} }, "h_a");
+    expect(none).toMatchObject({ dominant: null, pendingOathId: null });
+    expect(pathView(SAGA, base, "h_b")).toBeNull();
+    expect(pathView(SAGA, base, "personne")).toBeNull();
+  });
+
+  test("les niveaux suivent la voie : croissance, capacités, et points des serments dans les totaux", () => {
+    const plain = levelLadder(SAGA, swornTeam(), "h_a");
+    const state = atLevel(swornTeam(["ciel", "ciel"]), "h_a", 3);
+    const ladder = levelLadder(SAGA, state, "h_a");
+    expect(gainsText(ladder[1].gains)).toBe("+3 Magie");
+    expect(gainsText(plain[1].gains)).not.toBe("+3 Magie");
+    expect(ladder[1].abilities.map((a) => a.id)).toEqual(["cap_magie"]);
+    // Les capacités des rangs se lisent dans la marque de voie, pas au niveau 1.
+    expect(ladder[0].abilities.map((a) => a.id)).toEqual(["cap_avec_a"]);
+    const { total, equipment } = heroStats(SAGA, state, "h_a");
+    expect(ladder[2].totals).toEqual(STATS.map((stat) => ({ stat, amount: total[stat] - equipment[stat] })));
+  });
+
+  test("les barres et leur détail comptent la voie, et la somme des parts est le total", () => {
+    const state = atLevel(swornTeam(["ciel", "ciel", "ciel"]), "h_a", 5);
+    for (const bar of heroStatBars(SAGA, state, "h_a")) expect(bar.ownShare + bar.gearShare).toBeLessThanOrEqual(1);
+    const magic = statSources(SAGA, state, "h_a").find((row) => row.stat === "magie");
+    expect(magic?.detail).toContain(`Voie${NBSP}+12`);
+    const parts = [...(magic?.detail ?? "").matchAll(/[+\u2212]?\d+/g)].map(([n]) => Number(n.replace("\u2212", "-")));
+    expect(parts.reduce((sum, n) => sum + n, 0)).toBe(magic?.total);
+  });
+});
+
+describe("un bataillon devient un héros", () => {
+  const soldiers = (patch: Partial<TroopState> = {}): TroopState => ({ id: "t1", typeId: "tr_a", count: 5, level: 3, xp: 0, deeds: { force: 1, agilite: 3 }, ...patch });
+  const camp = (...troops: TroopState[]): GameState => ({ ...swornTeam(), gold: 100, troops });
+  const row = (state: GameState, id = "t1") => troopGroups(SAGA, state).flatMap((g) => g.troops).find((t) => t.id === id);
+
+  test("avant : ce qu'il garde, ce qu'il hérite, ce qu'on perd", () => {
+    const view = promotionView(SAGA, camp(soldiers()), "t1");
+    expect(view).toMatchObject({ typeId: "tr_a", count: 5, leaving: `5${NBSP}soldats`, level: 2, legacy: { stat: "agilite", amount: 4 } });
+    // Seulement ce que TOUS ses vétérans savent faire en arrivant : on ne promet rien d'autre.
+    const { veterans, abilities } = SAGA.troopTypes.tr_a;
+    const known = abilities.filter((id) => veterans.every((v) => SAGA.heroes[v].abilities.some((a) => a.abilityId === id && a.level <= 2)));
+    expect(view?.bonus.map((b) => b.id)).toEqual(known);
+    expect(view?.spoken).toContain(`Tu perds 5${NBSP}soldats`);
+  });
+
+  test("refusé trop tôt, en mission, ou quand tous ses héros sont là : pas d'aperçu, une ligne qui dit pourquoi", () => {
+    expect(promotionView(SAGA, camp(soldiers({ level: 2 })), "t1")).toBeNull();
+    expect(row(camp(soldiers({ level: 2 })))).toMatchObject({ promotable: false, starLine: `Au niveau${NBSP}3, l'un d'eux devient un héros.` });
+    expect(row(camp(soldiers()))).toMatchObject({ promotable: true, starLine: null });
+    expect(row(camp(soldiers()))?.spoken).toContain("Un héros peut en sortir.");
+    const both = ["v_a1", "v_a2"].reduce((state, id) => addHero(SAGA, state, id, NOW), camp(soldiers()));
+    expect(promotionView(SAGA, both, "t1")).toBeNull();
+    expect(row(both)?.starLine).toBe(PROMOTE_ERROR_TEXT.no_veteran_left);
+    expect(promotionView(SAGA, both, "t99")).toBeNull();
+  });
+
+  test("la barre d'expérience mène à l'étoile au dernier niveau, pas avant, ni quand il n'y a plus personne à nommer", () => {
+    expect(row(camp(soldiers({ level: 1 })))?.xp.next).toBe(2);
+    const near = row(camp(soldiers({ level: 2, xp: 1 })));
+    expect(near?.xp.next).toBe("star");
+    expect(near?.xp.ratio).toBeGreaterThan(0);
+    const both = ["v_a1", "v_a2"].reduce((state, id) => addHero(SAGA, state, id, NOW), camp(soldiers({ level: 2 })));
+    expect(row(both)?.xp.next).toBe(3);
+    expect(row(camp(soldiers({ level: SAGA.rules.troopMaxLevel })))?.xp).toEqual({ ratio: 1, next: null });
+  });
+
+  test("après : le héros que le moteur a tiré, avec son héritage ; ses points se retrouvent dans le détail", () => {
+    const promoted = promoteTroop(SAGA, camp(soldiers()), "t1", NOW, () => 0);
+    if (!promoted.ok) throw new Error(promoted.error);
+    const view = revealView(SAGA, promoted);
+    expect(view).toMatchObject({ heroId: "v_a1", name: SAGA.heroes.v_a1.name, level: 2, legacy: { stat: "agilite", amount: 4 }, typeId: "tr_a", soldiers: 5 });
+    expect(revealView(SAGA, { ...promoted, troop: { ...promoted.troop, count: 1 } })?.soldiers).toBe(3);
+    expect(revealView(SAGA, { ...promoted, heroId: "personne" })).toBeNull();
+    const agility = statSources(SAGA, promoted.state, "v_a1").find((r) => r.stat === "agilite");
+    expect(agility?.detail).toContain(`Héritage${NBSP}+4`);
+    expect(agility?.detail).not.toContain("Don");
+    expect(pathView(SAGA, promoted.state, "v_a1")).toBeNull();
+  });
 });

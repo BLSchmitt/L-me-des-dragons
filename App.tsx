@@ -7,15 +7,16 @@ import { AppState, Platform, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
 
-import { TabBar } from "./src/components";
+import { Backdrop, TabBar } from "./src/components";
 import type { ScreenScrollRef } from "./src/components";
 import { content } from "./src/data";
 import { needsStart } from "./src/game/engine";
 import type { MissionInstance } from "./src/game/engine";
-import { NavProvider, isAtRoot, mountedRoutes, useNav, useNavActions, useToast } from "./src/nav";
+import { NavProvider, isAtRoot, mountedRoutes, topRoute, useNav, useNavActions, useToast } from "./src/nav";
 import type { Route, Tab } from "./src/nav";
 import { CampScreen } from "./src/screens/CampScreen";
 import { EncounterScreen } from "./src/screens/EncounterScreen";
+import { GalleryScreen } from "./src/screens/GalleryScreen";
 import { HeroDetailScreen } from "./src/screens/HeroDetailScreen";
 import { HeroesScreen } from "./src/screens/HeroesScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
@@ -23,15 +24,15 @@ import { LaunchFxHost } from "./src/screens/LaunchFxHost";
 import { LoadingScreen } from "./src/screens/LoadingScreen";
 import { MissionDetailScreen } from "./src/screens/MissionDetailScreen";
 import { MissionsScreen } from "./src/screens/MissionsScreen";
+import { OathScreen } from "./src/screens/OathScreen";
 import { ReaderScreen } from "./src/screens/ReaderScreen";
-import { ResultScreen } from "./src/screens/ResultScreen";
+import { ResultScreen, isChestWaiting, useOpenResult } from "./src/screens/ResultScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { StartScreen } from "./src/screens/StartScreen";
 import { StoryScreen } from "./src/screens/StoryScreen";
 import { permissionToast, readyToast, tabBadges } from "./src/screens/shared";
 import { playSound } from "./src/services/gameSound";
 import {
-  collectMission,
   initGame,
   onGameEvent,
   onNotificationPermissionNotice,
@@ -56,6 +57,7 @@ export default function App(): React.JSX.Element {
       <StatusBar style="light" />
       <View style={styles.page}>
         <View style={[styles.root, Platform.OS === "web" && styles.webColumn]}>
+          <Sky />
           <NavProvider onSystemBack={onSystemBack}>
             <Gate />
           </NavProvider>
@@ -65,6 +67,11 @@ export default function App(): React.JSX.Element {
       </View>
     </SafeAreaProvider>
   );
+}
+
+/** Le fond de tous les écrans, posé une seule fois : il ne se recharge pas quand on navigue. */
+function Sky(): React.JSX.Element {
+  return <Backdrop waiting={useHydration() === "loading"} />;
 }
 
 /**
@@ -91,13 +98,25 @@ function Gate(): React.JSX.Element {
 /** Le jeu : racine de l'onglet courant (gardée montée sous un écran empilé) + écrans de la pile. */
 function Shell(): React.JSX.Element {
   const { nav } = useNav();
-  const { push, resetTo, selectTab } = useNavActions();
+  const { resetTo, selectTab } = useNavActions();
   const toast = useToast();
   const game = useGame();
   const prefs = usePrefs();
 
-  // Appui sur une notification de mission (y compris l'appui qui a ouvert l'application) : Accueil.
-  useEffect(() => onNotificationTap(() => resetTo("home")), [resetTo]);
+  const openResult = useOpenResult();
+  const navRef = useRef(nav);
+  navRef.current = nav;
+
+  // Appui sur une notification de mission (y compris l'appui qui a ouvert l'application) : Accueil. Sauf devant un
+  // coffre encore fermé : ses gains sont déjà comptés, le quitter les ferait passer inaperçus.
+  useEffect(
+    () =>
+      onNotificationTap(() => {
+        const top = topRoute(navRef.current);
+        if (top?.name !== "result" || !isChestWaiting(top.result)) resetTo("home");
+      }),
+    [resetTo],
+  );
 
   // Fin de mission, jeu ouvert : pas de bannière système, un toast avec l'action « Voir ».
   useEffect(
@@ -116,13 +135,10 @@ function Shell(): React.JSX.Element {
         const instance: MissionInstance = event.instances[0];
         toast.show(message, {
           actionLabel: "Voir",
-          onAction: () => {
-            const result = collectMission(instance.id);
-            if (result !== null) push({ name: "result", result });
-          },
+          onAction: () => openResult(instance.id),
         });
       }),
-    [push, resetTo, toast],
+    [openResult, resetTo, toast],
   );
 
   // Réponse à la demande de permission (premier lancement de mission, Réglages, bannière de l'Accueil)
@@ -177,7 +193,7 @@ function Shell(): React.JSX.Element {
   const renderRoute = (route: Route): React.JSX.Element => {
     switch (route.name) {
       case "heroDetail":
-        return <HeroDetailScreen heroId={route.heroId} />;
+        return <HeroDetailScreen heroId={route.heroId} pane={route.pane} />;
       case "missionDetail":
         return <MissionDetailScreen missionId={route.missionId} />;
       case "result":
@@ -188,6 +204,10 @@ function Shell(): React.JSX.Element {
         return <SettingsScreen />;
       case "encounter":
         return <EncounterScreen heroId={route.heroId} />;
+      case "oath":
+        return <OathScreen oathId={route.oathId} />;
+      case "gallery":
+        return <GalleryScreen />;
       default: {
         const unreachable: never = route;
         return unreachable;
@@ -196,7 +216,7 @@ function Shell(): React.JSX.Element {
   };
 
   return (
-    <View style={styles.root}>
+    <View style={styles.fill}>
       {/* Racine de l'onglet : masquée sous un écran empilé, jamais démontée (le défilement est retrouvé au retour).
           La barre d'onglets est dessinée ici, sous l'écran : elle prend la marge basse du système, que les
           racines d'onglet ne réservent donc pas (`bottomInset={false}` dans leur cadre). */}

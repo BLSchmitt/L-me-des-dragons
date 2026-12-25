@@ -16,7 +16,7 @@ export interface ScreenFrameProps {
   /** En-tête fixe (`AppHeader`), sous la barre d'état. */
   header?: ReactNode;
   /**
-   * Pied fixe : résumé + bouton principal. Le cadre fournit le fond `ink950`, le filet,
+   * Pied fixe : résumé + bouton principal. Le cadre fournit le fond `bar`, le filet de laiton,
    * les marges et la marge basse du système ; n'y passer que le contenu.
    */
   footer?: ReactNode;
@@ -48,9 +48,10 @@ export interface ScreenFrameProps {
 }
 
 /**
- * Cadre d'écran : fond `ink900`, marges système lues par `useSafeAreaInsets` (aucune valeur
- * en dur ; `SafeAreaProvider` est posé par App.tsx), en-tête et pied fixes facultatifs,
- * contenu défilant ou non, colonne centrée de 560 dp au plus, toasts.
+ * Cadre d'écran : marges système lues par `useSafeAreaInsets` (aucune valeur en dur ;
+ * `SafeAreaProvider` est posé par App.tsx), en-tête et pied fixes facultatifs, contenu
+ * défilant ou non, colonne centrée de 560 dp au plus, toasts.
+ * Il est transparent : derrière lui, `Backdrop` est posé une seule fois par App.tsx, sous tous les écrans.
  */
 export function ScreenFrame({
   children,
@@ -122,15 +123,15 @@ export function ScreenFrame({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.ink900 },
+  root: { flex: 1 },
   fill: { flex: 1 },
   scrollContent: { flexGrow: 1 },
   column: { width: "100%", maxWidth: size.contentMaxWidth, alignSelf: "center" },
   padded: { paddingHorizontal: size.screenMargin },
   footer: {
-    backgroundColor: color.ink950,
+    backgroundColor: color.bar,
     borderTopWidth: border.thin,
-    borderTopColor: color.ink600,
+    borderTopColor: color.brass700,
     paddingTop: space.s12,
   },
   footerColumn: { width: "100%", maxWidth: size.contentMaxWidth, alignSelf: "center", gap: space.s8 },

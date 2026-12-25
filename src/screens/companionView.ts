@@ -8,6 +8,8 @@ import {
   encounterChoice,
   encounterMission,
   equipmentStats,
+  heroAbilities,
+  heroGrowth,
   heroNameInSentence,
   heroStatsAtLevel,
   lookup,
@@ -251,7 +253,7 @@ export interface ReceivedReward {
  * L'objet promis, puis l'or et l'expérience réellement reçus : au niveau maximal, l'expérience va à un
  * autre héros ou devient de l'or. `gain` null (choix fait plus tôt) : l'objet seul, le reste n'est plus connu.
  */
-export function receivedRewards(content: GameContent, option: EncounterOptionView, gain: EncounterGain | null): ReceivedReward[] {
+export function receivedRewards(content: GameContent, state: GameState, option: EncounterOptionView, gain: EncounterGain | null): ReceivedReward[] {
   const plain = (reward: EncounterReward): ReceivedReward => ({ reward, heroName: null, levelUp: null, spoken: reward.spoken });
   const received = option.rewards.filter((reward) => reward.kind === "item").map(plain);
   if (gain === null) return received;
@@ -261,7 +263,10 @@ export function receivedRewards(content: GameContent, option: EncounterOptionVie
     const def = lookup(content.heroes, gain.xpHeroId);
     const { levelBefore, levelAfter } = gain;
     const leveled = levelBefore !== null && levelAfter !== null && levelAfter > levelBefore;
-    const levelUp = leveled ? { level: levelAfter, ...levelUpGains(content, def, levelBefore, levelAfter) } : null;
+    // Un héros qui a prononcé un serment grandit selon sa voie.
+    const growth = def === undefined ? undefined : heroGrowth(content, state, def.id);
+    const abilities = def === undefined ? undefined : heroAbilities(content, state, def.id);
+    const levelUp = leveled ? { level: levelAfter, ...levelUpGains(content, def, levelBefore, levelAfter, growth, abilities) } : null;
     const spoken = [reward.spoken];
     if (def !== undefined) spoken.push(`pour ${heroNameInSentence(def.name)}`);
     if (levelUp !== null) {

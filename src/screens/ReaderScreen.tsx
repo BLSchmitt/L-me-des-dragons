@@ -1,46 +1,19 @@
 // Lecture d'une chronique ou relecture d'une mission terminée : sur-titre, ornement, titre en serif, paragraphes.
 // Une chronique est notée « vue » à l'ouverture (la pastille « Nouveau » disparaît).
-// Une mission se relit d'un trait : introduction, ornement, choix fait s'il y en a un, texte de réussite.
+// Une mission se relit d'un trait : introduction, choix fait s'il y en a un, texte de réussite.
 // Fermer la lecture ne ferme qu'elle : on retrouve l'écran d'où elle a été ouverte, tel quel.
 import React, { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
-import { AppHeader, AppText, Button, EmptyState, ScreenFrame } from "../components";
+import { AppHeader, AppText, Button, Card, EmptyState, ScreenFrame } from "../components";
+import { Ornament, Paragraphs } from "../components/Reading";
 import { content } from "../data";
 import { useNavActions } from "../nav";
 import { playSound } from "../services/gameSound";
 import { markChronicleSeen, useGame } from "../state/store";
-import { border, color, size, space } from "../theme";
+import { color, size, space } from "../theme";
 import { readerView } from "./shared";
 import { chapterReading } from "./storyView";
-
-/** Deux filets et un losange cuivre. Décoratif. */
-function Ornament(): React.JSX.Element {
-  return (
-    <View
-      accessible={false}
-      importantForAccessibility="no-hide-descendants"
-      style={styles.ornament}
-    >
-      <View style={styles.rule} />
-      <View style={styles.diamond} />
-      <View style={styles.rule} />
-    </View>
-  );
-}
-
-/** Texte fixe, jamais réordonné : l'indice du paragraphe est une clé stable. */
-function Paragraphs({ paragraphs }: { paragraphs: string[] }): React.JSX.Element {
-  return (
-    <View style={styles.body}>
-      {paragraphs.map((paragraph, index) => (
-        <AppText key={index} variant="reading">
-          {paragraph}
-        </AppText>
-      ))}
-    </View>
-  );
-}
 
 export interface ReaderScreenProps {
   /** Chronique à lire. */
@@ -97,46 +70,39 @@ export function ReaderScreen({ chronicleId, missionId }: ReaderScreenProps): Rea
       <AppText variant="readingTitle" align="center" accessibilityRole="header" style={styles.title}>
         {view.title}
       </AppText>
-      {chronicle !== null && <Paragraphs paragraphs={chronicle.paragraphs} />}
+      {chronicle !== null && (
+        <Card style={styles.sheet}>
+          <Paragraphs paragraphs={chronicle.paragraphs} />
+        </Card>
+      )}
       {chronicle === null && chapter !== null && (
         <>
           {chapter.intro.length > 0 && (
-            <>
+            <Card style={styles.sheet}>
               <Paragraphs paragraphs={chapter.intro} />
-              <Ornament />
-            </>
+            </Card>
           )}
-          <View style={styles.outcome}>
-            {chapter.choice !== undefined && (
-              <AppText variant="caption" color={color.copper300} align="center" style={styles.choice}>
-                {chapter.choice}
-              </AppText>
-            )}
-            <Paragraphs paragraphs={chapter.outcome} />
-          </View>
+          {chapter.choice !== undefined && (
+            <AppText variant="smallStrong" color={color.brass300} align="center">
+              {chapter.choice}
+            </AppText>
+          )}
+          {chapter.outcome.length > 0 && (
+            <Card style={styles.sheet}>
+              <Paragraphs paragraphs={chapter.outcome} />
+            </Card>
+          )}
         </>
       )}
       <Ornament />
-      <Button label="Fermer" variant="secondary" onPress={close} style={styles.close} testID="reader-close" />
+      <Button label="Fermer" variant="secondary" onPress={close} testID="reader-close" />
     </ScreenFrame>
   );
 }
 
-const DIAMOND = space.s8;
-
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: size.readingMargin, paddingTop: space.s16 },
-  ornament: { flexDirection: "row", alignItems: "center", gap: space.s12 },
-  rule: { flex: 1, height: border.thin, backgroundColor: color.ink600 },
-  diamond: {
-    width: DIAMOND,
-    height: DIAMOND,
-    backgroundColor: color.copper500,
-    transform: [{ rotate: "45deg" }],
-  },
-  title: { marginTop: space.s20, marginBottom: space.s24 },
-  body: { gap: space.s12, marginBottom: space.s32 },
-  outcome: { marginTop: space.s24 },
-  choice: { marginBottom: space.s16 },
-  close: { marginTop: space.s24 },
+  page: { paddingHorizontal: size.readingMargin, paddingTop: space.s16, gap: space.s16 },
+  title: { marginVertical: space.s4 },
+  // Le texte garde la marge de lecture ; la feuille, elle, déborde un peu.
+  sheet: { marginHorizontal: -space.s16, paddingVertical: space.s20 },
 });

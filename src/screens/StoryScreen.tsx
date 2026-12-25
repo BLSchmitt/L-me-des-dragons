@@ -1,5 +1,5 @@
 // Onglet Histoire : deux segments. « Récit » : les chapitres de chaque arc sur une ligne verticale (numéro,
-// titre, état), les missions secondaires à relire, les autels relevés, la carte « À venir ». « Chroniques » : les fiches par catégorie ; une
+// titre, état), et entre deux chapitres le serment qui les sépare (un losange) ; les missions secondaires à relire, les autels relevés, la carte « À venir ». « Chroniques » : les fiches par catégorie ; une
 // fiche verrouillée ne montre jamais son titre (« ??? » + indice), une fiche jamais ouverte est « Nouveau ».
 // Tout est dérivé du contenu et de l'état par ./storyView et ./shared (purs, testés) : ici, on dessine.
 import React, { useState } from "react";
@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppHeader, AppText, Badge, Card, EmptyState, HeroAvatar, Icon, ScreenFrame } from "../components";
 import type { ScreenScrollRef } from "../components";
+import { Loop } from "../components/Loop";
 import { content } from "../data";
 import { useNavActions } from "../nav";
 import type { GameState } from "../game/engine";
@@ -16,8 +17,9 @@ import { useGame, useNow, usePrefs } from "../state/store";
 import { border, color, radius, size, space } from "../theme";
 import { NEW_BADGE_LABEL, STORY_EMPTY_TEXT, chronicleList, hasUnreadChronicle, storySubtitle } from "./shared";
 import type { ChronicleList, ChronicleRow } from "./shared";
+import { STAT_LOOK } from "./statView";
 import { altarsLine, arcViews, comingHeroes, runningLabel, shownRows, sideTales, storySegments } from "./storyView";
-import type { ArcView, ChapterRow, ChapterState, SideTaleRow, StorySegment, StorySegmentView } from "./storyView";
+import type { ArcView, ChapterOath, ChapterRow, ChapterState, SideTaleRow, StorySegment, StorySegmentView } from "./storyView";
 
 // ---------------------------------------------------------------------------------------------------
 // Segments
@@ -139,7 +141,50 @@ function ChapterLine({ row, first, last, state, onOpen }: ChapterLineProps): Rea
   );
 }
 
-function ArcBlock({ arc, state, onOpen }: { arc: ArcView; state: GameState; onOpen: (row: ChapterRow) => void }): React.JSX.Element {
+/** Le serment entre deux chapitres : un losange sur le fil. Il brille s'il attend ; prononcé, il porte sa voie. */
+function OathLine({ oath, last, onOpen }: { oath: ChapterOath; last: boolean; onOpen: (oathId: string) => void }): React.JSX.Element {
+  const pending = oath.state === "pending";
+  const look = oath.stat === null ? null : STAT_LOOK[oath.stat];
+  const tone = look?.color ?? color.brass300;
+  return (
+    <Pressable
+      onPress={() => onOpen(oath.oathId)}
+      accessibilityRole="button"
+      accessibilityLabel={oath.spoken}
+      accessibilityHint={oath.hint}
+      android_ripple={{ color: color.ripple }}
+      testID={`oath-${oath.oathId}`}
+      style={[styles.chapter, styles.oath]}
+    >
+      <View style={styles.track}>
+        <View style={styles.thread} />
+        <View style={styles.oathNode}>
+          {pending && (
+            <Loop kind="glow" style={styles.oathHalo}>
+              <View style={[styles.diamond, styles.diamondHalo]} />
+            </Loop>
+          )}
+          <View style={[styles.diamond, pending ? styles.diamondPending : { borderColor: tone }]} />
+          <Icon name={look?.icon ?? "xp"} size={size.iconSmall} color={pending ? color.ink900 : tone} />
+        </View>
+        <View style={[styles.thread, last && styles.threadNone]} />
+      </View>
+      <AppText variant="smallStrong" color={tone} style={styles.fill}>
+        {oath.title}
+      </AppText>
+      <Icon name="back" flip size={size.iconSmall} color={color.parch500} />
+    </Pressable>
+  );
+}
+
+interface ArcBlockProps {
+  arc: ArcView;
+  state: GameState;
+  onOpen: (row: ChapterRow) => void;
+  onOath: (oathId: string) => void;
+}
+
+function ArcBlock({ arc, state, onOpen, onOath }: ArcBlockProps): React.JSX.Element {
   return (
     <View>
       <View accessible accessibilityRole="header" accessibilityLabel={arc.spoken} style={styles.arcHeader}>
@@ -152,9 +197,15 @@ function ArcBlock({ arc, state, onOpen }: { arc: ArcView; state: GameState; onOp
         </AppText>
       </View>
       <Card style={styles.chapterCard}>
-        {arc.rows.map((row, index) => (
-          <ChapterLine key={row.missionId} row={row} first={index === 0} last={index === arc.rows.length - 1} state={state} onOpen={onOpen} />
-        ))}
+        {arc.rows.map((row, index) => {
+          const last = index === arc.rows.length - 1;
+          return (
+            <React.Fragment key={row.missionId}>
+              <ChapterLine row={row} first={index === 0} last={last && row.oath === undefined} state={state} onOpen={onOpen} />
+              {row.oath !== undefined && <OathLine oath={row.oath} last={last} onOpen={onOath} />}
+            </React.Fragment>
+          );
+        })}
       </Card>
     </View>
   );
@@ -163,7 +214,7 @@ function ArcBlock({ arc, state, onOpen }: { arc: ArcView; state: GameState; onOp
 function SideTales({ rows, onRead }: { rows: SideTaleRow[]; onRead: (missionId: string) => void }): React.JSX.Element {
   return (
     <View>
-      <AppText variant="overline" color={color.copper300} accessibilityRole="header" style={styles.groupTitle}>
+      <AppText variant="overline" color={color.brass300} accessibilityRole="header" style={styles.groupTitle}>
         Missions secondaires
       </AppText>
       <Card style={styles.groupCard}>
@@ -193,10 +244,11 @@ function SideTales({ rows, onRead }: { rows: SideTaleRow[]; onRead: (missionId: 
 interface TaleProps {
   state: GameState;
   onOpen: (row: ChapterRow) => void;
+  onOath: (oathId: string) => void;
   onRead: (missionId: string) => void;
 }
 
-function Tale({ state, onOpen, onRead }: TaleProps): React.JSX.Element {
+function Tale({ state, onOpen, onOath, onRead }: TaleProps): React.JSX.Element {
   const arcs = arcViews(content, state);
   const altars = altarsLine(state);
   const coming = comingHeroes(content, state);
@@ -204,7 +256,7 @@ function Tale({ state, onOpen, onRead }: TaleProps): React.JSX.Element {
   return (
     <View style={styles.groups}>
       {arcs.map((arc) => (
-        <ArcBlock key={arc.arcId} arc={arc} state={state} onOpen={onOpen} />
+        <ArcBlock key={arc.arcId} arc={arc} state={state} onOpen={onOpen} onOath={onOath} />
       ))}
       {altars !== null && (
         <AppText variant="small" color={color.parch300} align="center" testID="story-altars">
@@ -311,7 +363,7 @@ function Chronicles({ list, onOpen }: { list: ChronicleList; onOpen: (chronicleI
           <View key={group.category}>
             <AppText
               variant="overline"
-              color={color.copper300}
+              color={color.brass300}
               accessibilityRole="header"
               accessibilityLabel={group.spokenHeading}
               style={styles.groupTitle}
@@ -319,7 +371,7 @@ function Chronicles({ list, onOpen }: { list: ChronicleList; onOpen: (chronicleI
               {group.heading}
             </AppText>
             <Card style={styles.groupCard}>
-              {shownRows(group.rows).map((row, index) =>
+              {shownRows(content, group.rows).map((row, index) =>
                 row.revealed ? (
                   <RevealedRow key={row.id} row={row} divider={index > 0} onOpen={onOpen} />
                 ) : (
@@ -349,7 +401,7 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
   const { push } = useNavActions();
   const [segment, setSegment] = useState<StorySegment>("recit");
 
-  // Le bruit de page vient de la lecture elle-même.
+  // Le bruit de page vient de la lecture (ou du serment) elle-même.
   const read = (missionId: string): void => push({ name: "reader", missionId });
   const openChapter = (row: ChapterRow): void => {
     if (row.opens === "missionDetail") {
@@ -375,7 +427,7 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
         <Segments segments={storySegments(segment, hasUnreadChronicle(content, game, prefs.seenChronicleIds))} onSelect={selectSegment} />
       )}
       {hasTale && segment === "recit" ? (
-        <Tale state={game} onOpen={openChapter} onRead={read} />
+        <Tale state={game} onOpen={openChapter} onOath={(oathId) => push({ name: "oath", oathId })} onRead={read} />
       ) : (
         <Chronicles
           list={chronicleList(content, game, prefs.seenChronicleIds)}
@@ -388,6 +440,8 @@ export function StoryScreen({ scrollRef }: StoryScreenProps): React.JSX.Element 
 
 /** Diamètre de la pastille d'un chapitre. */
 const NODE_SIZE = space.s32;
+/** Côté du losange d'un serment : sur la pointe, il est aussi large que la pastille. */
+const DIAMOND = 22;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -413,8 +467,9 @@ const styles = StyleSheet.create({
   dot: { width: space.s8, height: space.s8, borderRadius: radius.pill, backgroundColor: color.copper500 },
   arcHeader: { flexDirection: "row", alignItems: "center", gap: space.s12, marginBottom: space.s12 },
   chapterCard: { padding: 0, paddingVertical: space.s8 },
+  // Sept chapitres et leurs serments : l'arc entier tient presque sur un écran.
   chapter: {
-    minHeight: size.listRow,
+    minHeight: size.touch,
     paddingHorizontal: space.s16,
     flexDirection: "row",
     alignItems: "center",
@@ -434,6 +489,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  oath: { minHeight: size.listRowStatic },
+  oathNode: { width: NODE_SIZE, height: NODE_SIZE, alignItems: "center", justifyContent: "center" },
+  oathHalo: { position: "absolute" },
+  diamond: { position: "absolute", width: DIAMOND, height: DIAMOND, borderWidth: border.medium, borderRadius: 3, backgroundColor: color.ink900, transform: [{ rotate: "45deg" }] },
+  diamondPending: { backgroundColor: color.brass500, borderColor: color.brass300 },
+  diamondHalo: { position: "relative", width: DIAMOND + 8, height: DIAMOND + 8, borderWidth: 0, backgroundColor: color.brass300, opacity: 0.45 },
   coming: { flexDirection: "row", alignItems: "center", gap: space.s8, paddingVertical: space.s12 },
   empty: { paddingTop: space.s40 },
   note: { marginBottom: space.s12 },

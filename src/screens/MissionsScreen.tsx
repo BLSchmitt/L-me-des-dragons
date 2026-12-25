@@ -14,20 +14,32 @@ import { useNavActions } from "../nav";
 import { playSound } from "../services/gameSound";
 import { useGame, useNow } from "../state/store";
 import { border, chanceBand as chanceBandLook, color, rarity as rarityLook, size, space } from "../theme";
-import { LevelDisc, MissionSigns, StatIcons, useTimeScale } from "./missionMarks";
-import { contractSpokenLabel, instanceRemainingMs, lockReason, lockedContractSpokenLabel, missionBoard, missionOffer, missionOverline, soonestInstance } from "./shared";
+import { Demand, LevelDisc, MissionSigns, useTimeScale } from "./missionMarks";
+import {
+  contractSpokenLabel,
+  instanceRemainingMs,
+  lockOathId,
+  lockReason,
+  lockedContractSpokenLabel,
+  missionBoard,
+  missionOffer,
+  missionOverline,
+  soonestInstance,
+} from "./shared";
 import type { MissionOffer } from "./shared";
 
 const NBSP = "\u00A0";
 
 const HEIGHT = { main: 148, near: 96 } as const;
-const CHEST_SIZE = { main: 112, near: 80, below: 40 } as const;
+const CHEST_SIZE = { main: 100, near: 72, below: 40 } as const;
+const DIAL_SIZE = { main: 46, near: 40, below: 30 } as const;
 
 interface MissionCardProps {
   mission: MissionDef;
   state: GameState;
   heroLevel: number;
   onOpen: (missionId: string) => void;
+  onOath: (oathId: string) => void;
 }
 
 /** « 0:24 » — le retour d'une équipe, redessiné chaque seconde. */
@@ -79,22 +91,42 @@ function useCard(mission: MissionDef, state: GameState): { offer: MissionOffer; 
   return { offer, instances, ready: instances.some((instance) => instance.status === "ready"), spoken: spoken.join(" ") };
 }
 
+/** Le bord du voile s'efface en bandes fines : pas de cassure dans le décor. */
+const VEIL_EDGE = Array.from({ length: 16 }, (_, band) => 1 - (band + 1) / 17);
+
+/** Voile qui vient de la gauche, sous les textes : un décor clair (le sable, la neige) ne les mange pas. */
+function SideVeil(): React.JSX.Element {
+  return (
+    <View style={styles.veil}>
+      <View style={styles.veilFull} />
+      {VEIL_EDGE.map((opacity) => (
+        <View key={opacity} style={[styles.veilBand, { opacity }]} />
+      ))}
+    </View>
+  );
+}
+
 const sceneOf = (mission: MissionDef) => (isSceneName(mission.scene) ? mission.scene : "ravin");
 
-/** Quête principale : la plus grande carte, cerclée de cuivre. Un chapitre verrouillé dit ce qui l'ouvre. */
-function MainQuestCard({ mission, state, heroLevel, onOpen }: MissionCardProps): React.JSX.Element {
+/**
+ * Quête principale : la plus grande carte, cerclée de cuivre. Un chapitre verrouillé dit ce qui l'ouvre ; s'il
+ * attend un serment, la carte y mène.
+ */
+function MainQuestCard({ mission, state, heroLevel, onOpen, onOath }: MissionCardProps): React.JSX.Element {
   const { offer, instances, ready, spoken } = useCard(mission, state);
   const locked = missionStatus(content, state, mission.id) === "locked";
+  const oathId = locked ? lockOathId(content, state, mission) : null;
   return (
     <Card
-      onPress={() => onOpen(mission.id)}
+      onPress={() => (oathId !== null ? onOath(oathId) : onOpen(mission.id))}
       accessibilityLabel={`Quête principale. ${locked ? lockedContractSpokenLabel(content, state, mission) : spoken}`}
-      accessibilityHint="Ouvre la fiche du chapitre"
+      accessibilityHint={oathId !== null ? "Ouvre le serment" : "Ouvre la fiche du chapitre"}
       style={[styles.bare, styles.main, ready && styles.ready]}
       testID={`quest-${mission.id}`}
     >
       <SceneBanner scene={sceneOf(mission)} style={[styles.scene, { minHeight: HEIGHT.main }]}>
-        <View style={styles.row}>
+        <SideVeil />
+        <View style={[styles.row, { minHeight: HEIGHT.main }]}>
           <View style={styles.texts}>
             <View style={styles.signs}>
               <Icon name="main_quest" size={size.icon} color={color.copper300} />
@@ -106,17 +138,18 @@ function MainQuestCard({ mission, state, heroLevel, onOpen }: MissionCardProps):
               {mission.name}
             </AppText>
             <View style={[styles.signs, !locked && styles.wrap]}>
-              <LevelDisc level={mission.level} heroLevel={heroLevel} small />
+              {/* Un serment à prononcer : ce n'est pas le niveau qui retient. */}
+              {oathId === null && <LevelDisc level={mission.level} heroLevel={heroLevel} small />}
               {locked ? (
                 <>
-                  <Icon name="lock" size={size.iconSmall} color={color.parch300} />
-                  <AppText variant="small" color={color.parch300} numberOfLines={2} style={styles.shrink}>
+                  <Icon name={oathId !== null ? "main_quest" : "lock"} size={size.iconSmall} color={oathId !== null ? color.brass300 : color.parch300} />
+                  <AppText variant="small" color={oathId !== null ? color.brass300 : color.parch300} numberOfLines={3} style={styles.shrink}>
                     {lockReason(content, state, mission)}
                   </AppText>
                 </>
               ) : (
                 <>
-                  <StatIcons stats={offer.stats} />
+                  <Demand demand={offer.demand} size={DIAL_SIZE.main} />
                   <StatusLine instances={instances} offer={offer} />
                 </>
               )}
@@ -141,14 +174,15 @@ function MissionCard({ mission, state, heroLevel, onOpen }: MissionCardProps): R
       testID={`contract-${mission.id}`}
     >
       <SceneBanner scene={sceneOf(mission)} style={[styles.scene, { minHeight: HEIGHT.near }]}>
-        <View style={styles.row}>
-          <LevelDisc level={mission.level} heroLevel={heroLevel} />
+        <SideVeil />
+        <View style={[styles.row, { minHeight: HEIGHT.near }]}>
+          <Demand demand={offer.demand} size={DIAL_SIZE.near} />
           <View style={styles.texts}>
-            <AppText variant="h3" numberOfLines={1}>
+            <AppText variant="h3" numberOfLines={2}>
               {mission.name}
             </AppText>
             <View style={[styles.signs, styles.wrap]}>
-              <StatIcons stats={offer.stats} />
+              <LevelDisc level={mission.level} heroLevel={heroLevel} small />
               <MissionSigns mission={mission} />
               <StatusLine instances={instances} offer={offer} />
             </View>
@@ -179,7 +213,7 @@ function SmallMissionCard({ mission, state, heroLevel, onOpen }: MissionCardProp
         {instances.length > 0 && <StatusLine instances={instances} offer={offer} />}
       </View>
       <MissionSigns mission={mission} />
-      <StatIcons stats={offer.stats} />
+      <Demand demand={offer.demand} size={DIAL_SIZE.below} />
       <Chest rarity={offer.chest} size={CHEST_SIZE.below} idle={ready} />
     </Card>
   );
@@ -253,6 +287,10 @@ export function MissionsScreen({ scrollRef }: MissionsScreenProps): React.JSX.El
       playSound("tap");
       push({ name: "missionDetail", missionId });
     },
+    onOath: (oathId: string): void => {
+      playSound("tap");
+      push({ name: "oath", oathId });
+    },
   };
   const nothing = board.main.length + board.near.length + board.below.length + board.locked.length + board.replay.length === 0;
 
@@ -311,8 +349,13 @@ const styles = StyleSheet.create({
   scene: { width: "100%", height: "auto" },
   main: { borderColor: color.copper500, borderWidth: border.thick },
   ready: { borderColor: color.brass500 },
-  row: { flexDirection: "row", alignItems: "center", gap: space.s8 },
+  // Le bandeau garde sa marge du bas pour ses enfants : on la reprend, le contenu est centré.
+  row: { flexDirection: "row", alignItems: "center", gap: space.s8, marginBottom: -space.s12, paddingVertical: space.s8 },
   texts: { flex: 1, gap: space.s4 },
+  // Bord à bord malgré les marges du bandeau.
+  veil: { position: "absolute", left: 0, right: "14%", top: 0, bottom: 0, flexDirection: "row", pointerEvents: "none" },
+  veilFull: { flex: 1, backgroundColor: color.scrim },
+  veilBand: { width: 5, backgroundColor: color.scrim },
   signs: { flexDirection: "row", alignItems: "center", gap: space.s8 },
   // Trop d'icônes pour la largeur : la durée et la chance passent ensemble à la ligne.
   wrap: { flexWrap: "wrap", rowGap: space.s4 },

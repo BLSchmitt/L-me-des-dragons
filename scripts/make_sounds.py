@@ -409,6 +409,91 @@ def failure(m, rng):
     m.room(rng, 0.25, 0.22, 200, 2200)
 
 
+# Scène de fin de mission ----------------------------------------------------------------------------
+# Aucun de ces bruits ne dit l'issue : l'équipe et l'adversaire partagent les mêmes. Seuls `verdict_cross` et
+# `verdict_triumph` tranchent, une fois la scène finie.
+
+
+@sound(0.7, -3)
+def battle_enter(m, rng):
+    """Des jetons qu'on pose vite sur la table, et le rideau qui s'ouvre."""
+    m.add(wind(rng, glide(0.5, (0, 420), (0.3, 1900), (0.5, 1200)), 0.5) * swell(0.5, 0.2, 0.25), 0, 0.3)
+    for at, base, force in ((0.1, 420, 0.7), (0.21, 480, 0.75), (0.32, 390, 0.9)):
+        m.add(wood(0.12, base, 0.022), at, force).add(drum(rng, 0.12, 150, 0.025, 0.5, 0.5), at, force * 0.6)
+    m.add(pluck(0.36, hz("D4"), 0.14), 0.32, 0.4)
+    m.room(rng, 0.2, 0.14)
+
+
+@sound(0.55, 1)
+def battle_force(m, rng):
+    """Le choc : un corps massif, la pierre qui saute, un reste de métal."""
+    m.add(drum(rng, 0.45, 92, 0.1, 0.9, 1.0), 0, 1.1).add(drum(rng, 0.25, 168, 0.04, 0.7, 0.8), 0, 0.6)
+    m.add(noise(rng, 0.3, 180, 1900) * decay(0.3, 0.05, 0.001), 0, 0.6).add(steel(rng, 0.3, 410, 0.05, 0.8), 0.004, 0.3)
+    for at, base in ((0.12, 700), (0.17, 560), (0.25, 820)):  # des éclats retombent
+        m.add(wood(0.06, base, 0.01), at, 0.22)
+    m.room(rng, 0.2, 0.14, 200, 2600)
+
+
+@sound(0.42, -1)
+def battle_blade(m, rng):
+    """Une lame passe, touche, et repart."""
+    m.add(wind(rng, glide(0.16, (0, 2200), (0.1, 6400), (0.16, 4200)), 0.22) * swell(0.16, 0.09, 0.05), 0, 0.5)
+    m.add(steel(rng, 0.3, 2350, 0.075, 0.9), 0.09, 0.5).add(strike(rng, 0.05, 900, 6500, 0.008), 0.09, 0.9)
+    m.add(wood(0.08, 520, 0.014), 0.092, 0.35)
+    m.room(rng, 0.16, 0.12, 600, 8000)
+
+
+@sound(0.75, 0)
+def battle_bolt(m, rng):
+    """L'éclair : un claquement déchiré, puis un grondement qui s'en va."""
+    m.add(strike(rng, 0.08, 1600, 11000, 0.012), 0, 1.4).add(drum(rng, 0.4, 84, 0.09, 0.8, 0.7), 0.012, 0.8)
+    dur = 0.3
+    tear = np.repeat(rng.random(int(dur * 170) + 1), SR // 170 + 1)[: int(round(dur * SR))]
+    m.add(noise(rng, dur, 1200, 9000) * (tear > 0.45) * decay(dur, 0.075, 0.001), 0, 0.45)
+    m.add(np.tanh(1.5 * noise(rng, 0.65, 100, 520)) * curve(0.65, (0, 0), (0.05, 1), (0.2, 0.45), (0.3, 0.6), (0.65, 0)), 0.06, 0.35)
+    m.add(np.sin(phase(glide(0.2, (0, 1900), (0.2, 320)))) * decay(0.2, 0.05, 0.002), 0, 0.3)
+    m.room(rng, 0.25, 0.2, 250, 4000)
+
+
+@sound(0.8, 0)
+def battle_banner(m, rng):
+    """La bannière claque au vent, une note de cor, et la ligne s'ébranle."""
+    for at, force in ((0.0, 0.8), (0.075, 0.55)):
+        m.add(noise(rng, 0.1, 260, 2600) * decay(0.1, 0.02, 0.004), at, force)
+    m.add(brass(rng, 0.1, "A3", 0.02, 0.04, 1.0), 0.03, 0.7).add(brass(rng, 0.42, "D4", 0.025, 0.25, 1.1), 0.12, 0.9)
+    steps(rng, m, (0.12, 0.27, 0.42), 0.8, 4)
+    m.room(rng, 0.22, 0.16)
+
+
+@sound(0.9, -2)
+def verdict_cross(m, rng):
+    """Deux traits qui s'abattent sur le bois, sourds ; puis le silence retombe."""
+    for at, base, force in ((0.0, 104, 0.85), (0.19, 82, 1.1)):
+        m.add(wind(rng, glide(0.1, (0, 1500), (0.1, 420)), 0.4) * swell(0.1, 0.06, 0.03), at, 0.25 * force)
+        m.add(drum(rng, 0.4, base, 0.085, 0.5, 0.5), at + 0.06, force).add(wood(0.16, base * 2.6, 0.04), at + 0.06, 0.7 * force)
+        m.add(noise(rng, 0.16, 160, 900) * decay(0.16, 0.035, 0.002), at + 0.06, 0.4 * force)
+    m.add(brass(rng, 0.52, "D3", 0.09, 0.4, 0.4, 0.02), 0.27, 0.3)
+    m.room(rng, 0.2, 0.2, 160, 1600)
+
+
+@sound(1.6, 2)
+def verdict_triumph(m, rng):
+    """Le rouage s'enclenche cran par cran, puis tout sonne : cuivres, cloche, et de petites vis qui retombent."""
+    for i, at in enumerate((0.0, 0.07, 0.13, 0.18)):
+        m.add(steel(rng, 0.07, 980 * 1.09**i, 0.011, 0.8), at, 0.4).add(wood(0.06, 430 * 1.09**i, 0.012), at, 0.45)
+    m.add(steel(rng, 0.6, 587, 0.13, 1.0), 0.24, 0.6)
+    for note, gain in (("A4", 0.8), ("F#4", 0.5)):
+        m.add(brass(rng, 0.14, note, 0.015, 0.05, 1.2), 0.24, gain)
+    for note, gain in (("D5", 1.0), ("A4", 0.65), ("F#5", 0.6), ("D4", 0.6)):
+        m.add(brass(rng, 1.1, note, 0.02, 0.7, 1.4), 0.4, gain)
+    m.add(drum(rng, 0.35, 110, 0.09), 0.24, 0.7).add(drum(rng, 0.7, 98, 0.2), 0.4, 1.0)
+    m.add(bell(1.1, hz("D6"), 0.36), 0.4, 0.32).add(noise(rng, 0.6, 5000, 13000) * decay(0.6, 0.17, 0.004), 0.4, 0.12)
+    m.add(shimmer(rng, 1.0, 16, 2300, 8500, 0.11, 0.8), 0.48, 0.35)
+    for _ in range(8):
+        m.add(coin(rng, 0.16, 2600 + 2200 * rng.random(), 0.03), 0.62 + 0.75 * rng.random(), 0.13)
+    m.room(rng, 0.36, 0.3)
+
+
 # Coffres --------------------------------------------------------------------------------------------
 
 

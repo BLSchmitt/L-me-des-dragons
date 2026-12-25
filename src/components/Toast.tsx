@@ -7,6 +7,7 @@ import type { ToastState } from "../nav/NavContext";
 import { border, color, motion, radius, size, space } from "../theme";
 import { AppText } from "./AppText";
 import { TextButton } from "./TextButton";
+import { USE_NATIVE_DRIVER } from "./nativeDriver";
 import { useReduceMotion } from "./useReduceMotion";
 
 export interface ToastProps {
@@ -35,7 +36,7 @@ export function Toast({ message, visible, actionLabel, onAction, style }: ToastP
         toValue: 1,
         duration: motion.toastInMs,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }).start();
       return;
     }
@@ -43,7 +44,7 @@ export function Toast({ message, visible, actionLabel, onAction, style }: ToastP
       toValue: 0,
       duration: motion.toastOutMs,
       easing: Easing.in(Easing.quad),
-      useNativeDriver: true,
+      useNativeDriver: USE_NATIVE_DRIVER,
     }).start(({ finished }) => {
       if (finished) setMounted(false);
     });

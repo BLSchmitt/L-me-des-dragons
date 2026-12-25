@@ -318,6 +318,33 @@ describe("Retour du navigateur, feuille ouverte", () => {
     expect(game.sheets.count()).toBe(0);
   });
 
+  test("une révélation : un Retour passe la scène, le suivant ferme la révélation, l'onglet n'a pas changé", async () => {
+    const browser = fakeWindow();
+    const game = fakeGame(browser);
+    game.tapTo(selectTab(game.nav, "camp"));
+    const [finish, close] = [jest.fn(), jest.fn()];
+    let shut = (): void => undefined;
+    await game.tapSheets(() => {
+      shut = game.sheets.open(() => undefined); // la feuille « Nommer un héros »
+    });
+    // Comme src/components/Reveal.tsx : la révélation, et sa scène par-dessus, inscrites dès l'ouverture.
+    await game.tapSheets(() => {
+      shut();
+      game.sheets.open(close);
+      game.sheets.open(finish);
+    });
+    browser.pressBack();
+    await Promise.resolve();
+    expect([finish, close].map((fn) => fn.mock.calls.length)).toEqual([1, 0]);
+    browser.pressBack();
+    await Promise.resolve();
+    expect([finish, close].map((fn) => fn.mock.calls.length)).toEqual([1, 1]);
+    expect(game.nav).toEqual({ tab: "camp", stack: [] });
+    browser.pressBack();
+    expect(game.nav).toEqual(INITIAL_NAV);
+    expect(browser.hasLeft()).toBe(false);
+  });
+
   test("une feuille en remplace une autre : l'historique ne bouge pas, le Retour ferme la seconde", async () => {
     const browser = fakeWindow();
     const game = fakeGame(browser);

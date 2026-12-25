@@ -89,7 +89,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingTop: space.s12,
     paddingHorizontal: size.screenMargin,
-    backgroundColor: color.ink800,
+    backgroundColor: color.sheet,
     borderTopWidth: border.thick,
     borderTopLeftRadius: radius.plate,
     borderTopRightRadius: radius.plate,

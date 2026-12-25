@@ -26,7 +26,7 @@ export function StatGains({ gains }: { gains: readonly StatGain[] }): React.JSX.
       {gains.map(({ stat, amount }) => (
         <View key={stat} style={styles.gain}>
           <Icon name={STAT_LOOK[stat].icon} size={size.iconSmall} color={STAT_LOOK[stat].color} />
-          <AppText variant="smallStrong" color={STAT_LOOK[stat].color}>
+          <AppText variant="smallStrong" color={color.parch100}>
             {`${amount > 0 ? "+" : "−"}${Math.abs(amount)}`}
           </AppText>
         </View>

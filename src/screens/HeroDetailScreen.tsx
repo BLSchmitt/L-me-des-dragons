@@ -5,17 +5,20 @@ import React, { useState } from "react";
 import { AppHeader, EmptyState, ScreenFrame } from "../components";
 import { content } from "../data";
 import { lookup } from "../game/engine";
-import type { HeroId } from "../game/engine";
+import type { HeroId, OathId } from "../game/engine";
 import { useNavActions } from "../nav";
 import { playSound } from "../services/gameSound";
 import { collectMission, useGame } from "../state/store";
 import { HeroSplit } from "./HeroesScreen";
+import type { HeroPane } from "./HeroPanel";
 
 export interface HeroDetailScreenProps {
   heroId: HeroId;
+  /** Volet ouvert en arrivant (défaut : l'équipement). */
+  pane?: HeroPane;
 }
 
-export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.Element {
+export function HeroDetailScreen({ heroId, pane }: HeroDetailScreenProps): React.JSX.Element {
   const game = useGame();
   const { pop, push, replace } = useNavActions();
   const [shownId, setShownId] = useState<HeroId>(heroId);
@@ -47,9 +50,15 @@ export function HeroDetailScreen({ heroId }: HeroDetailScreenProps): React.JSX.E
     push({ name: "result", result, fromRoute: here });
   };
 
+  // Démonté sous le serment, lui aussi : la route retient le volet d'où l'on est parti.
+  const swear = (oathId: OathId): void => {
+    replace({ name: "heroDetail", heroId: shownId, pane: "growth" });
+    push({ name: "oath", oathId });
+  };
+
   return (
     <ScreenFrame scroll={false} padded={false} header={<AppHeader title="Héros" onBack={pop} />}>
-      <HeroSplit heroId={shownId} onSelect={setShownId} onCollect={collect} />
+      <HeroSplit heroId={shownId} firstPane={pane} onSelect={setShownId} onCollect={collect} onOath={swear} />
     </ScreenFrame>
   );
 }

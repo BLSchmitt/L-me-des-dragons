@@ -4,26 +4,34 @@ import type { IconName } from "../components/Icon";
 import {
   STATS,
   arcOf,
+  checkPromote,
   chestItem,
   encounterFlag,
+  heroAbilities,
+  heroGrowth,
   heroNameInSentence,
   heroStatsAtLevel,
+  heroTitle,
   isMaxLevel,
   isTroopMaxLevel,
   lookup,
   missionStatus,
+  oathChoice,
+  troopXpForLevel,
   xpForLevel,
 } from "../game/engine";
 import type {
   ChronicleId,
   GameContent,
   GameState,
+  HeroAbility,
   HeroDef,
   HeroId,
   ItemId,
   MissionDef,
   MissionId,
   MissionResult,
+  OathId,
   Rarity,
   Stat,
   Stats,
@@ -32,6 +40,7 @@ import type {
 } from "../game/engine";
 import { SLOT_LABELS } from "./shared";
 import { STAT_LOOK, statGains } from "./statView";
+import { altarsLine, comingHeroes } from "./storyView";
 
 const NBSP = "\u00A0";
 
@@ -153,9 +162,17 @@ interface Climb {
   xpAfter: number;
 }
 
-/** Découpe une montée d'expérience en étapes : la barre se remplit, puis repart de zéro au niveau suivant. */
-export function xpSteps(content: GameContent, climb: Climb, isMax: (level: number) => boolean): XpStep[] {
-  const share = (level: number, xp: number): number => (isMax(level) ? 1 : Math.min(1, Math.max(0, xp / xpForLevel(content, level))));
+/**
+ * Découpe une montée d'expérience en étapes : la barre se remplit, puis repart de zéro au niveau suivant.
+ * `need` : l'expérience d'un niveau (défaut : celle d'un héros ; un bataillon a la sienne).
+ */
+export function xpSteps(
+  content: GameContent,
+  climb: Climb,
+  isMax: (level: number) => boolean,
+  need: (content: GameContent, level: number) => number = xpForLevel,
+): XpStep[] {
+  const share = (level: number, xp: number): number => (isMax(level) ? 1 : Math.min(1, Math.max(0, xp / need(content, level))));
   const { levelBefore, xpBefore, levelAfter, xpAfter } = climb;
   const steps: XpStep[] = [];
   for (let level = levelBefore; level <= Math.max(levelBefore, levelAfter); level += 1) {
@@ -170,25 +187,43 @@ export function someoneLeveled(views: readonly ReturnView[]): boolean {
   return views.some((view) => view.steps.length > 1);
 }
 
-/** Ce que des niveaux gagnés apportent à un héros : points et noms de capacités (vides sans niveau gagné). */
-export function levelUpGains(content: GameContent, def: HeroDef | undefined, before: number, after: number): Pick<ReturnView, "gains" | "abilities"> {
+/**
+ * Ce que des niveaux gagnés apportent à un héros : points et noms de capacités (vides sans niveau gagné).
+ * `growth`, `own` : ce que donne sa voie, s'il en suit une (défaut : ce que donne le héros).
+ */
+export function levelUpGains(
+  content: GameContent,
+  def: HeroDef | undefined,
+  before: number,
+  after: number,
+  growth: Stats | undefined = def?.growth,
+  own: readonly HeroAbility[] = def?.abilities ?? [],
+): Pick<ReturnView, "gains" | "abilities"> {
   if (def === undefined || after <= before) return { gains: [], abilities: [] };
-  const low = heroStatsAtLevel(def, before);
-  const high = heroStatsAtLevel(def, after);
+  const low = heroStatsAtLevel(def, before, growth);
+  const high = heroStatsAtLevel(def, after, growth);
   const gained: Partial<Stats> = {};
   for (const stat of STATS) gained[stat] = high[stat] - low[stat];
-  const abilities = def.abilities
+  const abilities = own
     .filter(({ level }) => level > before && level <= after)
     .flatMap(({ abilityId }) => lookup(content.abilities, abilityId)?.name ?? []);
   return { gains: statGains(gained), abilities };
 }
 
-export function returnViews(content: GameContent, result: MissionResult): ReturnView[] {
+/** `state`, s'il est donné : la voie des héros compte dans ce que leurs niveaux apportent. */
+export function returnViews(content: GameContent, result: MissionResult, state?: GameState): ReturnView[] {
   const heroes = result.heroes.map((hero): ReturnView => {
     const def = lookup(content.heroes, hero.heroId);
     const name = def?.name ?? "Un héros";
     const leveled = hero.levelAfter > hero.levelBefore;
-    const { gains, abilities } = levelUpGains(content, def, hero.levelBefore, hero.levelAfter);
+    const { gains, abilities } = levelUpGains(
+      content,
+      def,
+      hero.levelBefore,
+      hero.levelAfter,
+      state && heroGrowth(content, state, hero.heroId),
+      state && heroAbilities(content, state, hero.heroId),
+    );
     const counted = hero.xpGained > 0 && !isMaxLevel(content, hero.levelBefore);
     const spoken = [name];
     if (counted) spoken.push(`+${hero.xpGained} d'expérience`);
@@ -218,13 +253,13 @@ export function returnViews(content: GameContent, result: MissionResult): Return
     const spoken = [name];
     if (counted) spoken.push(`+${troop.xpGained} d'expérience`);
     if (climb.levelAfter > climb.levelBefore) spoken.push(`passe au niveau ${climb.levelAfter}`);
-    spoken.push(troop.disbanded ? "bataillon dissous" : troop.losses > 0 ? `${troop.losses} pertes, il en reste ${troop.countAfter}` : "aucune perte");
+    spoken.push(troop.disbanded ? "bataillon dissous" : troop.losses > 0 ? `${troop.losses} ${troop.losses > 1 ? "pertes" : "perte"}, il en reste ${troop.countAfter}` : "aucune perte");
     return {
       key: `t-${troop.troopId}`,
       family: "troop",
       emblemId: troop.typeId,
       name,
-      steps: xpSteps(content, climb, (level) => isTroopMaxLevel(content, level)),
+      steps: xpSteps(content, climb, (level) => isTroopMaxLevel(content, level), troopXpForLevel),
       gain: counted ? `+${troop.xpGained}${NBSP}XP` : null,
       loss,
       gains: [],
@@ -236,7 +271,7 @@ export function returnViews(content: GameContent, result: MissionResult): Return
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Rencontre
+// Rencontre, serment
 // ---------------------------------------------------------------------------------------------------
 
 export interface EncounterPrompt {
@@ -252,6 +287,48 @@ export function encounterPrompt(content: GameContent, state: GameState, result: 
   return { heroId: hero.id, label: `Rencontrer ${heroNameInSentence(hero.name)}` };
 }
 
+export interface OathPrompt {
+  oathId: OathId;
+  /** « Prêter serment » */
+  label: string;
+}
+
+/** Le serment ouvert par ce chapitre, tant qu'il n'est pas prononcé ; null ensuite, ou si l'histoire ne le connaît plus. */
+export function oathPrompt(content: GameContent, state: GameState, result: MissionResult): OathPrompt | null {
+  const oath = lookup(content.missions, result.missionId)?.oath;
+  if (oath === undefined || oath.id !== result.oathId || oathChoice(content, state, oath.id) !== undefined) return null;
+  return { oathId: oath.id, label: "Prêter serment" };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Fin d'un récit
+// ---------------------------------------------------------------------------------------------------
+
+/** Le mot de la fin, au retour du dernier chapitre d'un héros. */
+export interface ArcEnding {
+  heroId: HeroId;
+  /** « Fin du récit de Pierre » */
+  heading: string;
+  /** Ce qu'il est devenu : « Le Bâtisseur ». */
+  title: string;
+  /** « Autels relevés : 3 / 1 000 », puis « À venir : la Chamane et le Prince » ; vide s'il n'y a rien à dire. */
+  lines: string[];
+}
+
+/** Le mot de la fin si ce retour réussit le dernier chapitre d'un récit ; null sinon. */
+export function arcEnding(content: GameContent, state: GameState, result: MissionResult): ArcEnding | null {
+  const arc = arcOf(content, result.missionId);
+  const hero = lookup(content.heroes, arc?.heroId);
+  if (!result.success || arc === undefined || hero === undefined || arc.missionIds[arc.missionIds.length - 1] !== result.missionId) return null;
+  const coming = comingHeroes(content, state);
+  return {
+    heroId: hero.id,
+    heading: `Fin du récit de ${heroNameInSentence(hero.name)}`,
+    title: heroTitle(content, state, hero.id),
+    lines: [altarsLine(state), coming !== null ? `À venir${NBSP}: ${heroNameInSentence(coming.names)}` : null].filter((line) => line !== null),
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Histoire et missions ouvertes par ce retour
 // ---------------------------------------------------------------------------------------------------
@@ -265,6 +342,9 @@ export type DiscoveryView =
   | { key: string; kind: "chapter" | "contract"; missionId: MissionId; title: string }
   /** Un type de bataillon qu'on peut maintenant recruter au camp. */
   | { key: string; kind: "troop"; typeId: TroopTypeId; title: string };
+
+/** Au retour d'une mission, en plus : un bataillon d'où un héros peut maintenant sortir, au camp. */
+export type ReturnDiscovery = DiscoveryView | { key: string; kind: "promotion"; troopId: string; title: string };
 
 /** Le chapitre réussi dont le récit est à lire, ou null (contrat, échec). */
 function taleOf(content: GameContent, result: MissionResult): DiscoveryView | null {
@@ -301,9 +381,21 @@ export function unlockedDiscoveries(content: GameContent, state: GameState, unlo
   return [...pages, ...troops, ...missions];
 }
 
+/** Les bataillons que CETTE mission a rendus prêts à donner un héros (tant que c'est encore possible). */
+function promotions(content: GameContent, state: GameState, result: MissionResult): ReturnDiscovery[] {
+  const { troopHeroLevel } = content.rules;
+  return result.troops.flatMap(({ troopId, typeId, levelBefore, levelAfter }): ReturnDiscovery[] => {
+    const type = lookup(content.troopTypes, typeId);
+    const reached = levelBefore < troopHeroLevel && levelAfter >= troopHeroLevel;
+    if (type === undefined || !reached || checkPromote(content, state, troopId) !== null) return [];
+    return [{ key: `promotion-${troopId}`, kind: "promotion", troopId, title: `${type.name} à promouvoir` }];
+  });
+}
+
 /** Au retour d'une mission : ce qui s'ouvre. Après un chapitre, son récit prend la place des pages. */
-export function discoveries(content: GameContent, state: GameState, result: MissionResult): DiscoveryView[] {
+export function discoveries(content: GameContent, state: GameState, result: MissionResult): ReturnDiscovery[] {
   const tale = taleOf(content, result);
   const found = unlockedDiscoveries(content, state, result.unlocked);
-  return tale === null ? found : [tale, ...found.filter((view) => view.kind !== "page")];
+  const opened = tale === null ? found : [tale, ...found.filter((view) => view.kind !== "page")];
+  return [...promotions(content, state, result), ...opened];
 }

@@ -8,11 +8,13 @@ import {
   heroNameInSentence,
   isRepeatable,
   lookup,
-  resultText,
+  missionTexts,
+  oathChoice,
+  pendingOaths,
   splitParagraphs,
   statsOf,
 } from "../game/engine";
-import type { ArcDef, GameContent, GameState, HeroId, MissionDef, MissionId } from "../game/engine";
+import type { ArcDef, Condition, GameContent, GameState, HeroId, MissionDef, MissionId, OathId, Stat } from "../game/engine";
 import { LOCKED_CHRONICLE_TITLE, countLabel, describeLock, instanceRemainingMs, missionOverline } from "./shared";
 import type { ChronicleRow } from "./shared";
 
@@ -54,6 +56,18 @@ export function storySegments(selected: StorySegment, unreadChronicle: boolean):
  */
 export type ChapterState = "done" | "ready" | "running" | "open" | "next" | "hidden";
 
+/** Le serment qui suit un chapitre réussi. `pending` : il attend. `sworn` : prononcé, il se relit. */
+export interface ChapterOath {
+  oathId: OathId;
+  state: "pending" | "sworn";
+  /** « Pierre doit choisir », ou la phrase choisie. */
+  title: string;
+  /** Caractéristique de la voie choisie (icône et couleur) ; null tant que rien n'est juré. */
+  stat: Stat | null;
+  spoken: string;
+  hint: string;
+}
+
 export interface ChapterRow {
   missionId: MissionId;
   number: number;
@@ -68,6 +82,8 @@ export interface ChapterRow {
   spoken: string;
   /** Effet de l'appui, pour le lecteur d'écran. */
   hint?: string;
+  /** Absent si le chapitre n'a pas de serment, ou n'est pas encore réussi : rien ne trahit sa venue. */
+  oath?: ChapterOath;
 }
 
 const STATE_LABEL: Record<"ready" | "running" | "open", string> = {
@@ -88,6 +104,26 @@ export interface ArcView {
   /** « Le marteau et la pierre, l'histoire de Pierre, 3 chapitres sur 7 » */
   spoken: string;
   rows: ChapterRow[];
+}
+
+function chapterOath(content: GameContent, state: GameState, mission: MissionDef): ChapterOath | undefined {
+  const { oath } = mission;
+  if (oath === undefined) return undefined;
+  const hero = lookup(content.heroes, oath.heroId);
+  const chosen = oathChoice(content, state, oath.id);
+  if (chosen !== undefined) {
+    return {
+      oathId: oath.id,
+      state: "sworn",
+      title: chosen.label,
+      stat: hero?.paths?.find(({ id }) => id === chosen.pathId)?.stat ?? null,
+      spoken: `Serment, ${oath.title}${NBSP}: ${chosen.label}.`,
+      hint: "Relit le serment",
+    };
+  }
+  if (!pendingOaths(content, state).some((pending) => pending.oath.id === oath.id)) return undefined;
+  const title = `${hero?.name ?? ""} doit choisir`;
+  return { oathId: oath.id, state: "pending", title, stat: null, spoken: `Serment, ${oath.title}. ${title}.`, hint: "Ouvre le serment" };
 }
 
 function arcView(content: GameContent, state: GameState, arc: ArcDef): ArcView {
@@ -119,6 +155,7 @@ function arcView(content: GameContent, state: GameState, arc: ArcDef): ArcView {
         opens: "reader",
         spoken: `${heading}, ${mission.name}, terminé.`,
         hint: "Relit le chapitre",
+        oath: chapterOath(content, state, mission),
       };
     }
     const instance = status === "active" ? activeInstanceOfMission(state, mission.id) : undefined;
@@ -187,6 +224,11 @@ export function altarsLine(state: GameState): string | null {
   return `Autels relevés${NBSP}: ${formatCount(altarsRaised(state))}${NBSP}/${NBSP}${formatCount(ALTARS_PROMISED)}`;
 }
 
+/** Au retour d'une mission qui relève un autel : où en est la promesse. null pour les autres, ou après un échec. */
+export function altarsAfter(state: GameState, { missionId, success }: { missionId: MissionId; success: boolean }): string | null {
+  return success && ALTAR_MISSIONS.includes(missionId) ? altarsLine(state) : null;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // À venir
 // ---------------------------------------------------------------------------------------------------
@@ -232,8 +274,8 @@ function isReadable(state: GameState, mission: MissionDef): boolean {
 }
 
 /**
- * Relecture d'une mission TERMINÉE : introduction, choix fait, texte de réussite (celui de l'option
- * choisie s'il existe). null pour une mission répétable, un identifiant inconnu, une mission pas encore
+ * Relecture d'une mission TERMINÉE : introduction, choix fait, texte de réussite (celui de l'option choisie
+ * s'il existe), tels que les serments d'alors les ont écrits (`missionTexts`). null pour une mission répétable, un identifiant inconnu, une mission pas encore
  * réussie ou qui n'a aucun texte.
  */
 export function chapterReading(content: GameContent, state: GameState, missionId: string | undefined): ChapterReading | null {
@@ -242,8 +284,9 @@ export function chapterReading(content: GameContent, state: GameState, missionId
   const success = state.journal.find((entry) => entry.missionId === mission.id && entry.outcome === "success");
   const optionId = success?.optionId ?? null;
   const option = mission.choice?.options.find((candidate) => candidate.id === optionId);
-  const intro = splitParagraphs(mission.intro ?? "");
-  const outcome = splitParagraphs(resultText(mission, optionId, "success") ?? "");
+  const texts = missionTexts(content, state, mission);
+  const intro = splitParagraphs(texts.intro ?? "");
+  const outcome = splitParagraphs(option?.resultText ?? texts.successText ?? "");
   if (intro.length + outcome.length === 0) return null;
   return {
     missionId: mission.id,
@@ -267,8 +310,29 @@ export function sideTales(content: GameContent, state: GameState): SideTaleRow[]
     .map(({ id, name }) => ({ missionId: id, title: name }));
 }
 
-/** Fiches affichées d'une catégorie : toutes celles qu'on a, et seulement la prochaine à découvrir. */
-export function shownRows(rows: readonly ChronicleRow[]): ChronicleRow[] {
-  const next = rows.find((row) => !row.revealed);
+/** Vrai si cette condition tient à la voie d'un héros. */
+function dependsOnPath(condition: Condition | undefined): boolean {
+  switch (condition?.type) {
+    case "heroPath":
+      return true;
+    case "all":
+    case "any":
+      return condition.of.some(dependsOnPath);
+    case "not":
+      return dependsOnPath(condition.of);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Fiches affichées d'une catégorie : toutes celles qu'on a, et seulement la prochaine à découvrir. Une fiche de
+ * voie ne s'annonce jamais : son indice dirait ce qu'un serment réserve, et elle peut ne jamais s'ouvrir.
+ */
+export function shownRows(content: GameContent, rows: readonly ChronicleRow[]): ChronicleRow[] {
+  const next = rows.find((row) => {
+    const chronicle = lookup(content.chronicles, row.id);
+    return !row.revealed && !dependsOnPath(chronicle?.revealedWhen);
+  });
   return [...rows.filter((row) => row.revealed), ...(next !== undefined ? [next] : [])];
 }
