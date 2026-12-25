@@ -12,26 +12,39 @@ Expo SDK 58, React Native, TypeScript strict.
 - **Un héros au départ** : Pierre. La Chamane et le Prince sont annoncés (« bientôt »). Cinq
   **compagnons** se rencontrent en mission : à la fin, on accueille le compagnon (le choix lui donne aussi
   des points) ou on le refuse contre autre chose. Ce choix est définitif.
-- **Quatre caractéristiques** : Force, Agilité, Magie, Meneur. Chaque mission en demande une. Elles montent
-  avec le niveau (7 au plus), l'équipement et le don de la rencontre. Le meilleur Meneur de l'équipe
+- **Quatre caractéristiques** : Force, Agilité, Magie, Meneur. Chaque mission en demande une ou deux, dans des
+  proportions affichées. Elles montent avec le niveau (7 au plus), l'équipement, le don de la rencontre et,
+  pour Pierre, ses serments. Le meilleur Meneur de l'équipe
   renforce les bataillons ; sur une mission de Meneur, ils servent avec leur meilleure caractéristique.
   Quatre capacités par héros, apprises aux niveaux 1, 3, 5 et 7.
-- **Points de vie** : un héros ne meurt jamais ; sous la moitié, il se repose.
+- **Serments** : trois fois dans l'histoire (avant les chapitres 3, 5 et 7), Pierre doit choisir. Chaque choix
+  est définitif, le pousse vers une **voie** (le marteau, la tempête, le bâtisseur), et change ses points, ses
+  capacités, son apparence, la suite des textes et certaines approches. On peut mélanger les voies ; deux
+  serments sur la même donnent un objet qui n'existe pas autrement.
+- **Points de vie** : un héros ne meurt jamais ; sous 40 %, il se repose. Un échec blesse beaucoup plus
+  qu'une réussite. Le cadre du portrait s'abîme avec la vie. On guérit avec le temps, ou avec une **potion**
+  payée en or, qui soigne peu à peu : le héros reste au camp pendant ce temps.
 - **Bataillons** recrutés avec l'or commun (fantassins, archers-chasseurs, apprentis mages), chacun
   débloqué par une mission secondaire : ils ne partent qu'avec un héros, gagnent de l'expérience, subissent
   des pertes, fusionnent. Nombre limité par type ; la limite s'agrandit contre de l'or.
+- **Du bataillon au héros** : un bataillon de niveau 6 peut disparaître pour qu'un de ses soldats devienne un
+  héros à part entière. Deux vétérans possibles par type, tirés au sort.
 - **Inventaire commun** à tous les héros ; quelques objets sont réservés à l'un d'eux.
 - **Consommables**, utilisés pour une seule mission.
 - **Missions secondaires**, du niveau 1 au niveau 7, ouvertes peu à peu par l'histoire. La plupart sont
   **uniques** : réussies une fois, elles disparaissent ; ratées, elles se retentent. Les camps de gnolls, les
   golems de sable et « Un millier d'autels » se refont à volonté.
-- **Approches** : souvent plusieurs façons de faire la même mission, avec chacune sa caractéristique, sa
-  durée, sa difficulté et parfois ses récompenses. De 25 secondes à quelques minutes (durées de test).
+- **Approches** : souvent plusieurs façons de faire la même mission, avec chacune ses caractéristiques, sa
+  durée, ses risques et parfois ses récompenses. La plus prudente demande plus d'agilité et moins de force,
+  blesse moins et dure plus longtemps. De 25 secondes à quelques minutes (durées de test).
 - **Mission sur une seule page** : adversaires, durée, coffre, chance de réussite, équipe, choix. On
   glisse les héros, les bataillons et les objets dans les ronds, ou on les touche.
 - **Coffres** : vert, bleu, violet ou or selon la meilleure récompense (objet, sinon or). Avant de
-  partir, un appui montre le contenu exact. Au retour : coche verte ou croix rouge, puis ouverture du
-  coffre. L'animation se coupe dans les Réglages.
+  partir, un appui montre le contenu exact.
+- **Fin de mission** : une courte scène montre l'équipe face à l'adversaire de la mission, puis le coffre :
+  barré d'une croix rouge, ou triomphe et coche verte. On la passe d'un appui ; elle se coupe dans les Réglages.
+- **Cinq styles d'illustrations** au choix (vitrail, papier découpé, encre vive, songe étoilé, figurines) :
+  Réglages → « Illustrations » les compare sur tous les personnages, adversaires et décors, avec leurs états.
 - **Issue tirée au lancement** : chance = puissance de l'équipe / (puissance + difficulté), entre 5 et
   95 %. Échec : un tiers de l'XP, ni or ni objet, des blessés et des pertes.
 - **L'histoire de Pierre**, « Le marteau et la pierre » : 7 chapitres à la suite. Trois d'entre eux
@@ -78,9 +91,8 @@ Android, la même pour tout le monde : il sert à essayer le jeu, pas à le publ
 une autre clé (build EAS, Play Store) ne s'installe pas par-dessus : il faut d'abord désinstaller,
 ce qui efface la partie.
 
-**Rien n'a encore été exécuté sur un appareil Android.** Le jeu est vérifié par les contrôles
-ci-dessous (types, tests automatiques, export du bundle Android, construction de l'APK), pas encore
-sur un vrai téléphone.
+Un APK construit ainsi a été installé sur un Pixel 7a. Le reste du jeu est vérifié par les contrôles
+ci-dessous (types, tests automatiques, export du bundle Android) et dans un navigateur au format téléphone.
 
 ## Version web
 
@@ -144,8 +156,15 @@ L'export Android se met hors du dépôt ; `dist/` (export web) est ignoré par g
   difficulté, XP, or et durée des missions, approches, capacités.
 - `src/state/` : état de l'application, sauvegarde, préférences ; `src/services/` : notifications et sons.
 - `src/screens/`, `src/components/`, `src/nav/`, `src/theme.ts` : interface.
+- `src/art/` : catalogue des illustrations (qui est dessiné, dans quel style, quel état, quelle apparence) et
+  choix de l'image à afficher. `images.ts` est généré.
+- `art/packs/<style>/` : les dessins, écrits en SVG par calques (corps, visage, tenue, accessoires, cadre).
+  `node scripts/render_art.mjs` les transforme en images dans `assets/art/` (il faut Chrome) ; `--check` vérifie
+  qu'il n'en manque aucune, `--registry` refait `images.ts`. Pour ajouter une apparence à un héros (saison, boutique,
+  équipement), suivre l'en-tête de `src/art/catalog.ts` ; le format des dessins est dans `art/README.md`.
 - `scripts/` : `make_icons.py`, `make_scenes.py`, `make_chests.py` et `make_sounds.py` génèrent les
   pictogrammes, les décors, les coffres et les sons d'`assets/` ; `--check` vérifie qu'ils sont à jour.
+  `make_decor.mjs` dessine les rouages et la montre de l'interface.
 
 Les tests (`src/**/*.test.ts`) tournent sous Node, sans React Native. Le dossier `doc/` (le livre
 et les notes de conception) est suivi par git et public, comme le reste du dépôt : n'y mets rien de privé.
