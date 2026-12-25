@@ -1,0 +1,49 @@
+// Têtes et corps d'animaux-automates, partagés par Grands-Yeux et les adversaires.
+import { aplat, bille, cercle, clair, clip, courbe, ellipse, f1, filet, g, halo, lin, lustre, membre, piece, polaire, rad, rotule, rouage, serie, sombre, trait, vis } from "./style.mjs";
+
+/** Gros œil de verre rond, cerclé de laiton. */
+export const lentille = (x, y, r, iris = "#e8a033", { regard = [0, 0], paupiere = 0, m = "laiton", c = "#EE9A4D", biais = 0, pupille = 0.46 } = {}) => {
+  const [px, py] = [x + regard[0] * r * 0.28, y + regard[1] * r * 0.28], cl = clip(`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>`);
+  return piece(cercle(x, y, r * 1.16), m, Math.max(1.4, r * 0.1)) + `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${rad(["#ffffff", "#fff8f0", "#e3d3e6"], 0.5, 0.5, 0.55, 0.4, 0.35)}"/><circle cx="${f1(px)}" cy="${f1(py)}" r="${f1(r * 0.72)}" fill="${sombre(iris, 0.6)}"/><circle cx="${f1(px)}" cy="${f1(py)}" r="${f1(r * 0.67)}" fill="${rad([[0, sombre(iris, 0.35)], [0.55, iris], [0.9, clair(iris, 0.5)], [1, sombre(iris, 0.2)]])}"/>` +
+    (r > 12 ? serie(18, (i) => { const [a, b] = [polaire(px, py, r * 0.4, i * 20), polaire(px, py, r * 0.6, i * 20 + 3)]; return trait(`M${f1(a[0])} ${f1(a[1])}L${f1(b[0])} ${f1(b[1])}`, i % 2 ? "#fff6d0" : sombre(iris, 0.3), r * 0.05, 0.55); }) : "") +
+    `<circle cx="${f1(px)}" cy="${f1(py)}" r="${f1(r * pupille * 0.78)}" fill="#1d0f24"/><circle cx="${f1(px - r * 0.24)}" cy="${f1(py - r * 0.28)}" r="${f1(r * 0.2)}" fill="#fff"/><circle cx="${f1(px + r * 0.26)}" cy="${f1(py + r * 0.26)}" r="${f1(r * 0.09)}" fill="#fff" opacity=".9"/>` +
+    (paupiere ? `<g clip-path="${cl}"><g transform="rotate(${biais} ${f1(x)} ${f1(y)})">` + aplat(`M${f1(x - r * 1.5)} ${f1(y - r * 1.5)}H${f1(x + r * 1.5)}V${f1(y - r + 2 * r * paupiere)}Q${f1(x)} ${f1(y - r + 2 * r * paupiere + r * 0.22)} ${f1(x - r * 1.5)} ${f1(y - r + 2 * r * paupiere)}Z`, lin([clair(c, 0.2), c, sombre(c, 0.2)])) + trait(`M${f1(x - r * 1.5)} ${f1(y - r + 2 * r * paupiere)}Q${f1(x)} ${f1(y - r + 2 * r * paupiere + r * 0.22)} ${f1(x + r * 1.5)} ${f1(y - r + 2 * r * paupiere)}`, sombre(c, 0.55), r * 0.1) + `</g></g>` : "");
+};
+/** Crocs d'ivoire alignés sur une ligne : liste [x, y, taille, vers le haut ?]. */
+export const crocs = (l) => l.map(([x, y, s, haut]) => piece(haut ? `M${x - s * 0.45} ${y}Q${x} ${y - s * 0.3} ${x + s * 0.45} ${y}L${x} ${y - s * 1.3}Z` : `M${x - s * 0.45} ${y}Q${x} ${y + s * 0.3} ${x + s * 0.45} ${y}L${x} ${y + s * 1.3}Z`, "#fff6e4", 1.4)).join("");
+/** Boucle de cheveux, tache, plaque… petites taches rondes d'émail incrustées. */
+export const taches = (l, c) => l.map(([x, y, a, b = a, r = 0]) => `<g transform="rotate(${r} ${x} ${y})">${aplat(ellipse(x, y, a, b), c, 0.85)}${aplat(ellipse(x - a * 0.2, y - b * 0.3, a * 0.5, b * 0.25), "#ffffff", 0.22)}</g>`).join("");
+
+/** Tête de hyène mécanique, de face (0;0 = entre les yeux). */
+export const hyene = ({ c = "#EE9A4D", ventre = "#ffe6c4", tache = "#7a3f34", iris = "#f0a21e", yeux = 33, ecart = 38, oreille = 1, dechiree = true, regard = [0, 0], paupiere = [0, 0], biais = 0, bouche = "sourire", blesse = false, elite = false, criniere = "#6b3340", colere = 0 } = {}) => {
+  const oreilleD = (q) => { const trou = dechiree && q > 0; return g(piece(trou ? "M-24 34C-46 -10 -36 -84 16 -118L22 -92L38 -104C62 -66 52 -30 60 -22L44 -14C44 10 26 34 8 44Z" : "M-24 34C-46 -10 -36 -84 16 -118C62 -74 60 -4 8 44Z", c, 7) + piece(trou ? "M-10 24C-26 -10 -16 -62 14 -90L18 -72L30 -80C42 -52 36 -30 40 -24L28 -14C28 2 18 20 4 28Z" : "M-10 24C-26 -10 -16 -62 14 -90C42 -52 40 0 4 28Z", "#f3a19a", 5) + (trou ? vis(24, -76, 4) + vis(46, -30, 4, 80) + trait("M22 -92L18 -74M60 -22L42 -14", "#c98a36", 2.4) : bille(2, -58, 4) + bille(6, -30, 4)), { x: q * 66, y: -44, r: q * 24, s: q * oreille, sy: oreille }); };
+  return oreilleD(-1) + oreilleD(1) +
+    [-2, -1, 0, 1, 2].map((i) => piece(`M${i * 13 - 9} -70Q${i * 16} -${124 - Math.abs(i) * 10} ${i * 21 + 6} -${128 - Math.abs(i) * 12}Q${i * 15 + 12} -92 ${i * 13 + 10} -68Z`, criniere, 2.6)).join("") +
+    piece(courbe([[0, -84], [50, -72], [78, -34], [80, 10], [62, 48], [34, 70], [0, 78], [-34, 70], [-62, 48], [-80, 10], [-78, -34], [-50, -72]], true), c, 10) + taches([[-52, -50, 10, 7, -30], [54, -46, 11, 8, 30], [-66, 20, 7, 9], [67, 16, 8, 10], [20, -66, 7, 5, 15], [-22, -68, 6, 5, -10]], tache) +
+    [-1, 1].map((q) => lentille(q * ecart, -8, yeux, iris, { regard, c, paupiere: blesse && q > 0 ? 0.48 : paupiere[q < 0 ? 0 : 1], biais: q * biais })).join("") +
+    piece(courbe([[0, 14], [26, 20], [42, 42], [34, 64], [0, 74], [-34, 64], [-42, 42], [-26, 20]], true), ventre, 6) + piece("M-17 20Q0 12 17 20Q16 34 0 38Q-16 34 -17 20Z", "#4a2a44", 3) +
+    (bouche === "sourire" ? `<path d="M-26 48Q0 58 26 48Q22 72 0 73Q-22 72 -26 48Z" fill="#7c2c3a"/>` + aplat(ellipse(0, 67, 11, 5), "#f08a86") + trait("M-30 45Q0 60 30 45M0 38V52", "#4a2a44", 3) + crocs([[-15, 53, 9], [15, 53, 9]]) : bouche === "rictus" ? `<path d="M-34 44Q0 54 34 44Q36 66 0 72Q-36 66 -34 44Z" fill="#5f2236"/>` + crocs([[-24, 49, 9], [-9, 52, 8], [9, 52, 8], [24, 49, 9], [-15, 68, 7, 1], [15, 68, 7, 1]]) + trait("M-36 41Q0 57 36 41M0 38V50", "#4a2a44", 3) : trait("M-22 60Q-11 50 0 54Q11 50 22 60M0 38V54", "#4a2a44", 3)) +
+    (colere ? [-1, 1].map((q) => piece(`M${q * 6} -34L${q * 66} -${48 + colere * 6}L${q * 70} -${38 + colere * 4}L${q * 10} -20Z`, tache, 2.4)).join("") : [-1, 1].map((q) => piece(courbe([[q * 20, -50], [q * 40, -60], [q * 60, -52], [q * 58, -47], [q * 40, -53], [q * 22, -45]], true), tache, 1.6)).join("")) + vis(-72, 0, 4) + vis(72, 0, 4, 80);
+};
+/** Patte à griffes de laiton, posée ou serrée. */
+export const patte = (x, y, c, { s = 1, sens = 1, r = 0 } = {}) => g(piece("M-24 -14Q-30 10 -14 20H18Q30 8 22 -14Q0 -26 -24 -14Z", c, 5) + [-14, 0, 14].map((k) => piece(ellipse(k, 14, 9, 11), clair(c, 0.12), 2.6) + piece(`M${k - 4} 20L${k - 2} 31L${k + 4} 20Z`, "laiton", 1.2)).join(""), { x, y, r, s: s * sens, sy: s });
+/** Ombre au sol. */
+export const sol = (x, w, y = 598, h = 16) => `<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="${rad([[0, "#1a0d30", 0.55], [0.6, "#1a0d30", 0.3], [1, "#1a0d30", 0]])}"/>`;
+/** Poing massif : trois doigts repliés, pouce. */
+export const poigne = (x, y, c, { s = 1, r = 0, sens = 1, ongle = "#fff0d8" } = {}) => g(piece("M-34 -26Q-46 6 -30 34Q0 46 28 34Q42 4 30 -26Q0 -42 -34 -26Z", c, 7) + [-21, 0, 20].map((k) => piece(`M${k - 11} -8Q${k} -16 ${k + 11} -8V28Q${k} 42 ${k - 11} 28Z`, clair(c, 0.08), 4) + (ongle ? aplat(ellipse(k, 28, 6, 5), ongle, 0.95) : "")).join("") + piece("M-40 -18Q-26 -34 -4 -22Q4 -10 -10 -4Q-28 -4 -40 4Z", clair(c, 0.12), 4), { x, y, r, s: s * sens, sy: s });
+/** Gros pied vu de face, semelle et orteils. */
+export const pied = (x, y, c, { s = 1, r = 0, semelle = "#ffe6c4", ongle = "#fff0d8" } = {}) => g(piece(ellipse(0, 0, 48, 40), c, 7) + (semelle ? piece(ellipse(0, 6, 33, 25), semelle, 4) : "") + [-32, -11, 11, 32].map((k) => piece(ellipse(k, -34 + Math.abs(k) * 0.32, 13, 14), c, 3) + aplat(ellipse(k, -40 + Math.abs(k) * 0.32, 6, 4.5), ongle, 0.9)).join(""), { x, y, r, s });
+/** Trogne de brute : crâne, sourcils, yeux de verre, mâchoire articulée à défenses. 0;0 entre les yeux. */
+export const trogne = ({ c = "#4fa08c", l = 88, h = 1, iris = "#8a94a8", yeux = 27, ecart = 38, regard = [-0.3, 0.1], paupieres = [0.3, 0.3], biais = 8, nez = 24, nezC = null, oreilles = 1, machoire = null, bouche = "ferme", defenses = 20, sourcil = null, or = true, m = "laiton" } = {}) => {
+  const mc = machoire ?? clair(c, 0.14), fonce = sombre(c, 0.35);
+  return (oreilles ? [-1, 1].map((q) => g(piece(courbe([[0, 24], [26, 12], [62, -18], [86, -44], [78, 0], [48, 34], [8, 44]], true), c, 6) + piece(courbe([[12, 24], [34, 12], [64, -16], [58, 6], [34, 26]], true), "#f0a39c", 3) + (or && q > 0 ? piece(cercle(50, 30, 10) + cercle(50, 30, 6), m, 1.6) : ""), { x: q * (l - 12), y: -4, s: q * oreilles, sy: oreilles })).join("") : "") +
+    piece(courbe([[0, -86 * h], [l * 0.66, -70 * h], [l, -18], [l * 1.02, 34], [l * 0.7, 74], [0, 84], [-l * 0.7, 74], [-l * 1.02, 34], [-l, -18], [-l * 0.66, -70 * h]], true), c, 11) +
+    (bouche === "ouverte" ? `<path d="M${-l * 0.66} 44Q0 28 ${l * 0.66} 44Q${l * 0.6} 84 0 90Q${-l * 0.6} 84 ${-l * 0.66} 44Z" fill="#6a2238"/>` + piece(ellipse(0, 78, l * 0.34, 12), "#ef7f86", 3) + crocs([[-l * 0.34, 41, 13], [0, 38, 11], [l * 0.34, 41, 13]]) : "") +
+    piece(bouche === "ouverte" ? `M${-l * 0.78} 52Q${-l * 0.6} 74 0 84Q${l * 0.6} 74 ${l * 0.78} 52Q${l * 0.86} 116 0 122Q${-l * 0.86} 116 ${-l * 0.78} 52Z` : `M${-l * 0.8} 44Q0 64 ${l * 0.8} 44Q${l * 0.86} 100 0 106Q${-l * 0.86} 100 ${-l * 0.8} 44Z`, mc, 7) + vis(-l * 0.76, 52, 7) + vis(l * 0.76, 52, 7, 80) +
+    (defenses ? crocs([[-l * 0.46, bouche === "ouverte" ? 74 : 56, defenses, 1], [l * 0.46, bouche === "ouverte" ? 74 : 56, defenses, 1]]) : "") + (bouche === "ferme" ? trait(`M${-l * 0.8} 44Q0 64 ${l * 0.8} 44`, sombre(c, 0.65), 4, 0.75) : "") +
+    lentille(-ecart, -6, yeux, iris, { regard, c, paupiere: paupieres[0], biais, m }) + lentille(ecart, -6, yeux, iris, { regard, c, paupiere: paupieres[1], biais: -biais, m }) +
+    [-1, 1].map((q) => piece(courbe([[q * 8, -yeux - 8 + biais * 0.5], [q * ecart, -yeux - 22], [q * (ecart + yeux + 6), -yeux - 6 - biais * 0.4], [q * (ecart + yeux), -yeux + 2 - biais * 0.4], [q * ecart, -yeux - 8], [q * 10, -yeux + 3 + biais * 0.5]], true), sourcil ?? fonce, 3)).join("") +
+    (nez ? piece(ellipse(0, 26, nez * 1.15, nez), nezC ?? clair(c, 0.1), 6) + aplat(ellipse(-nez * 0.45, 34, nez * 0.2, nez * 0.14), fonce, 0.7) + aplat(ellipse(nez * 0.45, 34, nez * 0.2, nez * 0.14), fonce, 0.7) : "");
+};
+/** Bloc de pierre ou de sable aux angles adoucis, veines gravées. */
+export const bloc = (pts, c, r = 6, veines = []) => piece(courbe(pts, true, 1 / 14), c, r) + veines.map((d) => trait(d, sombre(c, 0.4), 2.4, 0.45)).join("");

@@ -1,0 +1,11 @@
+import { chamane, eclaireuse, mercenaire, prince } from "./heros1.mjs";
+import { apprentie, champion_nuit, gnoll } from "./heros2.mjs";
+import * as adv1 from "./adv1.mjs";
+import * as adv2 from "./adv2.mjs";
+import { frame } from "./cadre.mjs";
+import * as scenes from "./decors.mjs";
+import { backdrop } from "./fond.mjs";
+import * as troops from "./bataillons.mjs";
+import * as veterans from "./veterans.mjs";
+import { pierre } from "./pierre.mjs";
+export default { id: "vapeur", heroes: { pierre, chamane, prince, mercenaire, eclaireuse, champion_nuit, gnoll, apprentie, ...veterans }, troops, foes: { ...adv1, ...adv2 }, scenes, frame, backdrop };
