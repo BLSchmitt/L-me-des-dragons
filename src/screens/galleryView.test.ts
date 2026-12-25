@@ -5,6 +5,7 @@ import { content } from "../data";
 import { battlePlan } from "./battleView";
 import {
   GALLERY_PAGES,
+  PACK_SETS,
   PLAIN_LOOK,
   VIGNETTE_FOE,
   VIGNETTE_SCENE,
@@ -21,6 +22,7 @@ import {
   portraitState,
   restoreArt,
   scarredLook,
+  setOf,
   subjectNames,
   switchView,
   trialFoes,
@@ -39,7 +41,7 @@ const look = (change: Partial<GalleryLook> = {}): GalleryLook => ({ ...PLAIN_LOO
 
 const pictures = (tables: Partial<Record<PackId, string[]>>): ArtImages<string> => {
   const table = (pack: PackId): Record<string, string> => Object.fromEntries((tables[pack] ?? []).map((name) => [name, `${pack} ${name}`]));
-  return { vitrail: table("vitrail"), papier: table("papier"), encre: table("encre"), songe: table("songe"), figurine: table("figurine") };
+  return Object.fromEntries(PACK_IDS.map((pack) => [pack, table(pack)])) as unknown as ArtImages<string>;
 };
 
 describe("sujets", () => {
@@ -80,6 +82,20 @@ describe("sujets", () => {
       const framed = shown.some((subject) => subject.kind === "hero");
       expect([page.id, turns.filter((which) => changes(which) || (framed && (which === "health" || which === "level")))]).toEqual([page.id, page.switches]);
     }
+  });
+});
+
+describe("volets", () => {
+  it("chaque paquet est dans un volet, un seul, et cinq au plus tiennent de front", () => {
+    expect(PACK_SETS.flatMap((set) => set.packs.map((pack) => pack.id))).toEqual(PACK_IDS);
+    for (const [index, set] of PACK_SETS.entries()) {
+      expect(set.packs.length).toBe(5);
+      for (const pack of set.packs) expect(setOf(pack.id)).toBe(index);
+    }
+  });
+
+  it("le volet steampunk va du plus discret au plus prononcé", () => {
+    expect(PACK_SETS[setOf("affiche")].packs.map((pack) => pack.steam)).toEqual([1, 2, 3, 4, 5]);
   });
 });
 

@@ -43,7 +43,8 @@ Expo SDK 58, React Native, TypeScript strict.
   partir, un appui montre le contenu exact.
 - **Fin de mission** : une courte scène montre l'équipe face à l'adversaire de la mission, puis le coffre :
   barré d'une croix rouge, ou triomphe et coche verte. On la passe d'un appui ; elle se coupe dans les Réglages.
-- **Cinq styles d'illustrations** au choix (vitrail, papier découpé, encre vive, songe étoilé, figurines) :
+- **Dix styles d'illustrations** au choix : cinq premiers (vitrail, papier découpé, encre vive, songe étoilé,
+  figurines), puis cinq de plus en plus steampunk (Belle Époque, Aéronefs, Cité-vapeur, Automates, Grande Machine) :
   Réglages → « Illustrations » les compare sur tous les personnages, adversaires et décors, avec leurs états.
 - **Issue tirée au lancement** : chance = puissance de l'équipe / (puissance + difficulté), entre 5 et
   95 %. Échec : un tiers de l'XP, ni or ni objet, des blessés et des pertes.

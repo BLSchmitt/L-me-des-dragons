@@ -38,6 +38,12 @@ const LAMP: Record<PackId, { x: number; y: number; size: number; dim: number }> 
   encre: { x: 234, y: 165, size: 230, dim: 0.52 },
   songe: { x: 236, y: 192, size: 220, dim: 0.34 },
   figurine: { x: 126, y: 262, size: 150, dim: 0.2 },
+  // Les cinq fonds « steampunk » sont peints assez sombres : mesurés, ils se passent d'ombre.
+  affiche: { x: 180, y: 240, size: 200, dim: 0 },
+  aeronef: { x: 180, y: 240, size: 200, dim: 0 },
+  vapeur: { x: 180, y: 240, size: 200, dim: 0 },
+  automate: { x: 180, y: 240, size: 200, dim: 0 },
+  machine: { x: 180, y: 240, size: 200, dim: 0 },
 };
 
 // ---------- Mouvements : très lents, et un dragon qui passe ----------

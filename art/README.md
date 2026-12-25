@@ -1,6 +1,6 @@
 # Les illustrations de « L'Âme des Dragons »
 
-Cinq **paquets** dessinent les mêmes sujets, chacun dans son style. Le créateur choisit ensuite, sujet par sujet, dans la galerie du jeu (Réglages → Développement).
+Dix **paquets** dessinent les mêmes sujets, chacun dans son style : cinq premiers, puis cinq de plus en plus steampunk. Le créateur choisit ensuite, sujet par sujet, dans la galerie du jeu (Réglages → Développement).
 
 | Paquet | Nom affiché | Idée |
 |---|---|---|
@@ -9,6 +9,11 @@ Cinq **paquets** dessinent les mêmes sujets, chacun dans son style. Le créateu
 | `encre` | Encre vive | Manga d'aventure : trait d'encre modulé, ombres en aplats, regards forts, énergie |
 | `songe` | Songe étoilé | Peinture lumineuse sans contour : halos, constellations, orbites de rouages, aurore |
 | `figurine` | Figurines | Petites figurines brillantes à grosse tête, volumes doux, lumière de studio |
+| `affiche` | Belle Époque (1) | Affiche Art nouveau : longues courbes, aplats frais, auréoles de fleurs et de rouages |
+| `aeronef` | Aéronefs (2) | Aventure en plein ciel : ombres franches, vent, dirigeables, tenues de pilotes |
+| `vapeur` | Cité-vapeur (3) | Gouache sans contour : lumière dorée, vapeurs, cuivre, prothèses et tuyaux |
+| `automate` | Automates (4) | Porcelaine et laiton ajouré : tous sont des automates à remontoir |
+| `machine` | Grande Machine (5) | Plaques rivetées, pistons, fournaises et lampes : armures et engins colossaux |
 
 L'ambiance commune : **fantasy et steampunk, l'imaginaire, le rêve, le dragon, le mystère — jamais sombre, jamais vieillot.** Des rouages, des montres à gousset, des tuyaux de cuivre, présents mais discrets.
 

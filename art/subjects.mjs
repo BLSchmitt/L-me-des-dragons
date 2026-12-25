@@ -1,8 +1,8 @@
 // Tout ce qu'un paquet d'illustrations doit savoir dessiner. Lu par scripts/render_art.mjs ;
 // src/art/catalog.test.ts vérifie que ces listes sont celles du jeu.
 
-/** Les cinq paquets. */
-export const PACK_IDS = ["vitrail", "papier", "encre", "songe", "figurine"];
+/** Les cinq premiers paquets, puis les cinq paquets steampunk, du plus discret au plus prononcé. */
+export const PACK_IDS = ["vitrail", "papier", "encre", "songe", "figurine", "affiche", "aeronef", "vapeur", "automate", "machine"];
 
 export const SUBJECTS = {
   heroes: ["pierre", "chamane", "prince", "mercenaire", "eclaireuse", "champion_nuit", "gnoll", "apprentie"],
